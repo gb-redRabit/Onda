@@ -84,8 +84,7 @@ const navItems = computed<NavEntry[]>(() => [
   { label: t('nav.online'), icon: Globe2, route: '/online' },
   { label: t('nav.sources'), icon: Rss, route: '/sources' },
   { label: t('nav.webcast'), icon: Tv, route: '/webcast' },
-  { label: t('nav.downloads'), icon: Download, route: '/downloads', blink: downloadBlink.value },
-  { label: t('nav.tools'), icon: Wrench, route: '/tools' }
+  { label: t('nav.downloads'), icon: Download, route: '/downloads', blink: downloadBlink.value }
 ]);
 
 function onResizeStart(e: MouseEvent) {
@@ -174,6 +173,21 @@ function onResizeStart(e: MouseEvent) {
       <SidebarQueuePreview v-if="!collapsed" />
 
       <div class="p-2 space-y-0.5 border-t border-hairline/60">
+        <button
+          type="button"
+          class="relative w-full flex items-center gap-3 px-3 py-2 rounded-field text-sm font-medium transition-colors"
+          :aria-label="$t('nav.tools')"
+          :aria-current="route.path === '/tools' ? 'page' : undefined"
+          :class="
+            route.path === '/tools'
+              ? 'bg-primary/14 text-primary-text font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-0.75 before:rounded-full before:bg-primary'
+              : 'text-base-content/65 hover:bg-base-content/8 hover:text-base-content'
+          "
+          @click="router.push('/tools')"
+        >
+          <Wrench :size="18" class="shrink-0" />
+          <span v-if="!collapsed">{{ $t('nav.tools') }}</span>
+        </button>
         <button
           type="button"
           class="relative w-full flex items-center gap-3 px-3 py-2 rounded-field text-sm font-medium transition-colors"

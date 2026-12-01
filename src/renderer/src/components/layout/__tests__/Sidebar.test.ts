@@ -120,6 +120,15 @@ describe('navigation', () => {
     setup();
     expect(buttonByLabel('nav.settings').attributes('aria-current')).toBe('page');
   });
+
+  it('keeps tools in the bottom utility group', () => {
+    state.route.path = '/tools';
+    setup();
+    const tools = buttonByLabel('nav.tools');
+    expect(tools.attributes('aria-current')).toBe('page');
+    expect(tools.element.closest('nav')).toBeNull();
+    expect(tools.element.parentElement?.className).toContain('border-t');
+  });
 });
 
 describe('collapsing', () => {
