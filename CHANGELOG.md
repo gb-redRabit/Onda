@@ -8,6 +8,14 @@ na `main` wersję ostatnio opublikowanego release'a; wersję podnosi wyłącznie
 `chore(main): release X.Y.Z` z PR-a release-please. Ręczne `npm version` na `main`
 jest błędem — pilnują tego `npm run version:check` i `npm run check:artifacts` w CI.
 
+## [1.4.0](https://github.com/gb-redRabit/Onda/compare/v1.3.0...v1.4.0) (2026-12-01)
+
+
+### Features
+
+* **online:** customise the provider link browser ([c955141](https://github.com/gb-redRabit/Onda/commit/c955141278259079dd2bd78c29e12bc5cb9aeff1))
+* **sidebar:** move tools into the bottom utility group ([08cecbc](https://github.com/gb-redRabit/Onda/commit/08cecbc2b0e64eb25623aef62ed65b47c3429d2b))
+
 ## [1.3.0](https://github.com/gb-redRabit/Onda/compare/v1.2.0...v1.3.0) (2026-11-22)
 
 
