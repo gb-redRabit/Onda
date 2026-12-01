@@ -52,6 +52,37 @@ test.describe('online providers (Linki)', () => {
     }
   });
 
+  test('customises the links grid and switches to a list', async () => {
+    const onda = await launchOnda({ env: { ONDA_E2E_FIXTURES: '1' } });
+    try {
+      const { page } = onda;
+      await expect(page.getByTestId('app-root')).toBeVisible();
+      await dismissWizard(page);
+      await page.evaluate(() => {
+        window.location.hash = '#/online';
+      });
+
+      const input = page.getByTestId('online-search-input');
+      await input.fill('https://mypikpak.com/s/e2e.provider');
+      await input.press('Enter');
+      await expect(page.getByTestId('providers-file')).toHaveCount(2);
+
+      await page.getByTestId('providers-view').click();
+      await expect(page.getByTestId('providers-view-menu')).toBeVisible();
+      await page.getByTestId('providers-view-cover').uncheck();
+      await expect(page.getByTestId('providers-file').first().locator('img')).toHaveCount(0);
+
+      await page.getByTestId('providers-view-list').click();
+      await expect(page.getByTestId('providers-list')).toBeVisible();
+      await expect(page.getByTestId('providers-file')).toHaveCount(2);
+      await expect(page.getByTestId('providers-folder')).toHaveCount(1);
+
+      expect(onda.pageErrors).toEqual([]);
+    } finally {
+      await onda.dispose();
+    }
+  });
+
   test('provider requiring a cookie offers sign-in from the panel', async () => {
     const onda = await launchOnda({ env: { ONDA_E2E_FIXTURES: '1' } });
     try {

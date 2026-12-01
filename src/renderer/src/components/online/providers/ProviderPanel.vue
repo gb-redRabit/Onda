@@ -18,10 +18,12 @@ import { useProvidersStore } from '@renderer/stores/providers';
 import { useProviderSubsStore } from '@renderer/stores/providerSubs';
 import { formatFileSize } from '@renderer/utils/formatters';
 import { providerLabel } from '@renderer/utils/providerLabels';
+import { useProviderViewPrefs } from '@renderer/composables/useProviderViewPrefs';
 import type { RemoteItem } from '@shared/types/providers';
 import EmptyState from '@renderer/components/ui/EmptyState.vue';
 import ModalShell from '@renderer/components/ui/ModalShell.vue';
 import ProviderIcon from './ProviderIcon.vue';
+import ProviderViewMenu from './ProviderViewMenu.vue';
 import OnlineButton from '../OnlineButton.vue';
 import OnlineBadge from '../OnlineBadge.vue';
 import OnlineConfirmDialog from '../OnlineConfirmDialog.vue';
@@ -33,6 +35,11 @@ import OnlineConfirmDialog from '../OnlineConfirmDialog.vue';
 const { t } = useI18n();
 const store = useProvidersStore();
 const subs = useProviderSubsStore();
+const { prefs: viewPrefs, reset: resetViewPrefs } = useProviderViewPrefs();
+const gridStyle = computed(() => ({
+  gridTemplateColumns: `repeat(auto-fill, minmax(${viewPrefs.value.cardWidth}px, 1fr))`
+}));
+const listThumbSize = computed(() => `${viewPrefs.value.previewHeight}px`);
 const showSubscribe = ref(false);
 const showDownloadAll = ref(false);
 const pendingFolder = ref<RemoteItem | null>(null);
@@ -282,7 +289,8 @@ async function confirmDownloadFolder(): Promise<void> {
         </template>
       </nav>
 
-      <div v-if="store.items.length" class="flex justify-end">
+      <div v-if="store.items.length" class="flex flex-wrap items-center justify-end gap-2">
+        <ProviderViewMenu v-model="viewPrefs" @reset="resetViewPrefs" />
         <OnlineButton
           variant="secondary"
           size="sm"
@@ -308,22 +316,140 @@ async function confirmDownloadFolder(): Promise<void> {
         :title="t('providers.empty')"
       />
 
-      <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      <div
+        v-else-if="viewPrefs.layout === 'list'"
+        class="flex flex-col gap-2"
+        data-testid="providers-list"
+      >
         <template v-for="item in visibleItems" :key="item.id">
           <div
             v-if="item.kind === 'folder'"
             v-activate
             data-testid="providers-folder"
-            class="group relative flex cursor-pointer flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3 text-left transition-colors hover:border-primary hover:shadow-lg"
+            class="group flex cursor-pointer items-center gap-3 rounded-box border border-hairline bg-base-100 p-2 text-left transition-colors hover:border-primary hover:shadow-lg"
+            :title="item.name"
             @click="onItem(item)"
           >
-            <div class="flex h-16 items-center justify-center rounded-box bg-primary/10">
+            <div
+              v-if="viewPrefs.showCover"
+              class="flex shrink-0 items-center justify-center overflow-hidden rounded-field bg-primary/10"
+              :style="{ width: listThumbSize, height: listThumbSize }"
+            >
               <Folder :size="28" class="text-primary-text" />
             </div>
-            <span class="line-clamp-2 pr-8 text-sm font-medium" :title="item.name">{{
-              item.name
-            }}</span>
-            <span class="mt-auto text-xs text-base-content/50">{{ t('providers.folder') }}</span>
+            <div class="min-w-0 flex-1">
+              <p v-if="viewPrefs.showTitle" class="truncate text-sm font-medium">
+                {{ item.name }}
+              </p>
+              <p v-if="viewPrefs.showSize" class="text-xs text-base-content/50">
+                {{ t('providers.folder') }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="shrink-0 rounded-field border border-hairline p-1.5 text-base-content/70 transition-colors hover:border-primary hover:text-primary-text"
+              data-testid="providers-download-folder"
+              :title="t('providers.downloadFolder')"
+              :aria-label="t('providers.downloadFolder')"
+              @click.stop="pendingFolder = item"
+            >
+              <Download :size="14" />
+            </button>
+          </div>
+
+          <div
+            v-else
+            data-testid="providers-file"
+            class="group flex items-center gap-3 rounded-box border border-hairline bg-base-100 p-2"
+          >
+            <div
+              v-if="viewPrefs.showCover"
+              class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-field bg-base-content/5"
+              :style="{ width: listThumbSize, height: listThumbSize }"
+            >
+              <img
+                v-if="item.thumbnail"
+                :src="item.thumbnail"
+                alt=""
+                class="h-full w-full object-cover"
+                loading="lazy"
+              />
+              <FileIcon v-else :size="28" class="text-base-content/50" />
+              <button
+                type="button"
+                data-testid="providers-play"
+                class="absolute inset-0 flex items-center justify-center bg-scrim/25 text-scrim-contrast opacity-0 transition-opacity hover:bg-scrim/40 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                :aria-label="t('providers.play')"
+                :title="t('providers.play')"
+                @click="store.play(item)"
+              >
+                <Play :size="20" />
+              </button>
+            </div>
+            <div class="min-w-0 flex-1">
+              <p v-if="viewPrefs.showTitle" class="truncate text-sm font-medium" :title="item.name">
+                {{ item.name }}
+              </p>
+              <p v-if="viewPrefs.showSize" class="text-xs text-base-content/50">
+                {{ formatSize(item.size) || t('providers.file') }}
+              </p>
+            </div>
+            <button
+              v-if="!viewPrefs.showCover"
+              type="button"
+              data-testid="providers-play"
+              class="shrink-0 rounded-field border border-hairline p-1.5 text-base-content/70 transition-colors hover:border-primary hover:text-primary-text"
+              :aria-label="t('providers.play')"
+              :title="t('providers.play')"
+              @click="store.play(item)"
+            >
+              <Play :size="14" />
+            </button>
+            <span
+              v-if="store.isDownloaded(item.id)"
+              class="flex shrink-0 items-center gap-1 text-xs text-success"
+              data-testid="providers-downloaded"
+            >
+              <Check :size="13" /> {{ t('providers.downloaded') }}
+            </span>
+            <button
+              v-else
+              type="button"
+              data-testid="providers-download"
+              class="flex shrink-0 items-center gap-1 rounded-field border border-hairline px-2 py-1 text-xs text-base-content/80 transition-colors hover:border-primary hover:text-primary-text"
+              :title="t('providers.download')"
+              :aria-label="t('providers.download')"
+              @click="store.download(item)"
+            >
+              <Download :size="13" /> {{ t('providers.download') }}
+            </button>
+          </div>
+        </template>
+      </div>
+
+      <div v-else class="grid gap-3" :style="gridStyle">
+        <template v-for="item in visibleItems" :key="item.id">
+          <div
+            v-if="item.kind === 'folder'"
+            v-activate
+            data-testid="providers-folder"
+            class="group relative flex min-w-0 cursor-pointer flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3 text-left transition-colors hover:border-primary hover:shadow-lg"
+            :title="item.name"
+            @click="onItem(item)"
+          >
+            <div
+              v-if="viewPrefs.showCover"
+              class="flex items-center justify-center rounded-box bg-primary/10"
+              :style="{ height: viewPrefs.previewHeight + 'px' }"
+            >
+              <Folder :size="28" class="text-primary-text" />
+            </div>
+            <span v-if="viewPrefs.showTitle" class="line-clamp-2 pr-8 text-sm font-medium">
+              {{ item.name }}
+            </span>
+            <span v-if="viewPrefs.showSize" class="mt-auto text-xs text-base-content/50">
+              {{ t('providers.folder') }}
+            </span>
             <button
               type="button"
               class="absolute bottom-2 right-2 rounded-field border border-hairline p-1 text-base-content/70 transition-colors hover:border-primary hover:text-primary-text"
@@ -339,10 +465,12 @@ async function confirmDownloadFolder(): Promise<void> {
           <div
             v-else
             data-testid="providers-file"
-            class="group flex flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3"
+            class="group flex min-w-0 flex-col gap-2 rounded-box border border-hairline bg-base-100 p-3"
           >
             <div
-              class="relative flex h-24 items-center justify-center overflow-hidden rounded-box bg-base-content/5"
+              v-if="viewPrefs.showCover"
+              class="relative flex items-center justify-center overflow-hidden rounded-box bg-base-content/5"
+              :style="{ height: viewPrefs.previewHeight + 'px' }"
             >
               <img
                 v-if="item.thumbnail"
@@ -363,11 +491,27 @@ async function confirmDownloadFolder(): Promise<void> {
                 <Play :size="16" />
               </button>
             </div>
-            <span class="line-clamp-2 text-sm font-medium" :title="item.name">{{ item.name }}</span>
+            <span
+              v-if="viewPrefs.showTitle"
+              class="line-clamp-2 text-sm font-medium"
+              :title="item.name"
+              >{{ item.name }}</span
+            >
             <div class="mt-auto flex items-center justify-between gap-2">
-              <span class="truncate text-xs text-base-content/50">{{
+              <span v-if="viewPrefs.showSize" class="truncate text-xs text-base-content/50">{{
                 formatSize(item.size) || t('providers.file')
               }}</span>
+              <button
+                v-if="!viewPrefs.showCover"
+                type="button"
+                data-testid="providers-play"
+                class="shrink-0 rounded-field border border-hairline p-1 text-base-content/70 transition-colors hover:border-primary hover:text-primary-text"
+                :aria-label="t('providers.play')"
+                :title="t('providers.play')"
+                @click="store.play(item)"
+              >
+                <Play :size="13" />
+              </button>
               <span
                 v-if="store.isDownloaded(item.id)"
                 class="flex shrink-0 items-center gap-1 text-xs text-success"

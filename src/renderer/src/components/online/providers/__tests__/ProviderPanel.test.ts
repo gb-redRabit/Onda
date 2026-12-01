@@ -111,6 +111,7 @@ beforeEach(() => {
   state.t.mockClear();
   (window as { api?: unknown }).api = { invoke: state.invoke };
   document.body.innerHTML = '';
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -232,6 +233,55 @@ describe('items', () => {
     expect(names[1].text()).toContain('Zeta');
     expect(names[2].text()).toContain('big');
     expect(names[3].text()).toContain('small');
+  });
+
+  it('customises the grid and switches to a list', async () => {
+    mountPanel();
+    const file = wrapper!.find('[data-testid="providers-file"]');
+    const grid = file.element.parentElement!;
+    expect(grid.getAttribute('style')).toContain('minmax(220px, 1fr)');
+
+    await wrapper!.get('[data-testid="providers-view"]').trigger('click');
+    await wrapper!.get('[data-testid="providers-view-width"]').setValue('300');
+    await wrapper!.vm.$nextTick();
+    expect(grid.getAttribute('style')).toContain('minmax(300px, 1fr)');
+
+    await wrapper!.get('[data-testid="providers-view-cover"]').setValue(false);
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.findAll('img')).toHaveLength(0);
+
+    await wrapper!.get('[data-testid="providers-view-list"]').trigger('click');
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.find('[data-testid="providers-list"]').exists()).toBe(true);
+    expect(wrapper!.findAll('[data-testid="providers-file"]')).toHaveLength(2);
+    expect(wrapper!.findAll('[data-testid="providers-folder"]')).toHaveLength(2);
+  });
+
+  it('runs list actions and the cover-less play control', async () => {
+    mountPanel();
+    await wrapper!.get('[data-testid="providers-view"]').trigger('click');
+    await wrapper!.get('[data-testid="providers-view-list"]').trigger('click');
+    await wrapper!.vm.$nextTick();
+
+    await wrapper!.findAll('[data-testid="providers-folder"]')[0].trigger('click');
+    expect(state.store.openFolder).toHaveBeenCalled();
+
+    await wrapper!.findAll('[data-testid="providers-download-folder"]')[0].trigger('click');
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.findComponent(OnlineConfirmStub).exists()).toBe(true);
+
+    await wrapper!.findAll('[data-testid="providers-play"]')[0].trigger('click');
+    expect(state.store.play).toHaveBeenCalled();
+
+    await wrapper!.findAll('[data-testid="providers-download"]')[0].trigger('click');
+    expect(state.store.download).toHaveBeenCalled();
+
+    await wrapper!.get('[data-testid="providers-view-cover"]').setValue(false);
+    await wrapper!.vm.$nextTick();
+    const coverless = wrapper!.findAll('[data-testid="providers-play"]');
+    expect(coverless.length).toBeGreaterThan(0);
+    await coverless[0].trigger('click');
+    expect(state.store.play).toHaveBeenCalledTimes(2);
   });
 
   it('opens folders and requests folder downloads', async () => {
