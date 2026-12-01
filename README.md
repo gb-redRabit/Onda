@@ -90,6 +90,7 @@
 
 - 🧩 **Custom Sources** — define an endpoint (URL, method, JSON field mapping, pagination) and browse whatever it returns as cards / gallery / table / carousel / player; play audio & video straight from the view (through the local media proxy) or queue items for download. Sources are plain, exportable JSON.
 - ☁️ **Link providers** for cloud shares and file hosts — **PikPak, MEGA, Google Drive, TeraBox, 123pan, Dropbox, Yandex Disk**, generic archive links and plain direct URLs. Browse folders, stream in-app and download with freshly resolved, signed URLs (MEGA is decrypted client-side); optional cookie login for private links, a folder cache and link subscriptions with expiry warnings.
+- 🧰 **Link browser layouts** — switch the provider grid to a list, resize cards and previews, and hide or show covers, titles and sizes. Preferences are remembered per profile.
 
 **Picture-in-Picture**
 
@@ -187,7 +188,7 @@ npm run dev
 Quality gates:
 
 ```bash
-npm test           # 12,868 unit tests (Vitest)
+npm test           # 12,880 unit tests (Vitest)
 npm run typecheck  # tsc (main/preload) + vue-tsc (renderer)
 npm run lint       # ESLint
 npm run e2e        # Playwright + Electron (run `npm run build` first)
@@ -222,7 +223,7 @@ Onda is built to stay smooth on large libraries and slow disks.
 | **Work off the main thread**     | JASSUB subtitles run in a Web Worker (WASM); plugins are sandboxed in workers with hard CPU/message budgets.                                                                                                                |
 | **Resource safety**              | `AbortController` for cancelling scans/downloads, pinned DNS to prevent SSRF, download concurrency capped at 8, atomic queue persistence, spawn semaphore for subtitle extraction, LRU eviction for cover/thumbnail caches. |
 | **Race-free selection & search** | Request-id/token guards make stale async responses (search pagination, cover loads, module switches, library scans) no-ops.                                                                                                 |
-| **Quality gates**                | 12,868 unit tests + 118 Playwright E2E tests + lint + typecheck + IPC codegen + a11y check run on every change.                                                                                                             |
+| **Quality gates**                | 12,880 unit tests + 119 Playwright E2E tests + lint + typecheck + IPC codegen + a11y check run on every change.                                                                                                             |
 
 ### Security
 
@@ -325,6 +326,7 @@ Onda is **source-available**, not open source: you may use, modify and share it 
 
 - 🧩 **Własne źródła** — zdefiniuj endpoint (URL, metoda, mapowanie pól JSON, paginacja) i przeglądaj to, co zwraca, jako karty / galerię / tabelę / karuzelę / player; odtwarzaj audio i wideo wprost z widoku (przez lokalny proxy mediów) albo dodawaj pozycje do pobrania. Źródła to zwykły JSON z eksportem.
 - ☁️ **Providery linków** dla chmur i hostingów — **PikPak, MEGA, Google Drive, TeraBox, 123pan, Dropbox, Yandex Disk**, linki do archiwów i zwykłe adresy bezpośrednie. Przeglądanie folderów, streaming w aplikacji i pobieranie ze świeżo rozwiązanymi, podpisanymi URL-ami (MEGA odszyfrowywany po stronie klienta); opcjonalne logowanie cookie dla linków prywatnych, cache folderów i subskrypcje linków z ostrzeżeniem o wygasaniu.
+- 🧰 **Układ przeglądarki linków** — przełączanie siatki na listę, zmiana szerokości kafelków i wysokości podglądu oraz ukrywanie/pokazywanie okładek, tytułów i rozmiarów. Preferencje są pamiętane w profilu.
 
 **Picture-in-Picture**
 
@@ -422,7 +424,7 @@ npm run dev
 Bramki jakości:
 
 ```bash
-npm test           # 12 868 testów jednostkowych (Vitest)
+npm test           # 12 880 testów jednostkowych (Vitest)
 npm run typecheck  # tsc (main/preload) + vue-tsc (renderer)
 npm run lint       # ESLint
 npm run e2e        # Playwright + Electron (najpierw `npm run build`)
@@ -457,7 +459,7 @@ Onda jest zaprojektowana tak, by pozostać płynna przy dużych bibliotekach i w
 | **Praca poza wątkiem głównym**                   | Napisy JASSUB w Web Workerze (WASM); wtyczki w sandboxie workera z twardymi budżetami.                                                                                                                               |
 | **Bezpieczeństwo zasobów**                       | `AbortController` do anulowania skanów/pobrań, przypięty DNS przeciw SSRF, limit współbieżności pobrań 8, atomowa persystencja kolejki, semafor spawnu przy ekstrakcji napisów, ewiction LRU cache okładek/miniatur. |
 | **Wolne od wyścigów zaznaczanie i wyszukiwanie** | Tokeny/request-id sprawiają, że przedawnione odpowiedzi (paginacja wyszukiwania, ładowanie okładek, przełączenia modułów, skany biblioteki) są no-opami.                                                             |
-| **Bramki jakości**                               | 12 868 testów jednostkowych + 118 testów E2E + lint + typecheck + check codegenu IPC + check a11y przy każdej zmianie.                                                                                               |
+| **Bramki jakości**                               | 12 880 testów jednostkowych + 119 testów E2E + lint + typecheck + check codegenu IPC + check a11y przy każdej zmianie.                                                                                               |
 
 ### Bezpieczeństwo
 
