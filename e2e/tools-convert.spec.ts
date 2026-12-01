@@ -85,20 +85,21 @@ test.describe('tools conversion', () => {
       await dropFile(converter, media.wavPath);
       await expect(converter.getByText('tone.wav')).toBeVisible();
       await converter.getByTestId('tools-convert').click();
-      await expect(converter.getByTestId('tools-job-done')).toBeVisible({ timeout: 20000 });
-      expect(existsSync(join(media.dir, 'tone.mp3'))).toBe(true);
+      await expect(converter.getByTestId('tools-job-done')).toHaveCount(1, { timeout: 20000 });
+      await expect.poll(() => existsSync(join(media.dir, 'tone.mp3'))).toBe(true);
       await expect(page.locator('[data-testid="toast"][data-toast-type="success"]')).toBeVisible({
         timeout: 10000
       });
 
       await converter.getByTestId('tools-kind-video').click();
+      await expect(converter.getByTestId('tools-job-done')).toHaveCount(0);
       await expect(converter.getByTestId('tools-convert')).toBeDisabled();
       await dropFile(converter, videoPath);
       await expect(converter.getByText('clip.mp4')).toBeVisible();
       await converter.getByTestId('tools-video-format').selectOption('mkv');
       await converter.getByTestId('tools-convert').click();
-      await expect(converter.getByTestId('tools-job-done')).toBeVisible({ timeout: 30000 });
-      expect(existsSync(join(media.dir, 'clip.mkv'))).toBe(true);
+      await expect(converter.getByTestId('tools-job-done')).toHaveCount(1, { timeout: 30000 });
+      await expect.poll(() => existsSync(join(media.dir, 'clip.mkv'))).toBe(true);
       expect(onda.pageErrors).toEqual([]);
     } finally {
       await onda.dispose();
