@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   cookieFileValid: vi.fn(async () => true),
   getAuthSettings: vi.fn(),
   setAuthSettings: vi.fn(async () => undefined),
+  confirmGoogle: vi.fn(() => true),
   clearStorageData: vi.fn(async () => undefined),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 }));
@@ -36,6 +37,9 @@ vi.mock('electron', () => {
     }
   };
 });
+vi.mock('../../utils/google-login-warning', () => ({
+  confirmEmbeddedGoogleLogin: state.confirmGoogle
+}));
 vi.mock('fs/promises', () => ({ readFile: state.readFile, unlink: state.unlink }));
 vi.mock('../../utils/file-permissions', () => ({
   writeFileRestricted: state.writeFileRestricted
@@ -98,6 +102,8 @@ beforeEach(() => {
   state.window = makeWindow();
   state.winOptions = null;
   state.destroyed = false;
+  state.confirmGoogle.mockReset();
+  state.confirmGoogle.mockReturnValue(true);
   state.readFile.mockReset();
   state.readFile.mockResolvedValue('cookie-content');
   state.unlink.mockReset();
@@ -141,6 +147,13 @@ afterEach(() => {
 });
 
 describe('startGoogleLogin', () => {
+  it('stops before opening the window when the passkey warning is declined', async () => {
+    state.confirmGoogle.mockReturnValueOnce(false);
+
+    await expect(startGoogleLogin()).resolves.toEqual({ success: false, canceled: true });
+    expect(state.winOptions).toBeNull();
+  });
+
   it('reuses an already open login window', async () => {
     vi.useFakeTimers();
     state.window.destroyed = false;

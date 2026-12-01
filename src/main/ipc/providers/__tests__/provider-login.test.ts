@@ -55,18 +55,29 @@ const h = vi.hoisted(() => {
     }
   }
   const windows: FakeBrowserWindow[] = [];
+  const confirmGoogle = vi.fn(() => true);
   const state: { cookies: CookieLike[] } = { cookies: [] };
   const session = {
     defaultSession: { getUserAgent: () => 'Mozilla/5.0 Electron/30.0.0 Chrome/126 Safari/537.36' },
     fromPartition: () => ({ cookies: { get: async () => state.cookies } })
   };
-  return { windows, FakeBrowserWindow, state, session, loadError: null as unknown };
+  return {
+    windows,
+    FakeBrowserWindow,
+    state,
+    session,
+    confirmGoogle,
+    loadError: null as unknown
+  };
 });
 
 vi.mock('electron', () => ({
   BrowserWindow: h.FakeBrowserWindow,
   session: h.session,
   app: { on: vi.fn(), removeListener: vi.fn() }
+}));
+vi.mock('../../../utils/google-login-warning', () => ({
+  confirmEmbeddedGoogleLogin: h.confirmGoogle
 }));
 vi.mock('../../../pip/pip-icon', () => ({ pipWindowIcon: () => '/icon.ico' }));
 vi.mock('../provider-credentials', () => ({
@@ -84,6 +95,8 @@ beforeEach(() => {
   h.windows.length = 0;
   h.state.cookies = [];
   h.loadError = null;
+  h.confirmGoogle.mockReset();
+  h.confirmGoogle.mockReturnValue(true);
   vi.mocked(setProviderCookie).mockClear();
   vi.mocked(setProviderCookie).mockResolvedValue(true);
   vi.mocked(setProviderToken).mockClear();
@@ -110,7 +123,17 @@ describe('startProviderLogin — unsupported', () => {
   });
 });
 
-describe('startProviderLogin — happy path', () => {
+describe('startProviderLogin - happy path', () => {
+  it('cancels Google Drive login when the passkey warning is declined', async () => {
+    h.confirmGoogle.mockReturnValueOnce(false);
+
+    await expect(startProviderLogin('gdrive')).resolves.toEqual({
+      success: false,
+      canceled: true
+    });
+    expect(h.windows).toHaveLength(0);
+  });
+
   it('collects only matching-domain cookies (rejecting lookalike domains) and stores the header', async () => {
     const promise = startProviderLogin('gdrive');
     const win = fakeWindow();

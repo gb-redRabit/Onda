@@ -5,6 +5,7 @@ import { isValidCookieFile, type YtAuthConfig } from '../ipc/youtube/youtube-uti
 import type { YoutubeAuthMethod } from '../../shared/types/settings';
 import { logger } from '../../shared/logger';
 import { pipWindowIcon } from '../pip/pip-icon';
+import { confirmEmbeddedGoogleLogin } from '../utils/google-login-warning';
 import { isValidCookieFileAt, hasSessionCookies, YT_COOKIE_HOST } from './youtube-auth-cookies';
 import { getAuthSettings, setAuthSettings } from './youtube-auth-settings';
 import {
@@ -40,6 +41,10 @@ export async function startGoogleLogin(): Promise<{
   if (loginWindow && !loginWindow.isDestroyed()) {
     loginWindow.focus();
     return { success: false, canceled: true, error: 'Login window already open' };
+  }
+
+  if (!confirmEmbeddedGoogleLogin()) {
+    return { success: false, canceled: true };
   }
 
   loginWindow = new BrowserWindow({

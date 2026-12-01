@@ -3,6 +3,7 @@ import { logger } from '../../../shared/logger';
 import { pipWindowIcon } from '../../pip/pip-icon';
 import { setProviderCookie, setProviderRefresh, setProviderToken } from './provider-credentials';
 import { domainMatches, GDRIVE_DOMAINS } from './types';
+import { confirmEmbeddedGoogleLogin } from '../../utils/google-login-warning';
 
 // Import cookie przez wbudowane okno logowania (wzorzec z youtube-auth).
 // Pętla pollingu sprawdza obecność cookies sesyjnych danego serwisu i po zalogowaniu
@@ -176,6 +177,12 @@ export async function startProviderLogin(providerId: string): Promise<{
   if (loginWindow && !loginWindow.isDestroyed()) {
     loginWindow.focus();
     return { success: false, canceled: true, error: 'Okno logowania już otwarte' };
+  }
+
+  // Google Drive loguje się przez accounts.google.com w embedded Chromium —
+  // passkeys/Windows Hello nie zadziałają, więc ostrzegamy przed otwarciem okna.
+  if (GOOGLE_LOGIN_PROVIDERS.has(providerId) && !confirmEmbeddedGoogleLogin()) {
+    return { success: false, canceled: true };
   }
 
   const win = new BrowserWindow({

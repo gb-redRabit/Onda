@@ -103,7 +103,8 @@ const h = vi.hoisted(() => {
     setProviderToken: vi.fn(async () => true),
     setProviderRefresh: vi.fn(async () => true),
     loggerInfo: vi.fn(),
-    loggerWarn: vi.fn()
+    loggerWarn: vi.fn(),
+    confirmGoogle: vi.fn(() => true)
   };
 });
 
@@ -119,6 +120,9 @@ vi.mock('electron', () => ({
     },
     removeListener: vi.fn()
   }
+}));
+vi.mock('../../../utils/google-login-warning', () => ({
+  confirmEmbeddedGoogleLogin: h.confirmGoogle
 }));
 vi.mock('../../pip/pip-icon', () => ({ pipWindowIcon: () => '/icon.ico' }));
 vi.mock('../provider-credentials', () => ({
@@ -165,6 +169,8 @@ beforeEach(() => {
   h.googleError = null;
   h.jsValue = '';
   h.jsError = null;
+  h.confirmGoogle.mockReset();
+  h.confirmGoogle.mockReturnValue(true);
   for (const key of Object.keys(h.appHandlers)) delete h.appHandlers[key];
   h.setProviderCookie.mockReset();
   h.setProviderCookie.mockResolvedValue(true);

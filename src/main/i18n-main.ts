@@ -27,6 +27,11 @@ export interface MainMessages {
   factoryResetDetail: string;
   factoryResetCancel: string;
   factoryResetConfirm: string;
+  googleLoginTitle: string;
+  googleLoginMessage: string;
+  googleLoginDetail: string;
+  googleLoginCancel: string;
+  googleLoginContinue: string;
   depYtDlp: string;
   depFfmpeg: string;
   depRemove: string;
@@ -69,6 +74,12 @@ const EN: MainMessages = {
     'Settings, library, downloads, playlists and sign-ins are deleted. Files on disk are not touched.',
   factoryResetCancel: 'Cancel',
   factoryResetConfirm: 'Reset and restart',
+  googleLoginTitle: 'Google sign-in',
+  googleLoginMessage: 'Windows Hello and passkeys will not work in this window.',
+  googleLoginDetail:
+    'This is the embedded Electron browser, where Google blocks passkeys. Sign in with your email and password (or a 2FA code) instead.',
+  googleLoginCancel: 'Cancel',
+  googleLoginContinue: 'Continue with password',
   depYtDlp: 'Failed to download yt-dlp',
   depFfmpeg: 'Failed to install FFmpeg',
   depRemove: 'Failed to remove the file',
@@ -110,6 +121,12 @@ const PL: MainMessages = {
     'Ustawienia, biblioteka, pobrania, playlisty i logowania zostaną usunięte. Pliki na dysku pozostaną nietknięte.',
   factoryResetCancel: 'Anuluj',
   factoryResetConfirm: 'Resetuj i uruchom ponownie',
+  googleLoginTitle: 'Logowanie Google',
+  googleLoginMessage: 'Windows Hello i passkey nie zadziałają w tym oknie.',
+  googleLoginDetail:
+    'To wbudowana przeglądarka Electrona, w której Google blokuje passkeys. Zaloguj się adresem e-mail i hasłem (lub kodem 2FA).',
+  googleLoginCancel: 'Anuluj',
+  googleLoginContinue: 'Kontynuuj z hasłem',
   depYtDlp: 'Nie udało się pobrać yt-dlp',
   depFfmpeg: 'Nie udało się zainstalować FFmpeg',
   depRemove: 'Nie udało się usunąć pliku',
