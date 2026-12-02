@@ -529,9 +529,9 @@ export default {
     fastScanHint:
       'Pomija odczyt osadzonych okładek (szybszy start dużej biblioteki). Okładki i tak ładują się przy wyświetleniu; filtr „bez okładki” może nie znać nowych plików do pierwszego odczytu.',
     coverCache: 'Cache okładek',
-    coverCacheDesc: 'Limit wpisów cache okładek biblioteki',
+    coverCacheDesc: 'Górny limit liczby okładek w pamięci',
     coverCacheHint:
-      'Zwykłe okładki są osadzane w pliku (małe miniatury 500px), klipy wideo mogą ważyć więcej — większy limit = rzadsze przebudowy.',
+      'Cache ma też stały budżet pamięci (ok. 96 MB), który ma pierwszeństwo, gdy limity się różnią. Najdawniej używane okładki są usuwane pierwsze, więc małe miniatury siatek mieszczą znacznie więcej wpisów niż pełne okładki.',
     coverCacheClear: 'Wyczyść cache okładek',
     coverCacheClearConfirm:
       'Wyczyścić cache okładek? Miniatury zostaną odtworzone w razie potrzeby.',

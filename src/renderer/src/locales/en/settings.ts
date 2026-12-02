@@ -525,9 +525,9 @@ export default {
     fastScanHint:
       'Skips reading embedded covers (faster on large libraries). Covers still load when displayed; the “no cover” filter may not know new files until their first read.',
     coverCache: 'Cover cache',
-    coverCacheDesc: 'Library cover cache entry limit',
+    coverCacheDesc: 'Upper bound for cached library covers',
     coverCacheHint:
-      'Normal covers are embedded in files (small 500px thumbs); video clips weigh more — higher limit = fewer rebuilds.',
+      'The cache also has a fixed memory budget (about 96 MB), which wins when the two limits disagree. Least recently used covers are dropped first, so small grid thumbnails fit far more entries than full covers.',
     coverCacheClear: 'Clear cover cache',
     coverCacheClearConfirm: 'Clear the cover cache? Thumbnails are regenerated when needed.',
     coverCacheCleared: 'Cache cleared',
