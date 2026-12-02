@@ -48,6 +48,7 @@ vi.mock('child_process', async (importOriginal) => {
 // media-handlers importuje addAllowedRoot z src/main/media-server, co jest
 // dwa poziomy wyżej od tego pliku testowego. Mock odwzorowuje prawdziwą sygnaturę:
 // handler rozgałęzia się na tym, czy korzeń został faktycznie zapisany.
+vi.mock('../../utils/missing-file-notifier', () => ({ notifyMissingFile: vi.fn() }));
 vi.mock('../../media/media-server', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../media/media-server')>();
   return {

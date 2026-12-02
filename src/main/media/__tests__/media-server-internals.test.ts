@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   createReadStream: vi.fn(() => ({}) as never),
   realpath: vi.fn(async (path: string) => path),
   stat: vi.fn(async (_path: string) => ({ size: 10 })),
+  notifyMissingFile: vi.fn(),
   autoListen: true
 }));
 
@@ -68,6 +69,9 @@ vi.mock('../media-paths', () => ({
 vi.mock('../../path-policy', () => ({
   isProtectedLibraryRoot: (path: string) => state.isProtectedLibraryRoot(path),
   isAllowedExternalMediaRoot: (path: string) => state.isAllowedExternalMediaRoot(path)
+}));
+vi.mock('../../utils/missing-file-notifier', () => ({
+  notifyMissingFile: state.notifyMissingFile
 }));
 
 import {
@@ -137,6 +141,7 @@ beforeEach(async () => {
   state.realpath.mockImplementation(async (path: string) => path);
   state.stat.mockReset();
   state.stat.mockResolvedValue({ size: 10 });
+  state.notifyMissingFile.mockReset();
   setRootsChangedHandler(null);
   await setAllowedRoots([]);
 });
@@ -293,6 +298,18 @@ describe('createMediaServer', () => {
       expect.stringContaining('request failed'),
       ''
     );
+  });
+
+  it('reports the missing file when stat fails', async () => {
+    await setAllowedRoots([MEDIA_ROOT]);
+    const server = await createMediaServer();
+    const missing = join(MEDIA_ROOT, 'gone.mp4');
+    state.stat.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
+    const res = await invoke(server.token, `/?path=${encodeURIComponent(missing)}`);
+
+    expect(res.statusCode).toBe(500);
+    expect(state.notifyMissingFile).toHaveBeenCalledWith(missing);
   });
 
   it('evicts old stat and path resolution cache entries', async () => {

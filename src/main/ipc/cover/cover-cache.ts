@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir, unlink, stat } from 'fs/promises';
 import { join, extname } from 'path';
-import { BrowserWindow } from 'electron';
 import { loadMusicMetadata } from '../../utils/lazy-music-metadata';
+import { notifyMissingFile } from '../../utils/missing-file-notifier';
 import { loadSharp } from '../../utils/lazy-sharp';
 import os from 'os';
 import {
@@ -203,7 +203,7 @@ async function extractAudioCover(filePath: string): Promise<string | null> {
   } catch (e) {
     if (isEnoent(e)) {
       rememberMissing(filePath);
-      notifyMissing(filePath);
+      notifyMissingFile(filePath);
       logger.info('cover', `file missing, skip cover for ${filePath}`);
       return null;
     }
@@ -290,16 +290,6 @@ function rememberMissing(filePath: string): void {
   missingCache.set(filePath, Date.now());
   while (missingCache.size > MISSING_MAX) {
     missingCache.delete(missingCache.keys().next().value as string);
-  }
-}
-
-function notifyMissing(filePath: string) {
-  try {
-    for (const w of BrowserWindow.getAllWindows()) {
-      if (!w.isDestroyed()) w.webContents.send('library:fileMissing', filePath);
-    }
-  } catch (e) {
-    logger.warn('cover', `notifyMissing failed for ${filePath}`, e);
   }
 }
 
@@ -412,7 +402,7 @@ async function getBaseCover(
   } catch (e) {
     if (isEnoent(e)) {
       rememberMissing(filePath);
-      notifyMissing(filePath);
+      notifyMissingFile(filePath);
       logger.info('cover', `file missing, skip cover for ${filePath}`);
       return { type: null, data: null };
     }

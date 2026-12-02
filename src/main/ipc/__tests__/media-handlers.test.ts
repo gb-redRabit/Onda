@@ -58,7 +58,8 @@ const mocks = vi.hoisted(() => ({
     ): Promise<Array<{ path: string; success: boolean; error?: string }>> => []
   ),
   loggerWarn: vi.fn(),
-  loggerInfo: vi.fn()
+  loggerInfo: vi.fn(),
+  notifyMissingFile: vi.fn()
 }));
 
 vi.mock('electron', () => ({
@@ -78,7 +79,11 @@ vi.mock('fs/promises', async (importOriginal) => {
     // `realpathThrows` exercises the deny path for paths that cannot be
     // canonicalised at all (deleted or inaccessible files).
     realpath: async (path: string) => {
-      if (mocks.realpathThrows) throw new Error(`ENOENT: ${path}`);
+      if (mocks.realpathThrows) {
+        const error = new Error(`ENOENT: ${path}`) as NodeJS.ErrnoException;
+        error.code = 'ENOENT';
+        throw error;
+      }
       return mocks.realpathMap.get(path) ?? path;
     }
   };
@@ -106,6 +111,9 @@ vi.mock('../../../shared/logger', () => ({
   logger: { warn: mocks.loggerWarn, info: mocks.loggerInfo, error: vi.fn() }
 }));
 vi.mock('../../utils/exec', () => ({ runCommand: mocks.runCommand }));
+vi.mock('../../utils/missing-file-notifier', () => ({
+  notifyMissingFile: mocks.notifyMissingFile
+}));
 vi.mock('../../media/read-access', () => ({
   isReadableMediaPath: (path: string) => mocks.readable.has(path)
 }));
@@ -204,6 +212,7 @@ beforeEach(() => {
   mocks.safeUnlink.mockClear();
   mocks.runCommand.mockReset();
   mocks.runCommand.mockResolvedValue('');
+  mocks.notifyMissingFile.mockReset();
   mocks.resolveBin.mockResolvedValue('/usr/bin/ffprobe');
   mocks.getThumbnail.mockClear();
   mocks.batchThumbnails.mockReset();
@@ -264,6 +273,8 @@ describe('media:getThumbnail', () => {
     await handler('media:batchThumbnails')({}, [file]);
     expect(mocks.getThumbnail).not.toHaveBeenCalled();
     expect(mocks.batchThumbnails).toHaveBeenCalledWith([], 320);
+    // Brak pliku przy jawnym żądaniu miniatury to sygnał do usunięcia wpisu.
+    expect(mocks.notifyMissingFile).toHaveBeenCalledWith(file);
   });
 });
 
@@ -750,8 +761,11 @@ describe('media:grantAccess', () => {
     expect(mocks.addAllowedRoot).not.toHaveBeenCalled();
   });
 
-  it('rejects a missing path', async () => {
-    expect(await handler('media:grantAccess')({}, join(root, 'gone.mp4'))).toBe(false);
+  it('rejects a missing path and reports it as gone', async () => {
+    const gone = join(root, 'gone.mp4');
+
+    expect(await handler('media:grantAccess')({}, gone)).toBe(false);
+    expect(mocks.notifyMissingFile).toHaveBeenCalledWith(gone);
   });
 
   it('adds the directory for a directory path', async () => {

@@ -14,6 +14,7 @@ import {
 } from './media-server-guards';
 import { handleStreamProxy, handleProviderStreamProxy } from './media-server-stream';
 import { isServableMediaPath } from './media-paths';
+import { notifyMissingFile } from '../utils/missing-file-notifier';
 import { isAllowedExternalMediaRoot, isProtectedLibraryRoot } from '../path-policy';
 export { isAllowedStreamHost, validateStreamUrl };
 
@@ -190,12 +191,19 @@ const statCache = new Map<string, { size: number; at: number }>();
 async function statSize(filePath: string): Promise<number> {
   const cached = statCache.get(filePath);
   if (cached && Date.now() - cached.at < STAT_TTL_MS) return cached.size;
-  const s = await fs.promises.stat(filePath);
-  statCache.set(filePath, { size: s.size, at: Date.now() });
-  if (statCache.size > MAX_STAT_ENTRIES) {
-    statCache.delete(statCache.keys().next().value as string);
+  try {
+    const s = await fs.promises.stat(filePath);
+    statCache.set(filePath, { size: s.size, at: Date.now() });
+    if (statCache.size > MAX_STAT_ENTRIES) {
+      statCache.delete(statCache.keys().next().value as string);
+    }
+    return s.size;
+  } catch (e) {
+    // Serwer mediów obsługuje też pliki spoza biblioteki; renderer zignoruje
+    // ścieżkę, której nie ma na liście, więc powiadomienie jest bezpieczne.
+    if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') notifyMissingFile(filePath);
+    throw e;
   }
-  return s.size;
 }
 
 function clearPathResolveCache(): void {

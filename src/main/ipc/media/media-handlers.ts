@@ -19,6 +19,7 @@ import { runCommand } from '../../utils/exec';
 import { isReadableMediaPath } from '../../media/read-access';
 import { isProtectedAppDataPath } from '../../utils/app-data';
 import { resolveBin } from '../../binaries';
+import { notifyMissingFile } from '../../utils/missing-file-notifier';
 import { getThumbnail, batchThumbnails } from './media-thumbnails';
 import { getWaveform } from './waveform';
 import {
@@ -231,7 +232,11 @@ export async function writeCoverToAudioFile(
 async function isThumbnailPathAllowed(filePath: string): Promise<boolean> {
   try {
     return isPathWithinAllowedRoots(await realpath(filePath));
-  } catch {
+  } catch (e) {
+    // Miniatura to jawne zapytanie o element biblioteki/eksploratora — brak
+    // pliku jest dobrą okazją, żeby usunąć nieaktualny wpis, zamiast pytać
+    // o niego w kółko. Inne błędy (np. brak uprawnień) nie oznaczają braku pliku.
+    if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') notifyMissingFile(filePath);
     return false;
   }
 }
@@ -531,8 +536,9 @@ export function registerMediaHandlers(): void {
     try {
       // Symlink może wskazywać do profilu/`.ssh`; polityka musi dotyczyć celu.
       real = await realpath(filePath);
-    } catch {
+    } catch (e) {
       logger.warn('media', `media:grantAccess rejected missing path: ${filePath}`);
+      if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') notifyMissingFile(filePath);
       return false;
     }
     if (!isSystemTempPath(real) && (isProtectedPath(real) || isSensitivePath(real))) {
@@ -548,8 +554,9 @@ export function registerMediaHandlers(): void {
     let isFile: boolean;
     try {
       isFile = (await stat(real)).isFile();
-    } catch {
+    } catch (e) {
       logger.warn('media', `media:grantAccess rejected missing path: ${real}`);
+      if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') notifyMissingFile(real);
       return false;
     }
 

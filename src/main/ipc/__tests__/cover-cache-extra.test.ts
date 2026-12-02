@@ -733,7 +733,7 @@ describe('cache maintenance', () => {
     await covers.extractAndCacheCover('D:/music/gone.mp3');
 
     expect(h.loggerWarn).toHaveBeenCalledWith(
-      'cover',
+      'library',
       'notifyMissing failed for D:/music/gone.mp3',
       expect.any(Error)
     );
