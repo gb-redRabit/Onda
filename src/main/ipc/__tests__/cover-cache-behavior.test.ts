@@ -89,7 +89,7 @@ const {
 } = await import('../cover/cover-cache');
 
 const PERSISTENT = join(getTempDir(), 'persistent');
-const STALE_KEY = '__v2_sibling_video__';
+const STALE_KEY = '__v3_square_cover__';
 
 afterAll(() => {
   vi.useRealTimers();

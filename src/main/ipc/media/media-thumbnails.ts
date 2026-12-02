@@ -4,7 +4,7 @@ import { join, extname } from 'path';
 import { createHash } from 'crypto';
 import os from 'os';
 import { loadSharp } from '../../utils/lazy-sharp';
-import { AUDIO_EXTS, VIDEO_EXTS, MAX_THUMB_SIZE } from '../../../shared/constants';
+import { AUDIO_EXTS, VIDEO_EXTS, IMAGE_EXTS, MAX_THUMB_SIZE } from '../../../shared/constants';
 import { extractAndCacheCover } from '../cover/cover-cache';
 import { SharpService } from '../../utils/sharp';
 import { clearDirContents } from '../../utils/clear-dir';
@@ -126,7 +126,11 @@ async function buildThumbnail(filePath: string, maxSize: number): Promise<Buffer
     buf = await videoFrameThumbnail(filePath, maxSize);
   }
 
-  if (!buf && !isAudio) {
+  // Obrazy idą przez `sharp` (`fit: outside` = kadr kwadratowy), bo systemowa
+  // miniatura zachowuje proporcje: 16:9 w kwadratowym kafelku było rozciągane
+  // o ~1,8×. NativeImage zostaje dla dokumentów/skrótów, gdzie liczy się ikona.
+  const isImage = IMAGE_EXTS.includes(ext);
+  if (!buf && !isAudio && !isImage) {
     try {
       const thumb = await nativeImage.createThumbnailFromPath(filePath, {
         width: maxSize,

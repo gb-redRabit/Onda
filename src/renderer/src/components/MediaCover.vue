@@ -122,11 +122,12 @@ function maybeLoadStill(): void {
 let pinnedPath: string | null = null;
 let pinnedSize = 0;
 function pinCurrent(): void {
-  if (!props.path || pinnedPath === props.path) return;
-  pinnedPath = props.path;
+  const path = props.path;
+  if (!path || pinnedPath === path) return;
+  pinnedPath = path;
   pinnedSize = requestSize.value;
-  player.pinCover?.(props.path, pinnedSize);
-  if (props.still) player.pinCoverStill?.(props.path, pinnedSize);
+  player.pinCover?.(path, pinnedSize);
+  if (props.still) player.pinCoverStill?.(path, pinnedSize);
 }
 function unpinCurrent(): void {
   if (!pinnedPath) return;

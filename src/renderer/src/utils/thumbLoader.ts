@@ -1,3 +1,4 @@
+import { MAX_THUMB_SIZE } from '@shared/constants';
 import { LruCache } from './lruCache';
 
 export const thumbTasks: (() => void)[] = [];
@@ -19,14 +20,31 @@ export function isUsableImageDataUrl(v: string | null | undefined): v is string 
   return !!m && m[1].length > 0;
 }
 
-export function cachedThumb(path: string): string | undefined {
-  const v = thumbCache.get(path);
+/**
+ * Rozmiar miniatury w pikselach fizycznych. Ten sam plik bywa wyświetlany
+ * w różnych rozmiarach (64 px mozaika folderu, 320 px kafel, 640 px siatka
+ * obrazów); bez DPI i bez rozmiaru w kluczu większy kafel dostawał miniaturę
+ * wygenerowaną dla mniejszego widoku i był rozmyty.
+ */
+export function effectiveThumbSize(size: number): number {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const scaled = Math.round(size * dpr);
+  if (!Number.isFinite(scaled) || scaled <= 0) return 320;
+  return Math.min(MAX_THUMB_SIZE, scaled);
+}
+
+function thumbCacheKey(path: string, size: number): string {
+  return `${path}|${size}`;
+}
+
+export function cachedThumb(path: string, size: number): string | undefined {
+  const v = thumbCache.get(thumbCacheKey(path, size));
   return isUsableImageDataUrl(v) ? v : undefined;
 }
 
-export function setCachedThumb(path: string, dataUrl: string) {
+export function setCachedThumb(path: string, size: number, dataUrl: string) {
   if (!isUsableImageDataUrl(dataUrl)) return;
-  thumbCache.set(path, dataUrl);
+  thumbCache.set(thumbCacheKey(path, size), dataUrl);
 }
 
 export function cachedIcon(path: string): string | undefined {

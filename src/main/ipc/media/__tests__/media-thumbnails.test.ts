@@ -134,26 +134,29 @@ describe('cache helpers', () => {
 });
 
 describe('build strategies', () => {
-  it('builds images from the shell thumbnail', async () => {
+  it('builds images through sharp so square tiles get a square crop', async () => {
+    state.getThumbnail.mockResolvedValueOnce(Buffer.from('sharp-image'));
+
     const result = await getThumbnail('D:/a.png', 100);
 
-    expect(state.nativeThumb).toHaveBeenCalledWith('D:/a.png', { width: 100, height: 100 });
-    expect(state.writeFile).toHaveBeenCalledWith(expect.any(String), Buffer.from('native'));
+    expect(state.nativeThumb).not.toHaveBeenCalled();
+    expect(state.getThumbnail).toHaveBeenCalledWith('D:/a.png', 100);
+    expect(state.writeFile).toHaveBeenCalledWith(expect.any(String), Buffer.from('sharp-image'));
     expect(result).toMatch(/^data:image\/jpeg;base64,/);
   });
 
   it('sanitizes thumbnail sizes', async () => {
-    await getThumbnail('D:/a.png', 5);
-    expect(state.nativeThumb).toHaveBeenLastCalledWith('D:/a.png', { width: 320, height: 320 });
+    await getThumbnail('D:/doc.pdf', 5);
+    expect(state.nativeThumb).toHaveBeenLastCalledWith('D:/doc.pdf', { width: 320, height: 320 });
 
-    await getThumbnail('D:/a.png', 99_999);
-    expect(state.nativeThumb).toHaveBeenLastCalledWith('D:/a.png', {
+    await getThumbnail('D:/doc.pdf', 99_999);
+    expect(state.nativeThumb).toHaveBeenLastCalledWith('D:/doc.pdf', {
       width: MAX_THUMB_SIZE,
       height: MAX_THUMB_SIZE
     });
 
-    await getThumbnail('D:/a.png', 'nope' as unknown as number);
-    expect(state.nativeThumb).toHaveBeenLastCalledWith('D:/a.png', { width: 320, height: 320 });
+    await getThumbnail('D:/doc.pdf', 'nope' as unknown as number);
+    expect(state.nativeThumb).toHaveBeenLastCalledWith('D:/doc.pdf', { width: 320, height: 320 });
   });
 
   it('uses SharpService for audio and skips the shell thumbnail', async () => {
@@ -415,11 +418,11 @@ describe('media thumbnail edge branches', () => {
   it('drops a failed build from the inflight map', async () => {
     state.writeFile.mockRejectedValueOnce(new Error('disk'));
 
-    await expect(getThumbnail('D:/a.png', 60)).resolves.toBeNull();
+    await expect(getThumbnail('D:/doc.pdf', 60)).resolves.toBeNull();
     for (let i = 0; i < 6; i++) await Promise.resolve();
 
     state.writeFile.mockResolvedValue(undefined);
-    await expect(getThumbnail('D:/a.png', 60)).resolves.toMatch(/^data:image\/jpeg;base64,/);
+    await expect(getThumbnail('D:/doc.pdf', 60)).resolves.toMatch(/^data:image\/jpeg;base64,/);
     expect(state.nativeThumb).toHaveBeenCalledTimes(2);
   });
 });

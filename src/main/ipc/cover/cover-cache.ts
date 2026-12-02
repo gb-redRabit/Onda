@@ -184,14 +184,18 @@ async function extractAudioCover(filePath: string): Promise<string | null> {
     if (meta.common.picture && meta.common.picture.length > 0) {
       const pic = meta.common.picture[0];
       let buf = Buffer.from(pic.data);
-      const imgExt = pic.format === 'image/jpeg' ? 'jpg' : pic.format.replace('image/', '');
+      let imgExt = pic.format === 'image/jpeg' ? 'jpg' : pic.format.replace('image/', '');
       try {
         const sharp = await loadSharp();
+        // Kwadratowy kadr: kafelki są kwadratowe i używają `object-cover`.
+        // Wcześniej `inside` zostawiał z 16:9 tylko 500×281, więc kwadrat
+        // rozciągał krótszy bok o ~1,8× i okładka była miękka mimo 500 px.
         const resized = await sharp(buf)
-          .resize(500, 500, { fit: 'inside', withoutEnlargement: true })
+          .resize(500, 500, { fit: 'cover', position: 'centre' })
           .jpeg({ quality: 85 })
           .toBuffer();
         buf = resized;
+        imgExt = 'jpg';
       } catch (e) {
         logger.warn('cover', `cover resize failed for ${filePath}`, e);
       }
@@ -302,7 +306,7 @@ async function resizeCoverDataUrl(
     const sharp = await loadSharp();
     const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
     const buf = await sharp(Buffer.from(base64, 'base64'))
-      .resize(size, size, { fit: 'inside', withoutEnlargement: true })
+      .resize(size, size, { fit: 'cover', position: 'centre', withoutEnlargement: true })
       .jpeg({ quality: 85 })
       .toBuffer();
     return `data:image/jpeg;base64,${buf.toString('base64')}`;
@@ -575,26 +579,21 @@ export async function clearCoverCache(): Promise<{ removed: number; bytesFreed: 
   }
 }
 
-// Czyści nieaktualne wpisy trwałego cache. Pliki wcześniej zbuforowane jako
-// okładki typu image (wyodrębnione klatki JPEG z towarzyszących wideo) trzeba
-// wyodrębnić ponownie, bo `extractAndCacheCover` zwraca teraz ścieżkę wideo
-// bezpośrednio. Wykrywamy to, sprawdzając, czy dowolny plik audio w bibliotece
-// ma towarzyszące wideo — jeśli tak, usuwamy cały trwały cache, aby wymusić
-// czyste ponowne wyodrębnienie. Cache jest wyłącznie optymalizacją wydajności
-// i zostanie odbudowany przy następnym dostępie.
-const STALE_CACHE_KEY = '__v2_sibling_video__';
+// Wersja trwałego cache. v3: okładki audio są kadrowane do kwadratu
+// (`fit: cover`), bo stare wpisy 500×281 z 16:9 rozciągały się na kwadratowych
+// kafelkach. v2 czyściło wpisy sprzed zwracania ścieżki towarzyszącego wideo.
+// Cache jest wyłącznie optymalizacją — po wyczyszczeniu odbuduje się sam.
+const COVER_CACHE_VERSION_KEY = '__v3_square_cover__';
 
 /**
- * Jednorazowa migracja: czyści trwałe wpisy okładek sprzed zmiany
- * "zwracaj ścieżkę towarzyszącego wideo bezpośrednio", aby zostały wyodrębnione
- * na nowo w czysty sposób. Musi być wywołana jawnie przy starcie aplikacji (po
- * gotowości store) — nigdy jako efekt uboczny importu, który kiedyś usuwał pliki tylko
- * dlatego, że moduł został zaimportowany.
+ * Jednorazowa migracja trwałego cache okładek. Musi być wywołana jawnie przy
+ * starcie aplikacji (po gotowości store) — nigdy jako efekt uboczny importu,
+ * który kiedyś usuwał pliki tylko dlatego, że moduł został zaimportowany.
  */
 export async function initCoverCache(): Promise<void> {
   try {
     const cacheMap = await readCoverMap();
-    if (cacheMap[STALE_CACHE_KEY]) return; // already cleaned
+    if (cacheMap[COVER_CACHE_VERSION_KEY]) return; // already cleaned
     const { readdir, rm } = await import('fs/promises');
     const entries = await readdir(PERSISTENT_COVER_DIR).catch(() => [] as string[]);
     for (const entry of entries) {
@@ -603,8 +602,10 @@ export async function initCoverCache(): Promise<void> {
         /* best-effort */
       });
     }
-    await writeCoverMap({ [STALE_CACHE_KEY]: { cacheFile: '', mtime: Date.now() } });
-    logger.info('cover', 'persistent cover cache cleared for sibling video migration');
+    await writeCoverMap({
+      [COVER_CACHE_VERSION_KEY]: { cacheFile: '', mtime: Date.now() }
+    });
+    logger.info('cover', 'persistent cover cache cleared for square cover migration');
   } catch (e) {
     logger.warn('cover', 'stale cache cleanup failed', e);
   }

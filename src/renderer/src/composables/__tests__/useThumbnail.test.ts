@@ -33,8 +33,10 @@ class FakeIntersectionObserver {
 vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
 vi.mock('@renderer/utils/thumbLoader', () => ({
   thumbTasks: state.tasks,
-  cachedThumb: (path: string) => state.thumbs.get(path),
-  setCachedThumb: (path: string, data: string) => state.thumbs.set(path, data),
+  cachedThumb: (path: string, size: number) => state.thumbs.get(`${path}|${size}`),
+  setCachedThumb: (path: string, size: number, data: string) =>
+    state.thumbs.set(`${path}|${size}`, data),
+  effectiveThumbSize: (size: number) => size,
   cachedIcon: (path: string) => state.icons.get(path),
   setCachedIcon: (path: string, data: string) => state.icons.set(path, data),
   isUsableImageDataUrl: (value: unknown) =>
@@ -163,7 +165,7 @@ describe('visibility and guards', () => {
     await flush();
 
     expect(thumb.mediaThumb.value).toBe('data:image/jpeg;base64,thumb');
-    expect(state.thumbs.get('/music/a.jpg')).toBe('data:image/jpeg;base64,thumb');
+    expect(state.thumbs.get('/music/a.jpg|320')).toBe('data:image/jpeg;base64,thumb');
     expect(state.taskDone).toHaveBeenCalled();
     wrapper.unmount();
   });
@@ -201,7 +203,7 @@ describe('visibility and guards', () => {
   });
 
   it('uses a cached thumbnail without queuing work', async () => {
-    state.thumbs.set('/music/cached.jpg', 'data:image/jpeg;base64,cached');
+    state.thumbs.set('/music/cached.jpg|320', 'data:image/jpeg;base64,cached');
     const { thumb, wrapper } = mountThumb({ path: '/music/cached.jpg' });
 
     await makeVisible(thumb, wrapper);
@@ -359,7 +361,7 @@ describe('stale promise results', () => {
     await flush();
 
     expect(thumb.mediaThumb.value).toBeNull();
-    expect(state.thumbs.get('/music/a.jpg')).toBeUndefined();
+    expect(state.thumbs.get('/music/a.jpg|320')).toBeUndefined();
   });
 
   it('ignores a thumbnail from a previous path', async () => {

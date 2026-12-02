@@ -5,6 +5,7 @@ import {
   setCachedThumb,
   cachedIcon,
   setCachedIcon,
+  effectiveThumbSize,
   isUsableImageDataUrl,
   processThumbQueue,
   thumbTaskDone
@@ -50,6 +51,9 @@ export function useThumbnail(
 ) {
   const systemIcon = ref<string | null>(null);
   const mediaThumb = ref<string | null>(null);
+  // Ten sam rozmiar fizyczny trafia do IPC i do klucza cache — inaczej kafel
+  // 320 px mógł dostać miniaturę wygenerowaną dla wiersza 160 px.
+  const pixelSize = effectiveThumbSize(thumbSize);
   const rootEl = ref<HTMLElement | null>(null);
   const visible = ref(false);
   let thumbFired = false;
@@ -74,7 +78,7 @@ export function useThumbnail(
     thumbFired = true;
     const generation = ++requestGeneration;
 
-    const cached = cachedThumb(path);
+    const cached = cachedThumb(path, pixelSize);
     if (cached) {
       mediaThumb.value = cached;
       return;
@@ -85,7 +89,7 @@ export function useThumbnail(
         thumbTaskDone();
         return;
       }
-      const thumbReq = window.api?.invoke('media:getThumbnail', path, thumbSize);
+      const thumbReq = window.api?.invoke('media:getThumbnail', path, pixelSize);
       if (!thumbReq) {
         thumbTaskDone();
         return;
@@ -101,7 +105,7 @@ export function useThumbnail(
         .then((dataUrl) => {
           if (disposed || generation !== requestGeneration) return;
           if (isUsableImageDataUrl(dataUrl)) {
-            setCachedThumb(path, dataUrl as string);
+            setCachedThumb(path, pixelSize, dataUrl as string);
             mediaThumb.value = dataUrl as string;
           } else {
             const icon = cachedIcon(path);

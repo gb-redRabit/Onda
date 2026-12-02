@@ -1,6 +1,6 @@
 import { ref, onScopeDispose } from 'vue';
 import { logger } from '@shared/logger';
-import { cachedThumb, setCachedThumb } from '@renderer/utils/thumbLoader';
+import { cachedThumb, effectiveThumbSize, setCachedThumb } from '@renderer/utils/thumbLoader';
 
 /**
  * Ujednolicony dostęp do miniatur wsadowych dla biblioteki i eksploratora. Pobiera przez
@@ -13,10 +13,24 @@ import { cachedThumb, setCachedThumb } from '@renderer/utils/thumbLoader';
 // plikiem przez cały czas życia widoku.
 const MAX_LOCAL_THUMBS = 2000;
 
-export function useMediaAssets(size = 180) {
+type SizeSource = number | (() => number);
+
+export function useMediaAssets(size: SizeSource = 180) {
   const thumbs = ref<Record<string, string>>({});
   let pending: string[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
+
+  function cssSize(): number {
+    return typeof size === 'function' ? size() : size;
+  }
+
+  function requestSize(): number {
+    return effectiveThumbSize(cssSize());
+  }
+
+  function key(path: string, pixelSize: number): string {
+    return `${path}|${pixelSize}`;
+  }
 
   function mergeThumbs(extra: Record<string, string>): void {
     const merged = { ...thumbs.value, ...extra };
@@ -41,21 +55,27 @@ export function useMediaAssets(size = 180) {
     if (pending.length === 0) return;
     const batch = [...new Set(pending)];
     pending = [];
+    const pixelSize = requestSize();
     const filled: Record<string, string> = {};
     const toFetch: string[] = [];
     for (const p of batch) {
-      const v = cachedThumb(p) ?? thumbs.value[p];
-      if (v) filled[p] = v;
+      const k = key(p, pixelSize);
+      const v = cachedThumb(p, pixelSize) ?? thumbs.value[k];
+      if (v) filled[k] = v;
       else toFetch.push(p);
     }
     if (Object.keys(filled).length) mergeThumbs(filled);
     if (toFetch.length === 0) return;
     try {
-      const result = (await window.api?.invoke('media:batchThumbnails', toFetch, size)) as
+      const result = (await window.api?.invoke('media:batchThumbnails', toFetch, pixelSize)) as
         Record<string, string> | undefined;
       if (result) {
-        for (const [k, v] of Object.entries(result)) setCachedThumb(k, v);
-        mergeThumbs(result);
+        const keyed: Record<string, string> = {};
+        for (const [path, value] of Object.entries(result)) {
+          setCachedThumb(path, pixelSize, value);
+          keyed[key(path, pixelSize)] = value;
+        }
+        mergeThumbs(keyed);
       }
     } catch (e) {
       logger.warn('thumbnails', 'media:batchThumbnails failed', e);
@@ -63,12 +83,14 @@ export function useMediaAssets(size = 180) {
   }
 
   function request(paths: string[]): void {
+    const pixelSize = requestSize();
     const filled: Record<string, string> = {};
     const uniq: string[] = [];
     for (const p of paths) {
       if (!p) continue;
-      const v = cachedThumb(p) ?? thumbs.value[p];
-      if (v) filled[p] = v;
+      const k = key(p, pixelSize);
+      const v = cachedThumb(p, pixelSize) ?? thumbs.value[k];
+      if (v) filled[k] = v;
       else uniq.push(p);
     }
     if (Object.keys(filled).length) mergeThumbs(filled);
@@ -79,7 +101,8 @@ export function useMediaAssets(size = 180) {
   }
 
   function get(path: string): string | undefined {
-    return thumbs.value[path] ?? cachedThumb(path);
+    const pixelSize = requestSize();
+    return thumbs.value[key(path, pixelSize)] ?? cachedThumb(path, pixelSize);
   }
 
   return { thumbs, request, get, flush };

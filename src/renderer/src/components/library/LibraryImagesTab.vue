@@ -15,7 +15,6 @@ const emit = defineEmits<{
 }>();
 
 const { showImageMenu } = useLibraryContextMenu();
-const { request, getThumb } = useThumbnails(320);
 const { fileCount } = useCountLabel();
 
 function onImageContext(e: MouseEvent, img: MediaFile) {
@@ -27,6 +26,9 @@ function onImageContext(e: MouseEvent, img: MediaFile) {
 const imageGridRef = ref<HTMLElement | null>(null);
 const imageCols = ref(6);
 const imageCellSize = ref(180);
+// Miniatura w pikselach fizycznych odpowiada rzeczywistemu kafelkowi; przy
+// oknie 150–200% stary stały rozmiar 320 px był rozciągany.
+const { request, getThumb } = useThumbnails(() => imageCellSize.value);
 
 const imageRowVirtualizer = useVirtualList({
   count: () => Math.ceil(props.images.length / imageCols.value),

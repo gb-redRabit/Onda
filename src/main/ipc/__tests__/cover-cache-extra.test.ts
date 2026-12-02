@@ -164,6 +164,20 @@ describe('extractAndCacheCover', () => {
     expect(h.scheduleCoverMapWrite).toHaveBeenCalled();
   });
 
+  it('crops embedded art to a square base cover', async () => {
+    h.parseFile.mockResolvedValueOnce(picture());
+    const chain = sharpChain(Buffer.from('square'));
+    h.sharp.mockReturnValueOnce(chain);
+    const covers = await load();
+
+    await covers.extractAndCacheCover('D:/music/a.mp3');
+
+    expect(chain.resize).toHaveBeenCalledWith(500, 500, {
+      fit: 'cover',
+      position: 'centre'
+    });
+  });
+
   it('keeps the original art when resizing fails', async () => {
     h.parseFile.mockResolvedValueOnce(picture());
     h.sharp.mockImplementationOnce(() => {
@@ -406,15 +420,19 @@ describe('extractAndCacheCover', () => {
 
   it('scales a cover to the requested size bucket and reuses the variant', async () => {
     h.parseFile.mockResolvedValueOnce(picture());
-    h.sharp
-      .mockReturnValueOnce(sharpChain(Buffer.from('base')))
-      .mockReturnValueOnce(sharpChain(Buffer.from('small')));
+    const variantChain = sharpChain(Buffer.from('small'));
+    h.sharp.mockReturnValueOnce(sharpChain(Buffer.from('base'))).mockReturnValueOnce(variantChain);
     const covers = await load();
 
     const small = `data:image/jpeg;base64,${Buffer.from('small').toString('base64')}`;
     await expect(covers.extractAndCacheCover('D:/music/a.mp3', 150)).resolves.toEqual({
       type: 'image',
       data: small
+    });
+    expect(variantChain.resize).toHaveBeenCalledWith(160, 160, {
+      fit: 'cover',
+      position: 'centre',
+      withoutEnlargement: true
     });
 
     h.sharp.mockClear();
@@ -675,16 +693,16 @@ describe('cache maintenance', () => {
     expect(h.rm).toHaveBeenCalledTimes(1);
     expect(h.rm).toHaveBeenCalledWith(expect.stringContaining('a.jpg'), { force: true });
     expect(h.writeCoverMap).toHaveBeenCalledWith(
-      expect.objectContaining({ __v2_sibling_video__: expect.any(Object) })
+      expect.objectContaining({ __v3_square_cover__: expect.any(Object) })
     );
     expect(h.loggerInfo).toHaveBeenCalledWith(
       'cover',
-      'persistent cover cache cleared for sibling video migration'
+      'persistent cover cache cleared for square cover migration'
     );
   });
 
   it('skips migration when already done', async () => {
-    h.readCoverMap.mockResolvedValue({ __v2_sibling_video__: { cacheFile: '', mtime: 1 } });
+    h.readCoverMap.mockResolvedValue({ __v3_square_cover__: { cacheFile: '', mtime: 1 } });
     const covers = await load();
 
     await covers.initCoverCache();
@@ -701,11 +719,11 @@ describe('cache maintenance', () => {
     await covers.initCoverCache();
 
     expect(h.writeCoverMap).toHaveBeenCalledWith(
-      expect.objectContaining({ __v2_sibling_video__: expect.any(Object) })
+      expect.objectContaining({ __v3_square_cover__: expect.any(Object) })
     );
     expect(h.loggerInfo).toHaveBeenCalledWith(
       'cover',
-      'persistent cover cache cleared for sibling video migration'
+      'persistent cover cache cleared for square cover migration'
     );
   });
 

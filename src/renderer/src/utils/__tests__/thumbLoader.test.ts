@@ -30,16 +30,42 @@ describe('isUsableImageDataUrl', () => {
 
 describe('thumbnail cache', () => {
   it('stores and reads usable thumbnails', () => {
-    thumb.setCachedThumb('D:/a.png', PNG);
+    thumb.setCachedThumb('D:/a.png', 320, PNG);
 
-    expect(thumb.cachedThumb('D:/a.png')).toBe(PNG);
-    expect(thumb.cachedThumb('D:/missing.png')).toBeUndefined();
+    expect(thumb.cachedThumb('D:/a.png', 320)).toBe(PNG);
+    expect(thumb.cachedThumb('D:/missing.png', 320)).toBeUndefined();
+  });
+
+  it('keeps different sizes apart', () => {
+    thumb.setCachedThumb('D:/a.png', 64, 'data:image/png;base64,SMALL');
+    thumb.setCachedThumb('D:/a.png', 320, PNG);
+
+    expect(thumb.cachedThumb('D:/a.png', 64)).toBe('data:image/png;base64,SMALL');
+    expect(thumb.cachedThumb('D:/a.png', 320)).toBe(PNG);
+    expect(thumb.cachedThumb('D:/a.png', 640)).toBeUndefined();
   });
 
   it('ignores unusable thumbnails', () => {
-    thumb.setCachedThumb('D:/bad.png', 'nope');
+    thumb.setCachedThumb('D:/bad.png', 320, 'nope');
 
-    expect(thumb.cachedThumb('D:/bad.png')).toBeUndefined();
+    expect(thumb.cachedThumb('D:/bad.png', 320)).toBeUndefined();
+  });
+});
+
+describe('effectiveThumbSize', () => {
+  it('scales by devicePixelRatio and clamps to the shared ceiling', () => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+    try {
+      expect(thumb.effectiveThumbSize(160)).toBe(320);
+      expect(thumb.effectiveThumbSize(600)).toBe(1024);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    }
+  });
+
+  it('falls back to 320 for unusable sizes', () => {
+    expect(thumb.effectiveThumbSize(0)).toBe(320);
+    expect(thumb.effectiveThumbSize(Number.NaN)).toBe(320);
   });
 });
 

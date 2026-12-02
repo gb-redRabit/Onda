@@ -10,6 +10,7 @@ vi.mock('@renderer/utils/thumbLoader', () => ({
   thumbTasks: [],
   cachedThumb: () => undefined,
   setCachedThumb: vi.fn(),
+  effectiveThumbSize: (size: number) => size,
   cachedIcon: () => undefined,
   setCachedIcon: vi.fn(),
   isUsableImageDataUrl: () => false,
