@@ -645,6 +645,35 @@ describe('still frames', () => {
     expect(h.scheduleCoverMapWrite).toHaveBeenCalled();
   });
 
+  it('keeps a persisted still when resizing it fails', async () => {
+    h.sibling = 'D:/music/a.mp4';
+    h.readCoverMap.mockImplementation(async () => ({
+      'still:D:/music/a.mp3': { cacheFile: 'still.jpg', mtime: 500 }
+    }));
+    h.sharp.mockImplementationOnce(() => {
+      throw new Error('no sharp');
+    });
+    const covers = await load();
+
+    await expect(covers.extractAndCacheStill('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'image',
+      data: `data:image/jpeg;base64,${Buffer.from('img').toString('base64')}`
+    });
+  });
+
+  it('keeps the raw frame when resizing a still fails', async () => {
+    h.sibling = 'D:/music/a.mp4';
+    h.sharp.mockImplementationOnce(() => {
+      throw new Error('no sharp');
+    });
+    const covers = await load();
+
+    await expect(covers.extractAndCacheStill('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'image',
+      data: `data:image/jpeg;base64,${Buffer.from('img').toString('base64')}`
+    });
+  });
+
   it('extracts and persists a still when missing', async () => {
     h.sibling = 'D:/music/a.mp4';
     const covers = await load();

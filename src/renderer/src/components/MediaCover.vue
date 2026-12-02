@@ -36,10 +36,9 @@ let observedTarget: Element | null = null;
 // Windows 150–200% źródło 160 px było wyraźnie rozmyte. Mierzymy rzeczywisty
 // rozmiar (jak eksplorator systemu), zamiast zgadywać z propsa `size`.
 const measuredSize = ref<number | null>(null);
-const requestSize = computed(() => {
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  return Math.round((measuredSize.value ?? props.size) * dpr);
-});
+const requestSize = computed(() =>
+  Math.round((measuredSize.value ?? props.size) * (window.devicePixelRatio || 1))
+);
 
 const resizeHandlers = new WeakMap<Element, (size: number) => void>();
 let sharedResizeObserver: ResizeObserver | null = null;
@@ -122,8 +121,9 @@ function maybeLoadStill(): void {
 let pinnedPath: string | null = null;
 let pinnedSize = 0;
 function pinCurrent(): void {
-  const path = props.path;
-  if (!path || pinnedPath === path) return;
+  // Wywołania są poprzedzone sprawdzeniem `props.path`.
+  const path = props.path!;
+  if (pinnedPath === path) return;
   pinnedPath = path;
   pinnedSize = requestSize.value;
   player.pinCover?.(path, pinnedSize);

@@ -186,9 +186,7 @@ export function usePlayerCover() {
   function sealCover(key: string): void {
     coverSealedAt.set(key, Date.now());
     while (coverSealedAt.size > COVER_SEALED_MAX) {
-      const oldest = coverSealedAt.keys().next();
-      if (oldest.done) break;
-      coverSealedAt.delete(oldest.value);
+      coverSealedAt.delete(coverSealedAt.keys().next().value as string);
     }
   }
 
@@ -197,8 +195,9 @@ export function usePlayerCover() {
     queuedCoverKeys.add(job.key);
     coverQueue.push(job);
     while (coverQueue.length > COVER_QUEUE_MAX) {
-      const dropped = coverQueue.shift();
-      if (dropped) queuedCoverKeys.delete(dropped.key);
+      // Kolejka jest niepusta, bo właśnie przekroczyła limit.
+      const dropped = coverQueue.shift()!;
+      queuedCoverKeys.delete(dropped.key);
     }
   }
 

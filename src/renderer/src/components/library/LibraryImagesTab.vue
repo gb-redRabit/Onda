@@ -68,12 +68,8 @@ const visibleImages = computed(() => {
 watch(
   () => visibleImages.value,
   (rows) => {
-    if (!rows || !Array.isArray(rows)) return;
     const paths: string[] = [];
-    for (const r of rows) {
-      if (!r || !Array.isArray(r.items)) continue;
-      for (const it of r.items) paths.push(it.img.path);
-    }
+    for (const row of rows) for (const item of row.items) paths.push(item.img.path);
     if (paths.length) request(paths);
   },
   { immediate: true }

@@ -466,9 +466,9 @@ async function getBaseCover(
     if (result.type === 'image' && result.data?.startsWith('data:')) {
       const match = result.data.match(/^data:image\/(\w+);base64,(.+)$/);
       if (match) {
-        const imgExt = match[1] === 'jpeg' ? 'jpg' : match[1];
+        // Wszystkie świeżo wyodrębnione okładki są JPEG (sharp/ffmpeg).
         const buf = Buffer.from(match[2], 'base64');
-        void savePersistentCover(filePath, buf, imgExt);
+        void savePersistentCover(filePath, buf, 'jpg');
       }
     }
 
@@ -512,8 +512,7 @@ export async function extractAndCacheStill(
   // wymagają ponownej ekstrakcji klatki ffmpeg-iem.
   const match = frame.match(/^data:image\/(\w+);base64,(.+)$/);
   if (match) {
-    const imgExt = match[1] === 'jpeg' ? 'jpg' : match[1];
-    void savePersistentEntry(mapKey, Buffer.from(match[2], 'base64'), imgExt, videoPath);
+    void savePersistentEntry(mapKey, Buffer.from(match[2], 'base64'), 'jpg', videoPath);
   }
   if (bucket === DEFAULT_COVER_SIZE) return { type: 'image', data: frame };
   const resized = await resizeCoverDataUrl(frame, bucket, filePath);

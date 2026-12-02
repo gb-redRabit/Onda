@@ -166,6 +166,25 @@ describe('cover queue', () => {
     expect(cover.getCover('/music/c.mp3').data).toBe('cover');
   });
 
+  it('uses the built-in limit when the setting is missing', async () => {
+    h.maxEntries = undefined as unknown as number;
+    const cover = usePlayerCover();
+
+    void cover.loadCover('/music/a.mp3');
+    await settle();
+
+    expect(cover.getCover('/music/a.mp3').data).toBe('cover');
+  });
+
+  it('tolerates unpinning entries that were never pinned', () => {
+    const cover = usePlayerCover();
+
+    expect(() => {
+      cover.unpinCover('/music/missing.mp3');
+      cover.unpinCoverStill('/music/missing.mp3');
+    }).not.toThrow();
+  });
+
   it('uses the built-in limit when settings are unavailable', async () => {
     h.settingsThrows = true;
     const cover = usePlayerCover();
@@ -461,6 +480,19 @@ describe('sized covers', () => {
     expect(cover.getCover('/music/a.mp3').data).toBe('cover');
   });
 
+  it('does not queue a second request while the placeholder is in flight', async () => {
+    vi.useFakeTimers();
+    h.getCover.mockImplementation(() => new Promise(() => undefined));
+    const cover = usePlayerCover();
+
+    void cover.loadCover('/music/a.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+    await cover.loadCover('/music/a.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(h.getCover).toHaveBeenCalledTimes(1);
+  });
+
   it('drops a queued cover when its tile leaves the viewport', async () => {
     vi.useFakeTimers();
     const cover = usePlayerCover();
@@ -530,6 +562,21 @@ describe('duration batching', () => {
     await Promise.all([promise, badPromise]);
 
     expect(h.getDuration).toHaveBeenCalledTimes(2);
+    expect(h.updateTracks).not.toHaveBeenCalled();
+  });
+
+  it('leaves zero durations untouched when the batch returns nothing', async () => {
+    vi.useFakeTimers();
+    h.getDurations.mockResolvedValue(undefined);
+    (window as unknown as { api?: unknown }).api = { getDurations: h.getDurations };
+    const cover = usePlayerCover();
+    const trackA = track('/music/a.mp3');
+
+    const promise = cover.enrichTrack(trackA);
+    await vi.advanceTimersByTimeAsync(50);
+    await promise;
+
+    expect(trackA.duration).toBeUndefined();
     expect(h.updateTracks).not.toHaveBeenCalled();
   });
 
