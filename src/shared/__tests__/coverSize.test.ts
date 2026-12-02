@@ -7,6 +7,9 @@ describe('normaliseCoverSize', () => {
     expect(normaliseCoverSize(64)).toBe(64);
     expect(normaliseCoverSize(150)).toBe(160);
     expect(normaliseCoverSize(200)).toBe(256);
+    expect(normaliseCoverSize(300)).toBe(320);
+    expect(normaliseCoverSize(330)).toBe(384);
+    expect(normaliseCoverSize(440)).toBe(448);
     expect(normaliseCoverSize(500)).toBe(500);
   });
 

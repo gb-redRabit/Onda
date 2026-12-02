@@ -2,7 +2,6 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MediaFile } from '@renderer/types/media';
-import { usePlayerStore } from '@renderer/stores/player';
 import { Music2 } from '@lucide/vue';
 import MediaCover from '@renderer/components/MediaCover.vue';
 import PlaylistAddMenu from './PlaylistAddMenu.vue';
@@ -20,13 +19,8 @@ const emit = defineEmits<{
   play: [tracks: MediaFile[]];
 }>();
 
-const player = usePlayerStore();
-const { showAlbumMenu } = useLibraryContextMenu(); // okładka albumu = pierwszy plik audio z którego da się wyciągnąć okładkę
+const { showAlbumMenu } = useLibraryContextMenu();
 const firstAudio = computed(() => props.tracks.find((t) => t.type === 'audio') ?? props.tracks[0]);
-// Ten sam kubełek co `MediaCover` poniżej (`size: 28` → 64 px), żeby trafiać
-// we wpisy wariantowe, a nie w pełne okładki 500 px.
-const COVER_SIZE = 28;
-const cover = computed(() => player.getCover(firstAudio.value?.path || '', COVER_SIZE));
 const artist = computed(
   () =>
     firstAudio.value?.metadata?.artist || props.tracks[0]?.metadata?.artist || t('common.unknown')
@@ -36,14 +30,13 @@ const count = computed(() => props.tracks.length);
 
 // Okładki ładuje MediaCover przez wspólny IntersectionObserver — ręczne
 // `loadCover` na hover/mount było duplikatem i obciążało bibliotekę.
+// Wybór ścieżki opiera się na fladze ze skanu, a nie na tym, czy okładka
+// zdążyła trafić do cache: klucze są teraz per rozmiar, więc stary test
+// „czy jest w cache pod 28 px” nie odpowiada już temu, co rysuje kafelek.
 const displayPath = computed(() => {
-  for (const tr of props.tracks) {
-    const c = player.getCover(tr.path, COVER_SIZE);
-    if (c.data && c.type === 'image') return tr.path;
-  }
-  return firstAudio.value?.path || props.tracks[0]?.path;
+  const withCover = props.tracks.find((tr) => tr.hasCover === true);
+  return withCover?.path || firstAudio.value?.path || props.tracks[0]?.path;
 });
-const displayCover = computed(() => player.getCover(displayPath.value || '', COVER_SIZE));
 
 function onContextMenu(e: MouseEvent) {
   showAlbumMenu(e, props.name, props.tracks);
@@ -67,14 +60,7 @@ function onDragStart(e: DragEvent) {
     <div
       class="w-full aspect-square bg-neutral flex items-center justify-center relative overflow-hidden"
     >
-      <MediaCover
-        :path="displayPath"
-        :cover="displayCover.data ? displayCover : cover"
-        :size="COVER_SIZE"
-        :render-as-video="false"
-        still
-        fallback="disc"
-      />
+      <MediaCover :path="displayPath" :size="28" :render-as-video="false" still fallback="disc" />
       <div
         class="absolute inset-0 flex items-center justify-center bg-neutral/0 group-hover:bg-neutral/20 transition-colors"
       >

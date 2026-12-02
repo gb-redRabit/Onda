@@ -28,7 +28,7 @@ export const MAX_RESIZE_WIDTH = 4000;
 // Rozmiary okładek w cache. Zapytania z renderera są kwantyzowane do tych
 // kubełków, żeby 132/160 px nie tworzyły osobnych wariantów i nie mnożyły
 // wpisów w pamięci.
-export const COVER_SIZE_BUCKETS = [64, 160, 256, 500] as const;
+export const COVER_SIZE_BUCKETS = [64, 160, 256, 320, 384, 448, 500] as const;
 export const DEFAULT_COVER_SIZE = 500;
 
 export function normaliseCoverSize(size?: number): number {

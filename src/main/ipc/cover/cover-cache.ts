@@ -303,7 +303,7 @@ async function resizeCoverDataUrl(
     const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
     const buf = await sharp(Buffer.from(base64, 'base64'))
       .resize(size, size, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 82 })
+      .jpeg({ quality: 85 })
       .toBuffer();
     return `data:image/jpeg;base64,${buf.toString('base64')}`;
   } catch (e) {

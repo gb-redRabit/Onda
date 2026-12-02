@@ -3,7 +3,7 @@ import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { usePlayerStore } from '@renderer/stores/player';
 import { Music2, Play, Disc3, Film } from '@lucide/vue';
 import { toMediaServerUrl } from '@renderer/utils/mediaUrl';
-import { VIDEO_EXTS } from '@shared/constants';
+import { VIDEO_EXTS, normaliseCoverSize } from '@shared/constants';
 
 const props = withDefaults(
   defineProps<{
@@ -31,6 +31,31 @@ const loaded = ref(false);
 const inView = ref(false);
 let observedTarget: Element | null = null;
 
+// Okładka musi mieć co najmniej tyle pikseli, ile zajmuje na ekranie — w
+// pikselach fizycznych. Kafelki biblioteki mają ≥220 px CSS, a przy skalowaniu
+// Windows 150–200% źródło 160 px było wyraźnie rozmyte. Mierzymy rzeczywisty
+// rozmiar (jak eksplorator systemu), zamiast zgadywać z propsa `size`.
+const measuredSize = ref<number | null>(null);
+const requestSize = computed(() => {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  return Math.round((measuredSize.value ?? props.size) * dpr);
+});
+
+const resizeHandlers = new WeakMap<Element, (size: number) => void>();
+let sharedResizeObserver: ResizeObserver | null = null;
+function getSharedResizeObserver(): ResizeObserver | null {
+  if (typeof ResizeObserver === 'undefined') return null;
+  if (sharedResizeObserver) return sharedResizeObserver;
+  sharedResizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const box = entry.contentRect;
+      resizeHandlers.get(entry.target)?.(Math.ceil(Math.max(box.width, box.height)));
+    }
+  });
+  return sharedResizeObserver;
+}
+let observedResizeTarget: Element | null = null;
+
 // Jeden współdzielony IntersectionObserver dla każdej instancji MediaCover — długa
 // (niezwirtualizowana) kolejka tworzyłaby inaczej setki obserwatorów i
 // montowałaby setki streamujących <video> naraz, zamrażając aplikację.
@@ -53,7 +78,7 @@ function getSharedObserver(): IntersectionObserver | null {
 const result = computed(() => {
   if (props.cover?.data) return props.cover;
   if (props.path && loaded.value) {
-    const cached = player.getCover(props.path, props.size);
+    const cached = player.getCover(props.path, requestSize.value);
     if (cached.data) return cached;
   }
   return { type: null, data: null };
@@ -71,7 +96,7 @@ const isVideoLike = computed(() => result.value.type === 'video' || isVideoFile.
 // Statyczne siatki proszą o jedną klatkę zamiast montować `<video>` przy każdym
 // przewinięciu. Klatka jest cache'owana w store i wraca natychmiast po remount.
 const stillCover = computed(() =>
-  props.still && props.path ? player.getCoverStill(props.path, props.size) : null
+  props.still && props.path ? player.getCoverStill(props.path, requestSize.value) : null
 );
 
 // W siatkach okładka-wideo gra dopiero po najechaniu (jeden strumień zamiast wielu),
@@ -86,25 +111,27 @@ const videoReady = ref(false);
 
 function maybeLoadStill(): void {
   if (!props.still || !props.path || stillCover.value?.data) return;
-  const cached = player.getCover(props.path, props.size);
+  const cached = player.getCover(props.path, requestSize.value);
   const videoPath =
     cached.type === 'video' ? cached.data : props.cover?.type === 'video' ? props.cover.data : null;
-  if (videoPath) player.loadCoverStill(props.path, videoPath, props.size);
+  if (videoPath) player.loadCoverStill(props.path, videoPath, requestSize.value);
 }
 
 // Widoczne okładki są przypięte do cache, więc doładowanie dalszej części listy
 // nie wyrzuca ich z pamięci. Pin obejmuje też klatkę `still` w siatkach.
 let pinnedPath: string | null = null;
+let pinnedSize = 0;
 function pinCurrent(): void {
   if (!props.path || pinnedPath === props.path) return;
   pinnedPath = props.path;
-  player.pinCover?.(props.path, props.size);
-  if (props.still) player.pinCoverStill?.(props.path, props.size);
+  pinnedSize = requestSize.value;
+  player.pinCover?.(props.path, pinnedSize);
+  if (props.still) player.pinCoverStill?.(props.path, pinnedSize);
 }
 function unpinCurrent(): void {
   if (!pinnedPath) return;
-  player.unpinCover?.(pinnedPath, props.size);
-  player.unpinCoverStill?.(pinnedPath, props.size);
+  player.unpinCover?.(pinnedPath, pinnedSize);
+  player.unpinCoverStill?.(pinnedPath, pinnedSize);
   pinnedPath = null;
 }
 const src = computed(() => {
@@ -161,13 +188,24 @@ const iconComponent = computed(() => {
 const iconSize = computed(() => Math.max(12, Math.round(props.size * 0.35)));
 
 onMounted(() => {
+  // Pomiar przed pierwszym żądaniem: IO/RO odpalają się po layoucie, więc
+  // pierwsza porcja kafelków zwykle zna już swoją rzeczywistą szerokość.
+  const resize = getSharedResizeObserver();
+  if (resize && el.value) {
+    observedResizeTarget = el.value;
+    resizeHandlers.set(el.value, (size) => {
+      if (size > 0) measuredSize.value = size;
+    });
+    resize.observe(el.value);
+  }
+
   if (!props.path || props.cover?.data) {
     inView.value = true;
     loaded.value = true;
     return;
   }
 
-  const cached = player.getCover(props.path, props.size);
+  const cached = player.getCover(props.path, requestSize.value);
   if (cached.data) loaded.value = true;
   maybeLoadStill();
 
@@ -178,7 +216,7 @@ onMounted(() => {
     loaded.value = true;
     inView.value = true;
     pinCurrent();
-    if (!cached.data) player.loadCover(props.path, props.size);
+    if (!cached.data) player.loadCover(props.path, requestSize.value);
     return;
   }
 
@@ -190,11 +228,12 @@ onMounted(() => {
     if (isIntersecting) {
       loaded.value = true;
       pinCurrent();
-      if (!player.getCover(props.path!, props.size).data) player.loadCover(props.path!, props.size);
+      if (!player.getCover(props.path!, requestSize.value).data)
+        player.loadCover(props.path!, requestSize.value);
       maybeLoadStill();
     } else {
       unpinCurrent();
-      player.cancelCoverLoad?.(props.path!, props.size);
+      player.cancelCoverLoad?.(props.path!, requestSize.value);
     }
   });
   obs.observe(observedTarget);
@@ -206,9 +245,9 @@ watch(
     // Wirtualizowany wiersz może podmienić ścieżkę bez odmontowania — stary pin
     // i zakolejkowane żądanie muszą zniknąć, zanim przypniemy nowy.
     if (pinnedPath && pinnedPath !== path) {
-      player.unpinCover?.(pinnedPath, props.size);
-      player.unpinCoverStill?.(pinnedPath, props.size);
-      player.cancelCoverLoad?.(pinnedPath, props.size);
+      player.unpinCover?.(pinnedPath, pinnedSize);
+      player.unpinCoverStill?.(pinnedPath, pinnedSize);
+      player.cancelCoverLoad?.(pinnedPath, pinnedSize);
       pinnedPath = null;
     }
     if (!path || props.cover?.data) {
@@ -217,7 +256,7 @@ watch(
       return;
     }
     loaded.value = false;
-    const cached = player.getCover(path, props.size);
+    const cached = player.getCover(path, requestSize.value);
     if (cached.data) {
       loaded.value = true;
       if (inView.value) pinCurrent();
@@ -226,10 +265,36 @@ watch(
     }
     // Element jest już w viewporcie (wirtualizowany wiersz został reużyty):
     // IntersectionObserver nie wyemituje drugi raz, więc ładujemy od razu.
+    // `loaded` musi wtedy wrócić na true — inaczej `result` zostaje pusty,
+    // mimo że żądanie okładki już leci (np. compact: ścieżka pojawia się po
+    // zamontowaniu komponentu bez utworu).
     if (inView.value) {
+      loaded.value = true;
       pinCurrent();
-      player.loadCover(path, props.size);
+      player.loadCover(path, requestSize.value);
     }
+  }
+);
+
+// Po pierwszym pomiarze (albo po przejściu na inny monitor) rozmiar żądania
+// może się zmienić. Wtedy przepinamy wpis i dociągamy wariant dla nowego
+// kubełka, zamiast zostawiać rozmyte 160 px na kafelku 220 px.
+watch(
+  () => normaliseCoverSize(requestSize.value),
+  () => {
+    if (!props.path || props.cover?.data) return;
+    if (pinnedPath) {
+      player.unpinCover?.(pinnedPath, pinnedSize);
+      player.unpinCoverStill?.(pinnedPath, pinnedSize);
+      player.cancelCoverLoad?.(pinnedPath, pinnedSize);
+      pinnedPath = null;
+    }
+    if (!inView.value) return;
+    pinCurrent();
+    if (!player.getCover(props.path, requestSize.value).data) {
+      player.loadCover(props.path, requestSize.value);
+    }
+    maybeLoadStill();
   }
 );
 
@@ -239,18 +304,23 @@ watch(
   () => result.value.data,
   (data) => {
     if (data || !inView.value || !props.path || props.cover?.data) return;
-    player.loadCover(props.path, props.size);
+    player.loadCover(props.path, requestSize.value);
     maybeLoadStill();
   }
 );
 
 onUnmounted(() => {
   unpinCurrent();
-  if (props.path) player.cancelCoverLoad?.(props.path, props.size);
+  if (props.path) player.cancelCoverLoad?.(props.path, requestSize.value);
   if (observedTarget) {
     getSharedObserver()?.unobserve(observedTarget);
     ioHandlers.delete(observedTarget);
     observedTarget = null;
+  }
+  if (observedResizeTarget) {
+    getSharedResizeObserver()?.unobserve(observedResizeTarget);
+    resizeHandlers.delete(observedResizeTarget);
+    observedResizeTarget = null;
   }
 });
 </script>

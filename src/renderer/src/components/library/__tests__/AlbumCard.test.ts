@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
-import { reactive } from 'vue';
 
 const h = vi.hoisted(() => ({
   t: vi.fn((key: string) => key),
-  player: null as any,
   showAlbumMenu: vi.fn(),
   groupLabel: vi.fn((name: string) => `label:${name}`)
 }));
@@ -13,7 +11,6 @@ vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-i18n')>();
   return { ...actual, useI18n: () => ({ t: h.t }) };
 });
-vi.mock('@renderer/stores/player', () => ({ usePlayerStore: () => h.player }));
 vi.mock('@renderer/composables/useLibraryContextMenu', () => ({
   useLibraryContextMenu: () => ({ showAlbumMenu: h.showAlbumMenu })
 }));
@@ -61,16 +58,7 @@ function mountCard(tracks: MediaFile[], name = 'Greatest Hits') {
   return wrapper;
 }
 
-function coverOf(path: string) {
-  return h.player.getCover(path) as { type: string; data: string };
-}
-
 beforeEach(() => {
-  h.player = reactive({
-    getCover: vi.fn((path: string) =>
-      path.includes('covered') ? { type: 'image', data: `img:${path}` } : { type: 'none', data: '' }
-    )
-  });
   h.showAlbumMenu.mockClear();
   h.groupLabel.mockClear();
   h.t.mockClear();
@@ -109,20 +97,16 @@ describe('cover selection', () => {
   it('prefers the first audio track for the primary cover', () => {
     mountCard([track('/music/video.mp4', { type: 'video' }), track('/music/audio.mp3')]);
 
-    const cover = wrapper!.findComponent(CoverStub);
-    expect(cover.props('path')).toBe('/music/audio.mp3');
-    expect(cover.props('cover')).toEqual(coverOf('/music/audio.mp3'));
+    expect(wrapper!.findComponent(CoverStub).props('path')).toBe('/music/audio.mp3');
   });
 
-  it('uses the first track with an image cover for display', () => {
-    h.player.getCover.mockImplementation((path: string) =>
-      path.includes('with-image') ? { type: 'image', data: 'IMAGE' } : { type: 'none', data: '' }
-    );
-    mountCard([track('/music/plain.mp3'), track('/music/with-image.mp3')]);
+  it('uses the first track flagged as having a cover', () => {
+    mountCard([
+      track('/music/plain.mp3', { hasCover: false }),
+      track('/music/with-image.mp3', { hasCover: true })
+    ]);
 
-    const cover = wrapper!.findComponent(CoverStub);
-    expect(cover.props('path')).toBe('/music/with-image.mp3');
-    expect(cover.props('cover')).toEqual({ type: 'image', data: 'IMAGE' });
+    expect(wrapper!.findComponent(CoverStub).props('path')).toBe('/music/with-image.mp3');
   });
 
   it('falls back to the first track path when nothing has an image', () => {
@@ -134,9 +118,7 @@ describe('cover selection', () => {
   it('handles an empty album', () => {
     mountCard([]);
 
-    const cover = wrapper!.findComponent(CoverStub);
-    expect(cover.props('path')).toBeUndefined();
-    expect(cover.props('cover')).toEqual(coverOf(''));
+    expect(wrapper!.findComponent(CoverStub).props('path')).toBeUndefined();
     expect(wrapper!.text()).toContain('common.unknown');
     expect(wrapper!.text()).toContain('0');
   });

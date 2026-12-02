@@ -18,7 +18,14 @@ const state = vi.hoisted(() => ({
     ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | null,
   observe: vi.fn(),
   unobserve: vi.fn(),
-  disconnect: vi.fn()
+  disconnect: vi.fn(),
+  resizeCallback: null as
+    | ((
+        entries: Array<{ target: Element; contentRect: { width: number; height: number } }>
+      ) => void)
+    | null,
+  resizeObserve: vi.fn(),
+  resizeUnobserve: vi.fn()
 }));
 
 vi.mock('@renderer/stores/player', () => ({ usePlayerStore: () => state }));
@@ -59,6 +66,21 @@ function installObserver() {
   );
 }
 
+function installResizeObserver() {
+  state.resizeCallback = null;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: typeof state.resizeCallback) {
+        state.resizeCallback = callback;
+      }
+      observe = state.resizeObserve;
+      unobserve = state.resizeUnobserve;
+      disconnect = vi.fn();
+    }
+  );
+}
+
 let current: Mounted | null = null;
 
 beforeAll(() => {
@@ -81,6 +103,9 @@ beforeEach(() => {
   state.unpinCoverStill.mockReset();
   state.cancelCoverLoad.mockReset();
   state.ioCallback = null;
+  state.resizeCallback = null;
+  state.resizeObserve = vi.fn();
+  state.resizeUnobserve = vi.fn();
   (HTMLMediaElement.prototype.play as ReturnType<typeof vi.fn>).mockClear();
   (HTMLMediaElement.prototype.pause as ReturnType<typeof vi.fn>).mockClear();
 });
@@ -286,6 +311,29 @@ describe('still frames', () => {
   });
 });
 
+describe('render size', () => {
+  it('requests a cover matching the rendered size and device pixel ratio', async () => {
+    installResizeObserver();
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+    try {
+      current = await mountCover({ path: 'D:/media/a.mp3', size: 40 });
+      await nextTick();
+      expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 80);
+
+      state.resizeCallback!([
+        { target: current.wrapper.element, contentRect: { width: 220, height: 220 } }
+      ]);
+      await nextTick();
+
+      expect(state.unpinCover).toHaveBeenCalledWith('D:/media/a.mp3', 80);
+      expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 440);
+      expect(state.pinCover).toHaveBeenCalledWith('D:/media/a.mp3', 440);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    }
+  });
+});
+
 describe('cache pinning', () => {
   it('pins the cover while visible and releases it after leaving the viewport', async () => {
     installObserver();
@@ -356,6 +404,22 @@ describe('path changes', () => {
     await nextTick();
 
     expect(state.loadCover).not.toHaveBeenCalled();
+    expect(current.wrapper.get('img').attributes('src')).toBe('data:image/png;base64,BBB');
+  });
+
+  it('renders a cover that arrives after an in-view path change', async () => {
+    installObserver();
+    current = await mountCover({ path: 'D:/media/a.mp3' });
+    await nextTick();
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    await nextTick();
+
+    await current.wrapper.setProps({ path: 'D:/media/b.mp3' });
+    await nextTick();
+    expect(current.wrapper.find('img').exists()).toBe(false);
+
+    state.coverRef.value = { type: 'image', data: 'data:image/png;base64,BBB' };
+    await nextTick();
     expect(current.wrapper.get('img').attributes('src')).toBe('data:image/png;base64,BBB');
   });
 
