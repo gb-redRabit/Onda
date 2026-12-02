@@ -371,10 +371,16 @@ const api: OndaAPI = {
   removeMkvextract: (): Promise<{ success: boolean; error?: string }> =>
     tryInvoke('dep:removeMkvextract'),
   cancelDepInstall: (tool: string): Promise<boolean> => tryInvoke('dep:cancelInstall', tool),
-  getCover: (filePath: string): Promise<{ type: 'video' | 'image' | null; data: string | null }> =>
-    tryInvoke('media:getCover', filePath),
-  getCoverStill: (filePath: string): Promise<{ type: 'image' | null; data: string | null }> =>
-    tryInvoke('media:getCoverStill', filePath),
+  getCover: (
+    filePath: string,
+    size?: number
+  ): Promise<{ type: 'video' | 'image' | null; data: string | null }> =>
+    tryInvoke('media:getCover', filePath, size),
+  getCoverStill: (
+    filePath: string,
+    size?: number
+  ): Promise<{ type: 'image' | null; data: string | null }> =>
+    tryInvoke('media:getCoverStill', filePath, size),
   getDuration: (filePath: string): Promise<number> => tryInvoke('media:getDuration', filePath),
   getVideoFps: (filePath: string): Promise<number> => tryInvoke('media:getVideoFps', filePath),
   saveScreenshot: (

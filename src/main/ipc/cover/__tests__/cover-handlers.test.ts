@@ -84,7 +84,13 @@ describe('media:getCover', () => {
       type: 'image',
       data: 'cover'
     });
-    expect(mocks.cover).toHaveBeenCalledWith('/media/a.mp3');
+    expect(mocks.cover).toHaveBeenCalledWith('/media/a.mp3', undefined);
+  });
+
+  it('forwards the requested cover size', async () => {
+    await handler('media:getCover')({}, '/media/a.mp3', 160);
+
+    expect(mocks.cover).toHaveBeenCalledWith('/media/a.mp3', 160);
   });
 });
 
@@ -112,6 +118,12 @@ describe('media:getCoverStill', () => {
       type: 'image',
       data: 'still'
     });
-    expect(mocks.still).toHaveBeenCalledWith('/media/a.mp4');
+    expect(mocks.still).toHaveBeenCalledWith('/media/a.mp4', undefined);
+  });
+
+  it('forwards the requested still size', async () => {
+    await handler('media:getCoverStill')({}, '/media/a.mp4', 160);
+
+    expect(mocks.still).toHaveBeenCalledWith('/media/a.mp4', 160);
   });
 });

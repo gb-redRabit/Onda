@@ -404,10 +404,152 @@ describe('extractAndCacheCover', () => {
     });
   });
 
+  it('scales a cover to the requested size bucket and reuses the variant', async () => {
+    h.parseFile.mockResolvedValueOnce(picture());
+    h.sharp
+      .mockReturnValueOnce(sharpChain(Buffer.from('base')))
+      .mockReturnValueOnce(sharpChain(Buffer.from('small')));
+    const covers = await load();
+
+    const small = `data:image/jpeg;base64,${Buffer.from('small').toString('base64')}`;
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 150)).resolves.toEqual({
+      type: 'image',
+      data: small
+    });
+
+    h.sharp.mockClear();
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'image',
+      data: small
+    });
+    expect(h.sharp).not.toHaveBeenCalled();
+  });
+
+  it('keeps video covers as paths regardless of size', async () => {
+    h.sibling = 'D:/music/a.mp4';
+    const covers = await load();
+
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'video',
+      data: 'D:/music/a.mp4'
+    });
+  });
+
+  it('evicts old variants when the entry limit is reached', async () => {
+    h.parseFile.mockResolvedValue(picture());
+    const covers = await load();
+    covers.applyCoverCacheSettings(1);
+
+    const first = await covers.extractAndCacheCover('D:/music/a.mp3', 160);
+    const second = await covers.extractAndCacheCover('D:/music/b.mp3', 160);
+
+    expect(first.data).toBeTruthy();
+    expect(second.data).toBeTruthy();
+  });
+
+  it('reuses a variant after the stat TTL when the file is unchanged', async () => {
+    vi.useFakeTimers();
+    h.parseFile.mockResolvedValueOnce(picture());
+    const covers = await load();
+    await covers.extractAndCacheCover('D:/music/a.mp3', 160);
+
+    vi.setSystemTime(Date.now() + 61_000);
+    h.sharp.mockClear();
+    h.parseFile.mockClear();
+
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 160)).resolves.toMatchObject({
+      type: 'image'
+    });
+    expect(h.sharp).not.toHaveBeenCalled();
+    expect(h.parseFile).not.toHaveBeenCalled();
+  });
+
+  it('rebuilds a variant when the source file changed', async () => {
+    vi.useFakeTimers();
+    h.parseFile.mockResolvedValue(picture());
+    const covers = await load();
+    await covers.extractAndCacheCover('D:/music/a.mp3', 160);
+
+    vi.setSystemTime(Date.now() + 61_000);
+    h.stat.mockResolvedValue({ mtimeMs: 200 });
+    h.sharp.mockClear();
+
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 160)).resolves.toMatchObject({
+      type: 'image'
+    });
+    expect(h.sharp).toHaveBeenCalled();
+  });
+
+  it('rebuilds a variant when the source mtime cannot be checked', async () => {
+    vi.useFakeTimers();
+    h.parseFile.mockResolvedValue(picture());
+    const covers = await load();
+    await covers.extractAndCacheCover('D:/music/a.mp3', 160);
+
+    vi.setSystemTime(Date.now() + 61_000);
+    h.stat.mockRejectedValue(new Error('stat'));
+
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 160)).resolves.toMatchObject({
+      type: 'image'
+    });
+  });
+
+  it('shares one variant resize between concurrent requests', async () => {
+    h.parseFile.mockResolvedValueOnce(picture());
+    const covers = await load();
+
+    const [first, second] = await Promise.all([
+      covers.extractAndCacheCover('D:/music/a.mp3', 160),
+      covers.extractAndCacheCover('D:/music/a.mp3', 160)
+    ]);
+
+    expect(first).toEqual(second);
+    expect(h.parseFile).toHaveBeenCalledTimes(1);
+    expect(h.sharp).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to the base cover when the variant resize fails', async () => {
+    h.parseFile.mockResolvedValueOnce(picture());
+    h.sharp
+      .mockImplementationOnce(() => sharpChain(Buffer.from('base')))
+      .mockImplementationOnce(() => {
+        throw new Error('no sharp');
+      });
+    const covers = await load();
+
+    await expect(covers.extractAndCacheCover('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'image',
+      data: `data:image/jpeg;base64,${Buffer.from('base').toString('base64')}`
+    });
+    expect(h.loggerWarn).toHaveBeenCalledWith(
+      'cover',
+      'cover resize failed for D:/music/a.mp3',
+      expect.any(Error)
+    );
+  });
+
+  it('drops sized variants when the base cover is invalidated', async () => {
+    h.parseFile.mockResolvedValue(picture());
+    h.sharp
+      .mockReturnValueOnce(sharpChain(Buffer.from('base')))
+      .mockReturnValueOnce(sharpChain(Buffer.from('small')));
+    const covers = await load();
+    await covers.extractAndCacheCover('D:/music/a.mp3', 160);
+
+    covers.invalidateCachedCover('D:/music/a.mp3');
+    h.sharp.mockClear();
+    await covers.extractAndCacheCover('D:/music/a.mp3', 160);
+
+    expect(h.sharp).toHaveBeenCalled();
+  });
+
   it('revalidates cached entries after the stat TTL', async () => {
     vi.useFakeTimers();
     const covers = await load();
     await covers.extractAndCacheCover('D:/music/a.mp3');
+    // Persystencja jest fire-and-forget — dokończ ją, zanim zaplanujemy mocki stat,
+    // inaczej jej wywołanie `stat` kradnie zaplanowane odpowiedzi.
+    await flush();
 
     vi.setSystemTime(Date.now() + 61_000);
     h.stat.mockResolvedValueOnce({ mtimeMs: 100 }).mockRejectedValueOnce(new Error('stat'));
@@ -456,6 +598,33 @@ describe('still frames', () => {
       type: 'image',
       data: `data:image/jpeg;base64,${Buffer.from('img').toString('base64')}`
     });
+  });
+
+  it('scales a persisted still to the requested size', async () => {
+    h.sibling = 'D:/music/a.mp4';
+    h.readCoverMap.mockImplementation(async () => ({
+      'still:D:/music/a.mp3': { cacheFile: 'still.jpg', mtime: 500 }
+    }));
+    h.sharp.mockReturnValueOnce(sharpChain(Buffer.from('small')));
+    const covers = await load();
+
+    await expect(covers.extractAndCacheStill('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'image',
+      data: `data:image/jpeg;base64,${Buffer.from('small').toString('base64')}`
+    });
+  });
+
+  it('extracts and scales a still when missing', async () => {
+    h.sibling = 'D:/music/a.mp4';
+    h.sharp.mockReturnValueOnce(sharpChain(Buffer.from('small')));
+    const covers = await load();
+
+    await expect(covers.extractAndCacheStill('D:/music/a.mp3', 160)).resolves.toEqual({
+      type: 'image',
+      data: `data:image/jpeg;base64,${Buffer.from('small').toString('base64')}`
+    });
+    await flush();
+    expect(h.scheduleCoverMapWrite).toHaveBeenCalled();
   });
 
   it('extracts and persists a still when missing', async () => {

@@ -111,11 +111,11 @@ export interface LibraryChannels {
     };
   };
   'media:getCover': {
-    args: [filePath: string];
+    args: [filePath: string, size?: number];
     result: { type: 'video' | 'image' | null; data: string | null };
   };
   'media:getCoverStill': {
-    args: [filePath: string];
+    args: [filePath: string, size?: number];
     result: { type: 'image' | null; data: string | null };
   };
   'media:getDuration': { args: [filePath: string]; result: number };

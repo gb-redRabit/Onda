@@ -29,8 +29,19 @@ export const usePlayerStore = defineStore('player', () => {
   // gdy URL będzie gotowy; nigdy nie podawany silnikowi audio.
   const streamPending = ref<MediaFile | null>(null);
 
-  const { loadCover, getCover, getCoverStill, loadCoverStill, invalidateCoverCache, enrichTrack } =
-    usePlayerCover();
+  const {
+    loadCover,
+    getCover,
+    getCoverStill,
+    loadCoverStill,
+    invalidateCoverCache,
+    enrichTrack,
+    pinCover,
+    unpinCover,
+    pinCoverStill,
+    unpinCoverStill,
+    cancelCoverLoad
+  } = usePlayerCover();
   const {
     queue,
     pendingQueue,
@@ -341,6 +352,11 @@ export const usePlayerStore = defineStore('player', () => {
     loadCoverStill,
     invalidateCoverCache,
     enrichTrack,
+    pinCover,
+    unpinCover,
+    pinCoverStill,
+    unpinCoverStill,
+    cancelCoverLoad,
     subtitleTracks,
     activeSubtitleId,
     loadSubtitles,

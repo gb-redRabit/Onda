@@ -23,7 +23,10 @@ const emit = defineEmits<{
 const player = usePlayerStore();
 const { showAlbumMenu } = useLibraryContextMenu(); // okładka albumu = pierwszy plik audio z którego da się wyciągnąć okładkę
 const firstAudio = computed(() => props.tracks.find((t) => t.type === 'audio') ?? props.tracks[0]);
-const cover = computed(() => player.getCover(firstAudio.value?.path || ''));
+// Ten sam kubełek co `MediaCover` poniżej (`size: 28` → 64 px), żeby trafiać
+// we wpisy wariantowe, a nie w pełne okładki 500 px.
+const COVER_SIZE = 28;
+const cover = computed(() => player.getCover(firstAudio.value?.path || '', COVER_SIZE));
 const artist = computed(
   () =>
     firstAudio.value?.metadata?.artist || props.tracks[0]?.metadata?.artist || t('common.unknown')
@@ -35,12 +38,12 @@ const count = computed(() => props.tracks.length);
 // `loadCover` na hover/mount było duplikatem i obciążało bibliotekę.
 const displayPath = computed(() => {
   for (const tr of props.tracks) {
-    const c = player.getCover(tr.path);
+    const c = player.getCover(tr.path, COVER_SIZE);
     if (c.data && c.type === 'image') return tr.path;
   }
   return firstAudio.value?.path || props.tracks[0]?.path;
 });
-const displayCover = computed(() => player.getCover(displayPath.value || ''));
+const displayCover = computed(() => player.getCover(displayPath.value || '', COVER_SIZE));
 
 function onContextMenu(e: MouseEvent) {
   showAlbumMenu(e, props.name, props.tracks);
@@ -67,7 +70,7 @@ function onDragStart(e: DragEvent) {
       <MediaCover
         :path="displayPath"
         :cover="displayCover.data ? displayCover : cover"
-        :size="28"
+        :size="COVER_SIZE"
         :render-as-video="false"
         still
         fallback="disc"

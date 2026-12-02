@@ -36,7 +36,7 @@ describe('usePlayerCover still frames', () => {
     cover.loadCoverStill('D:/media/a.mp3', 'D:/media/a.mp4');
     await flush();
 
-    expect(apiWithStill.getCoverStill).toHaveBeenCalledWith('D:/media/a.mp3');
+    expect(apiWithStill.getCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', undefined);
     expect(cover.getCoverStill('D:/media/a.mp3')?.data).toBe('data:image/jpeg;base64,STILL');
   });
 
@@ -75,7 +75,7 @@ describe('usePlayerCover hover pipeline', () => {
     await cover.loadCover(AUDIO);
     await flush();
 
-    expect(api.getCover).toHaveBeenCalledWith(AUDIO);
+    expect(api.getCover).toHaveBeenCalledWith(AUDIO, undefined);
     const cached = cover.getCover(AUDIO);
     expect(cached.type).toBe('video');
     expect(cached.data).toBe('D:\\muzyka\\MrMoMMusic\\Swørn - Butterfly.mp4');

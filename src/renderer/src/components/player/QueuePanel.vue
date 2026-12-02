@@ -42,7 +42,8 @@ async function loadCovers(tracks: MediaFile[]) {
   // Rozgrzewaj tylko najbliższy fragment — okładki dla reszty są pobierane leniwie
   // przez własny obserwator widoczności każdego MediaCover, gdy wiersz wjedzie na ekran.
   for (const track of tracks.slice(0, 24)) {
-    player.loadCover(track.path);
+    // Rozmiar zgodny z miniaturami wierszy (kubełek 64 px), nie pełna okładka.
+    player.loadCover(track.path, 16);
   }
 }
 

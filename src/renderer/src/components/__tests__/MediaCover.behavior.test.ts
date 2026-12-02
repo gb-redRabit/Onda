@@ -8,6 +8,11 @@ const state = vi.hoisted(() => ({
   getCoverStill: vi.fn(),
   loadCover: vi.fn(),
   loadCoverStill: vi.fn(),
+  pinCover: vi.fn(),
+  unpinCover: vi.fn(),
+  pinCoverStill: vi.fn(),
+  unpinCoverStill: vi.fn(),
+  cancelCoverLoad: vi.fn(),
   coverRef: null as any,
   ioCallback: null as
     ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | null,
@@ -70,6 +75,11 @@ beforeEach(() => {
   state.getCoverStill.mockReturnValue(null);
   state.loadCover.mockReset();
   state.loadCoverStill.mockReset();
+  state.pinCover.mockReset();
+  state.unpinCover.mockReset();
+  state.pinCoverStill.mockReset();
+  state.unpinCoverStill.mockReset();
+  state.cancelCoverLoad.mockReset();
   state.ioCallback = null;
   (HTMLMediaElement.prototype.play as ReturnType<typeof vi.fn>).mockClear();
   (HTMLMediaElement.prototype.pause as ReturnType<typeof vi.fn>).mockClear();
@@ -176,7 +186,7 @@ describe('loading', () => {
     current = await mountCover({ path: 'D:/media/a.mp3' });
     await nextTick();
 
-    expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3');
+    expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
     expect(state.getCover).toHaveBeenCalled();
   });
 
@@ -204,7 +214,7 @@ describe('loading', () => {
 
     state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
     await nextTick();
-    expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3');
+    expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
 
     state.coverRef.value = { type: 'video', data: 'D:/media/a.mp4' };
     await nextTick();
@@ -243,7 +253,7 @@ describe('still frames', () => {
     current = await mountCover({ path: 'D:/media/a.mp3', still: true });
     await nextTick();
 
-    expect(state.loadCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 'D:/media/a.mp4');
+    expect(state.loadCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 'D:/media/a.mp4', 40);
   });
 
   it('falls back to the provided cover path', async () => {
@@ -253,7 +263,7 @@ describe('still frames', () => {
     await current.wrapper.setProps({ cover: { type: 'video', data: 'D:/media/b.mp4' } });
     await nextTick();
 
-    expect(state.loadCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 'D:/media/b.mp4');
+    expect(state.loadCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 'D:/media/b.mp4', 40);
   });
 
   it('does not request a frame when one is cached', async () => {
@@ -272,7 +282,55 @@ describe('still frames', () => {
     await current.wrapper.setProps({ cover: { type: 'video', data: 'D:/media/a.mp4' } });
     await nextTick();
 
-    expect(state.loadCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 'D:/media/a.mp4');
+    expect(state.loadCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 'D:/media/a.mp4', 40);
+  });
+});
+
+describe('cache pinning', () => {
+  it('pins the cover while visible and releases it after leaving the viewport', async () => {
+    installObserver();
+    current = await mountCover({ path: 'D:/media/a.mp3' });
+    await nextTick();
+
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    await nextTick();
+    expect(state.pinCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: false }]);
+    await nextTick();
+    expect(state.unpinCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+    expect(state.cancelCoverLoad).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+  });
+
+  it('pins still frames used by static grids', async () => {
+    installObserver();
+    current = await mountCover({ path: 'D:/media/a.mp3', still: true });
+    await nextTick();
+
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    await nextTick();
+    expect(state.pinCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+
+    current.unmount();
+    current = null;
+    expect(state.unpinCoverStill).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+  });
+
+  it('reloads a cover that disappeared from the cache while visible', async () => {
+    installObserver();
+    current = await mountCover({ path: 'D:/media/a.mp3' });
+    await nextTick();
+
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    await nextTick();
+    state.loadCover.mockClear();
+
+    state.coverRef.value = { type: 'image', data: 'data:image/png;base64,AAA' };
+    await nextTick();
+    state.coverRef.value = { type: null, data: null };
+    await nextTick();
+
+    expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
   });
 });
 
@@ -285,7 +343,7 @@ describe('path changes', () => {
     await current.wrapper.setProps({ path: 'D:/media/b.mp3' });
     await nextTick();
 
-    expect(state.loadCover).toHaveBeenCalledWith('D:/media/b.mp3');
+    expect(state.loadCover).toHaveBeenCalledWith('D:/media/b.mp3', 40);
   });
 
   it('uses the cache for the new path', async () => {

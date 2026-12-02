@@ -53,7 +53,7 @@ function getSharedObserver(): IntersectionObserver | null {
 const result = computed(() => {
   if (props.cover?.data) return props.cover;
   if (props.path && loaded.value) {
-    const cached = player.getCover(props.path);
+    const cached = player.getCover(props.path, props.size);
     if (cached.data) return cached;
   }
   return { type: null, data: null };
@@ -71,7 +71,7 @@ const isVideoLike = computed(() => result.value.type === 'video' || isVideoFile.
 // Statyczne siatki proszą o jedną klatkę zamiast montować `<video>` przy każdym
 // przewinięciu. Klatka jest cache'owana w store i wraca natychmiast po remount.
 const stillCover = computed(() =>
-  props.still && props.path ? player.getCoverStill(props.path) : null
+  props.still && props.path ? player.getCoverStill(props.path, props.size) : null
 );
 
 // W siatkach okładka-wideo gra dopiero po najechaniu (jeden strumień zamiast wielu),
@@ -86,10 +86,26 @@ const videoReady = ref(false);
 
 function maybeLoadStill(): void {
   if (!props.still || !props.path || stillCover.value?.data) return;
-  const cached = player.getCover(props.path);
+  const cached = player.getCover(props.path, props.size);
   const videoPath =
     cached.type === 'video' ? cached.data : props.cover?.type === 'video' ? props.cover.data : null;
-  if (videoPath) player.loadCoverStill(props.path, videoPath);
+  if (videoPath) player.loadCoverStill(props.path, videoPath, props.size);
+}
+
+// Widoczne okładki są przypięte do cache, więc doładowanie dalszej części listy
+// nie wyrzuca ich z pamięci. Pin obejmuje też klatkę `still` w siatkach.
+let pinnedPath: string | null = null;
+function pinCurrent(): void {
+  if (!props.path || pinnedPath === props.path) return;
+  pinnedPath = props.path;
+  player.pinCover?.(props.path, props.size);
+  if (props.still) player.pinCoverStill?.(props.path, props.size);
+}
+function unpinCurrent(): void {
+  if (!pinnedPath) return;
+  player.unpinCover?.(pinnedPath, props.size);
+  player.unpinCoverStill?.(pinnedPath, props.size);
+  pinnedPath = null;
 }
 const src = computed(() => {
   if (!result.value.data) return '';
@@ -151,7 +167,7 @@ onMounted(() => {
     return;
   }
 
-  const cached = player.getCover(props.path);
+  const cached = player.getCover(props.path, props.size);
   if (cached.data) loaded.value = true;
   maybeLoadStill();
 
@@ -161,7 +177,8 @@ onMounted(() => {
     // natychmiast, ale nie ponawiaj requestu, jeśli cache już ma okładkę.
     loaded.value = true;
     inView.value = true;
-    if (!cached.data) player.loadCover(props.path);
+    pinCurrent();
+    if (!cached.data) player.loadCover(props.path, props.size);
     return;
   }
 
@@ -172,8 +189,12 @@ onMounted(() => {
     inView.value = isIntersecting;
     if (isIntersecting) {
       loaded.value = true;
-      if (!player.getCover(props.path!).data) player.loadCover(props.path!);
+      pinCurrent();
+      if (!player.getCover(props.path!, props.size).data) player.loadCover(props.path!, props.size);
       maybeLoadStill();
+    } else {
+      unpinCurrent();
+      player.cancelCoverLoad?.(props.path!, props.size);
     }
   });
   obs.observe(observedTarget);
@@ -182,25 +203,50 @@ onMounted(() => {
 watch(
   () => props.path,
   (path) => {
+    // Wirtualizowany wiersz może podmienić ścieżkę bez odmontowania — stary pin
+    // i zakolejkowane żądanie muszą zniknąć, zanim przypniemy nowy.
+    if (pinnedPath && pinnedPath !== path) {
+      player.unpinCover?.(pinnedPath, props.size);
+      player.unpinCoverStill?.(pinnedPath, props.size);
+      player.cancelCoverLoad?.(pinnedPath, props.size);
+      pinnedPath = null;
+    }
     if (!path || props.cover?.data) {
       inView.value = true;
       loaded.value = true;
       return;
     }
     loaded.value = false;
-    const cached = player.getCover(path);
+    const cached = player.getCover(path, props.size);
     if (cached.data) {
       loaded.value = true;
+      if (inView.value) pinCurrent();
       maybeLoadStill();
       return;
     }
     // Element jest już w viewporcie (wirtualizowany wiersz został reużyty):
     // IntersectionObserver nie wyemituje drugi raz, więc ładujemy od razu.
-    if (inView.value) player.loadCover(path);
+    if (inView.value) {
+      pinCurrent();
+      player.loadCover(path, props.size);
+    }
+  }
+);
+
+// Okładka może zniknąć z cache (np. po przepisaniu tagów). Gdy kafelek jest
+// widoczny, dociągamy ją ponownie — bez tego zostawał czarny do przeładowania.
+watch(
+  () => result.value.data,
+  (data) => {
+    if (data || !inView.value || !props.path || props.cover?.data) return;
+    player.loadCover(props.path, props.size);
+    maybeLoadStill();
   }
 );
 
 onUnmounted(() => {
+  unpinCurrent();
+  if (props.path) player.cancelCoverLoad?.(props.path, props.size);
   if (observedTarget) {
     getSharedObserver()?.unobserve(observedTarget);
     ioHandlers.delete(observedTarget);

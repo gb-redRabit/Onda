@@ -25,6 +25,17 @@ export const VIDEO_CONTAINERS = ['mp4', 'mkv', 'webm'] as const;
 export const MAX_THUMB_SIZE = 1024;
 export const MAX_RESIZE_WIDTH = 4000;
 
+// Rozmiary okładek w cache. Zapytania z renderera są kwantyzowane do tych
+// kubełków, żeby 132/160 px nie tworzyły osobnych wariantów i nie mnożyły
+// wpisów w pamięci.
+export const COVER_SIZE_BUCKETS = [64, 160, 256, 500] as const;
+export const DEFAULT_COVER_SIZE = 500;
+
+export function normaliseCoverSize(size?: number): number {
+  if (typeof size !== 'number' || !Number.isFinite(size) || size <= 0) return DEFAULT_COVER_SIZE;
+  return COVER_SIZE_BUCKETS.find((bucket) => size <= bucket) ?? DEFAULT_COVER_SIZE;
+}
+
 // Minimalna pozycja (s) uprawniająca do zapisu/wznowienia odtwarzania. Jedno źródło prawdy
 // dla silnika audio (zapis pozycji), mostka do store głównego, karty „Kontynuuj" i openMedia;
 // wcześniej literał `5` był powielony w czterech miejscach.

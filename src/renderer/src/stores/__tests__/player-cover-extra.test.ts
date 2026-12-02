@@ -278,6 +278,42 @@ describe('still frames', () => {
     expect(cover.getCoverStill('/music/c.mp3')!.data).toBe('still');
   });
 
+  it('caches stills per size bucket and forwards the size to IPC', async () => {
+    const cover = usePlayerCover();
+    cover.loadCoverStill('/music/a.mp3', '/music/a.mp4', 150);
+    await settle();
+
+    expect(h.getCoverStill).toHaveBeenCalledWith('/music/a.mp3', 160);
+    expect(cover.getCoverStill('/music/a.mp3', 150)).toEqual({ type: 'image', data: 'still' });
+    expect(cover.getCoverStill('/music/a.mp3')).toBeNull();
+  });
+
+  it('keeps pinned stills while evicting the rest', async () => {
+    const megabyte = { length: 1024 * 1024 };
+    h.getCoverStill.mockImplementation(async () => ({ data: megabyte }));
+    const cover = usePlayerCover();
+    cover.pinCoverStill('/music/0.mp3');
+
+    for (let i = 0; i < 49; i += 1) {
+      cover.loadCoverStill(`/music/${i}.mp3`, `/music/${i}.mp4`);
+    }
+    for (let i = 0; i < 60; i += 1) {
+      await settle(1);
+      if (cover.getCoverStill('/music/48.mp3')) break;
+    }
+
+    expect(cover.getCoverStill('/music/0.mp3')).not.toBeNull();
+    expect(cover.getCoverStill('/music/1.mp3')).toBeNull();
+
+    cover.unpinCoverStill('/music/0.mp3');
+    cover.loadCoverStill('/music/49.mp3', '/music/49.mp4');
+    for (let i = 0; i < 30; i += 1) {
+      await settle(1);
+      if (cover.getCoverStill('/music/49.mp3')) break;
+    }
+    expect(cover.getCoverStill('/music/0.mp3')).toBeNull();
+  });
+
   it('evicts stills when the byte budget is exceeded', async () => {
     const megabyte = { length: 1024 * 1024 };
     h.getCoverStill.mockImplementation(async () => ({ data: megabyte }));
@@ -293,6 +329,152 @@ describe('still frames', () => {
 
     expect(cover.getCoverStill('/music/0.mp3')).toBeNull();
     expect(cover.getCoverStill('/music/48.mp3')).not.toBeNull();
+  });
+});
+
+describe('sized covers', () => {
+  it('requests the quantised size and caches it separately from the base cover', async () => {
+    const cover = usePlayerCover();
+
+    void cover.loadCover('/music/a.mp3', 150);
+    await settle();
+
+    expect(h.getCover).toHaveBeenCalledWith('/music/a.mp3', 160);
+    expect(cover.getCover('/music/a.mp3', 150)).toEqual({ type: 'image', data: 'cover' });
+    expect(cover.getCover('/music/a.mp3')).toEqual({ type: null, data: null });
+  });
+
+  it('reuses a seeded stream thumbnail for every size without IPC', async () => {
+    const cover = usePlayerCover();
+    const stream = track('yt:abc', { type: 'stream', thumbnail: 'https://img/abc.jpg' });
+    await cover.enrichTrack(stream);
+    h.getCover.mockClear();
+
+    expect(cover.getCover('yt:abc', 16)).toEqual({
+      type: 'image',
+      data: 'https://img/abc.jpg'
+    });
+    await cover.loadCover('yt:abc', 16);
+    await settle();
+    expect(h.getCover).not.toHaveBeenCalled();
+  });
+
+  it('pins visible covers so cache eviction cannot remove them', async () => {
+    h.maxEntries = 2;
+    const cover = usePlayerCover();
+
+    void cover.loadCover('/music/a.mp3');
+    await settle();
+    cover.pinCover('/music/a.mp3');
+
+    void cover.loadCover('/music/b.mp3');
+    void cover.loadCover('/music/c.mp3');
+    await settle(10);
+
+    expect(cover.getCover('/music/a.mp3').data).toBe('cover');
+    expect(cover.getCover('/music/b.mp3')).toEqual({ type: null, data: null });
+  });
+
+  it('evicts a cover again after it is unpinned', async () => {
+    h.maxEntries = 2;
+    const cover = usePlayerCover();
+
+    void cover.loadCover('/music/a.mp3');
+    await settle();
+    cover.pinCover('/music/a.mp3');
+    void cover.loadCover('/music/b.mp3');
+    void cover.loadCover('/music/c.mp3');
+    await settle(10);
+    cover.unpinCover('/music/a.mp3');
+
+    void cover.loadCover('/music/d.mp3');
+    await settle(10);
+
+    expect(cover.getCover('/music/a.mp3')).toEqual({ type: null, data: null });
+  });
+
+  it('does not re-request a sized cover while the base path is sealed', async () => {
+    h.getCover.mockResolvedValue({ type: null, data: null });
+    h.capture.mockResolvedValue({ type: null, data: null });
+    const cover = usePlayerCover();
+    void cover.loadCover('/music/a.mp3');
+    await settle();
+    h.getCover.mockClear();
+
+    await cover.loadCover('/music/a.mp3', 16);
+    await settle();
+
+    expect(h.getCover).not.toHaveBeenCalled();
+  });
+
+  it('keeps a cover pinned until the last reference is released', () => {
+    const cover = usePlayerCover();
+    cover.pinCover('/music/a.mp3');
+    cover.pinCover('/music/a.mp3');
+    cover.unpinCover('/music/a.mp3');
+    cover.pinCoverStill('/music/a.mp3');
+    cover.pinCoverStill('/music/a.mp3');
+    cover.unpinCoverStill('/music/a.mp3');
+
+    expect(cover.unpinCover('/music/a.mp3')).toBeUndefined();
+    expect(cover.unpinCoverStill('/music/a.mp3')).toBeUndefined();
+  });
+
+  it('invalidates every size while leaving other paths cached', async () => {
+    const cover = usePlayerCover();
+    void cover.loadCover('/music/a.mp3', 160);
+    void cover.loadCover('/music/other.mp3', 160);
+    cover.loadCoverStill('/music/a.mp3', '/music/a.mp4', 160);
+    cover.loadCoverStill('/music/other.mp3', '/music/other.mp4', 160);
+    await settle();
+
+    cover.invalidateCoverCache('/music/a.mp3');
+    await settle();
+
+    // Invalidate czyści wszystkie rozmiary i od razu odświeża bazową okładkę;
+    // widoczny kafelek dociąga swój wariant przez watch w `MediaCover`.
+    expect(cover.getCover('/music/a.mp3').data).toBe('cover');
+    expect(cover.getCover('/music/a.mp3', 160)).toEqual({ type: null, data: null });
+    expect(cover.getCover('/music/other.mp3', 160).data).toBe('cover');
+    expect(cover.getCoverStill('/music/a.mp3', 160)).toBeNull();
+    expect(cover.getCoverStill('/music/other.mp3', 160)).not.toBeNull();
+  });
+
+  it('ignores cancelling unknown and already running covers', async () => {
+    vi.useFakeTimers();
+    const cover = usePlayerCover();
+    let release!: (value: { type: 'image'; data: string }) => void;
+    h.getCover.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+
+    cover.cancelCoverLoad('/music/missing.mp3');
+    void cover.loadCover('/music/a.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+    cover.cancelCoverLoad('/music/a.mp3');
+    release({ type: 'image', data: 'cover' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(cover.getCover('/music/a.mp3').data).toBe('cover');
+  });
+
+  it('drops a queued cover when its tile leaves the viewport', async () => {
+    vi.useFakeTimers();
+    const cover = usePlayerCover();
+
+    void cover.loadCover('/music/a.mp3');
+    cover.cancelCoverLoad('/music/a.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(h.getCover).not.toHaveBeenCalled();
+    expect(cover.getCover('/music/a.mp3')).toEqual({ type: null, data: null });
+
+    void cover.loadCover('/music/a.mp3');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.getCover).toHaveBeenCalledTimes(1);
   });
 });
 

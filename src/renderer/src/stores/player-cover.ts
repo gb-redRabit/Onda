@@ -1,6 +1,7 @@
 import { shallowRef, triggerRef } from 'vue';
 import type { MediaFile } from '@renderer/types/media';
 import { captureVideoFrame, type CoverResult } from '@renderer/utils/videoFrameCapture';
+import { DEFAULT_COVER_SIZE, normaliseCoverSize } from '@shared/constants';
 import { useLibraryStore } from './library';
 import { useSettingsStore } from './settings';
 
@@ -14,9 +15,32 @@ function isRemoteUrl(filePath: string): boolean {
   return /^https?:\/\//i.test(filePath) || filePath.startsWith('//');
 }
 
+interface CoverJob {
+  path: string;
+  size?: number;
+  key: string;
+}
+
+// Klucz cache: rozmiar jest kwantyzowany do wspólnych kubełków, więc 132 i 160 px
+// dzielą jeden wariant, a domyślne 500 px zostaje pod samą ścieżką (zgodnie z
+// innymi wywołaniami `getCover(path)` bez rozmiaru).
+function coverKey(filePath: string, size?: number): string {
+  const bucket = normaliseCoverSize(size);
+  return bucket === DEFAULT_COVER_SIZE ? filePath : `${filePath}|${bucket}`;
+}
+
+function coverRequestSize(size?: number): number | undefined {
+  const bucket = normaliseCoverSize(size);
+  return bucket === DEFAULT_COVER_SIZE ? undefined : bucket;
+}
+
 export function usePlayerCover() {
   const coverCache = shallowRef<Record<string, CoverResult>>({});
-  const coverQueue: string[] = [];
+  const coverQueue: CoverJob[] = [];
+  const queuedCoverKeys = new Set<string>();
+  const inFlightCovers = new Set<string>();
+  // Widoczne okładki są pinowane przez `MediaCover`; eviction ich nie usuwa.
+  const pinnedCovers = new Map<string, number>();
   const coverSealedAt = new Map<string, number>();
   // Kolejność ostatniego dostępu do wpisu cache — eviction usuwa NAJMNIEJ ostatnio
   // używane, a nie najstarsze wstawione (FIFO wyrzucało często oglądane okładki,
@@ -33,7 +57,10 @@ export function usePlayerCover() {
   // wcześniej dziesiątki `<video>` naraz i zamrażał UI.
   const coverStillCache = shallowRef<Record<string, CoverResult>>({});
   const stillScheduled = new Set<string>();
-  const stillQueue: Array<{ path: string; videoPath: string }> = [];
+  const stillQueue: Array<{ key: string; path: string; size?: number; videoPath: string }> = [];
+  // Widoczne klatki nie mogą wypadać z cache tylko dlatego, że dalej wczytały
+  // się kafelki z dołu listy — `MediaCover` pinuje to, co jest w viewporcie.
+  const pinnedStills = new Map<string, number>();
   let stillActive = 0;
   const STILL_CONCURRENCY = 2;
   const STILL_CACHE_MAX = 2000;
@@ -63,8 +90,20 @@ export function usePlayerCover() {
     });
   }
 
-  function getCoverStill(filePath: string): CoverResult | null {
-    return coverStillCache.value[filePath] ?? null;
+  function getCoverStill(filePath: string, size?: number): CoverResult | null {
+    return coverStillCache.value[coverKey(filePath, size)] ?? null;
+  }
+
+  function pinCoverStill(filePath: string, size?: number): void {
+    const key = coverKey(filePath, size);
+    pinnedStills.set(key, (pinnedStills.get(key) ?? 0) + 1);
+  }
+
+  function unpinCoverStill(filePath: string, size?: number): void {
+    const key = coverKey(filePath, size);
+    const count = pinnedStills.get(key) ?? 0;
+    if (count <= 1) pinnedStills.delete(key);
+    else pinnedStills.set(key, count - 1);
   }
 
   function evictStills(): void {
@@ -73,11 +112,15 @@ export function usePlayerCover() {
     for (const key of keys) bytes += coverStillCache.value[key]?.data?.length ?? 0;
     if (keys.length <= STILL_CACHE_MAX && bytes <= STILL_CACHE_MAX_BYTES) return;
     const next = { ...coverStillCache.value };
-    for (let i = 0; i < keys.length; i++) {
-      if (keys.length - i <= STILL_CACHE_MAX && bytes <= STILL_CACHE_MAX_BYTES) break;
-      const key = keys[i];
+    let remaining = keys.length;
+    for (const key of keys) {
+      if (remaining <= STILL_CACHE_MAX && bytes <= STILL_CACHE_MAX_BYTES) break;
+      if (pinnedStills.has(key)) continue;
       bytes -= next[key]?.data?.length ?? 0;
       delete next[key];
+      // Po eviction musi wrócić możliwość ponownego załadowania klatki.
+      stillScheduled.delete(key);
+      remaining--;
     }
     coverStillCache.value = next;
   }
@@ -90,15 +133,18 @@ export function usePlayerCover() {
         try {
           // Najpierw trwały cache main (ffmpeg + dysk), więc po restarcie nie ma
           // ponownej ekstrakcji; canvas zostaje jako fallback bez ffmpeg.
-          const fromMain = await waitOrNull(window.api?.getCoverStill?.(job.path), STILL_WAIT_MS);
+          const fromMain = await waitOrNull(
+            window.api?.getCoverStill?.(job.path, job.size),
+            STILL_WAIT_MS
+          );
           let frame: CoverResult | null =
             fromMain?.data != null ? { type: 'image', data: fromMain.data } : null;
           if (!frame?.data) frame = await captureVideoFrame(job.videoPath);
           if (!frame?.data) {
-            stillScheduled.delete(job.path);
+            stillScheduled.delete(job.key);
             return;
           }
-          coverStillCache.value[job.path] = frame;
+          coverStillCache.value[job.key] = frame;
           evictStills();
           triggerRef(coverStillCache);
         } finally {
@@ -109,35 +155,81 @@ export function usePlayerCover() {
     }
   }
 
-  function loadCoverStill(filePath: string, videoPath: string): void {
-    if (stillScheduled.has(filePath) || coverStillCache.value[filePath]?.data) return;
-    stillScheduled.add(filePath);
-    stillQueue.push({ path: filePath, videoPath });
+  function loadCoverStill(filePath: string, videoPath: string, size?: number): void {
+    const key = coverKey(filePath, size);
+    if (stillScheduled.has(key) || coverStillCache.value[key]?.data) return;
+    stillScheduled.add(key);
+    stillQueue.push({ key, path: filePath, size: coverRequestSize(size), videoPath });
     pumpStillQueue();
   }
   let coverFlushScheduled = false;
   let coverProcessing = false;
   const COVER_CACHE_MAX = 2000;
-  // Jak dla klatek `still`: limit wpisów nie wystarcza, bo okładka to data URL
-  // (~50 KB), a null-e zajmują miejsce w limicie. 48 MB to kilka ekranów siatek.
-  const COVER_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+  // Okładki 160 px ważą kilkanaście KB, więc 96 MB pokrywa tysiące kafelków.
+  const COVER_CACHE_MAX_BYTES = 96 * 1024 * 1024;
+  // Kolejka to bezpiecznik na szybki scroll: wpisy spoza viewportu są anulowane,
+  // a nadmiar (np. po skoku na koniec listy) nie może rosnąć bez końca.
+  const COVER_QUEUE_MAX = 400;
+  // Zapieczętowane puste wyniki żyją poza eviction, żeby pliki bez okładki nie
+  // były odpytywane w kółko; limit chroni pamięć przy ogromnych bibliotekach.
+  const COVER_SEALED_MAX = 4000;
   // Wynik "brak okładki" jest buforowany krótko (tanio — main zwraca natychmiast z
   // własnego cache w pamięci) i sondowany ponownie później, więc przejściowy błąd IPC lub
   // plik chwilowo nieobecny nigdy nie zatrują cache.
   const NULL_COVER_TTL_MS = 30_000;
+
+  function isSealed(key: string): boolean {
+    const sealedAt = coverSealedAt.get(key) ?? 0;
+    return Date.now() - sealedAt < NULL_COVER_TTL_MS;
+  }
+
+  function sealCover(key: string): void {
+    coverSealedAt.set(key, Date.now());
+    while (coverSealedAt.size > COVER_SEALED_MAX) {
+      const oldest = coverSealedAt.keys().next();
+      if (oldest.done) break;
+      coverSealedAt.delete(oldest.value);
+    }
+  }
+
+  function enqueueCover(job: CoverJob): void {
+    if (queuedCoverKeys.has(job.key) || inFlightCovers.has(job.key)) return;
+    queuedCoverKeys.add(job.key);
+    coverQueue.push(job);
+    while (coverQueue.length > COVER_QUEUE_MAX) {
+      const dropped = coverQueue.shift();
+      if (dropped) queuedCoverKeys.delete(dropped.key);
+    }
+  }
+
+  function cancelCoverLoad(filePath: string, size?: number): void {
+    const key = coverKey(filePath, size);
+    if (inFlightCovers.has(key)) return;
+    const index = coverQueue.findIndex((job) => job.key === key);
+    if (index === -1) return;
+    coverQueue.splice(index, 1);
+    queuedCoverKeys.delete(key);
+  }
+
+  function pinCover(filePath: string, size?: number): void {
+    const key = coverKey(filePath, size);
+    pinnedCovers.set(key, (pinnedCovers.get(key) ?? 0) + 1);
+  }
+
+  function unpinCover(filePath: string, size?: number): void {
+    const key = coverKey(filePath, size);
+    const count = pinnedCovers.get(key) ?? 0;
+    if (count <= 1) pinnedCovers.delete(key);
+    else pinnedCovers.set(key, count - 1);
+  }
 
   async function processCoverBatch(): Promise<void> {
     coverProcessing = true;
     try {
       while (coverQueue.length > 0) {
         const batch = coverQueue.splice(0, 5);
-        await Promise.all(
-          batch.map((p) =>
-            doLoadCover(p).catch(() => {
-              /* best-effort */
-            })
-          )
-        );
+        for (const job of batch) queuedCoverKeys.delete(job.key);
+        await Promise.all(batch.map((job) => doLoadCover(job)));
         if (coverQueue.length > 0) await new Promise<void>((r) => queueMicrotask(() => r()));
       }
     } finally {
@@ -172,71 +264,103 @@ export function usePlayerCover() {
     for (const key of keys) bytes += coverCache.value[key]?.data?.length ?? 0;
     if (keys.length <= max && bytes <= COVER_CACHE_MAX_BYTES) return;
     // Sortuj po czasie ostatniego użycia (starsze = do usunięcia); wpisy bez
-    // znacznika traktuj jako najstarsze.
-    const byAge = keys.sort((a, b) => (coverLastUsed.get(a) ?? 0) - (coverLastUsed.get(b) ?? 0));
+    // znacznika traktuj jako najstarsze. Przypięte (widoczne) są pomijane.
+    const byAge = keys
+      .filter((key) => !pinnedCovers.has(key))
+      .sort((a, b) => (coverLastUsed.get(a) ?? 0) - (coverLastUsed.get(b) ?? 0));
     let remaining = keys.length;
-    for (const path of byAge) {
+    for (const key of byAge) {
       if (remaining <= max && bytes <= COVER_CACHE_MAX_BYTES) break;
-      bytes -= coverCache.value[path]?.data?.length ?? 0;
-      delete coverCache.value[path];
-      coverSealedAt.delete(path);
-      coverLastUsed.delete(path);
+      bytes -= coverCache.value[key]?.data?.length ?? 0;
+      delete coverCache.value[key];
+      coverLastUsed.delete(key);
       remaining--;
     }
   }
 
-  async function doLoadCover(filePath: string): Promise<void> {
-    const cached = coverCache.value[filePath];
-    if (cached && cached.data) return;
+  async function doLoadCover(job: CoverJob): Promise<void> {
+    const { path: filePath, size, key } = job;
+    const cached = coverCache.value[key];
+    if (cached?.data || inFlightCovers.has(key)) return;
     // `loadCover` kolejkuje wyłącznie lokalne ścieżki i tylko wtedy, gdy wpis
     // nie jest świeżo zapieczętowany — zdalne URL-e i TTL są filtrowane przed
     // wejściem do kolejki, więc worker nie powtarza tu tych decyzji.
-    if (cached) {
-      delete coverCache.value[filePath];
-      coverSealedAt.delete(filePath);
-    }
-    coverCache.value[filePath] = { type: null, data: null };
+    if (cached) delete coverCache.value[key];
+    inFlightCovers.add(key);
+    coverCache.value[key] = { type: null, data: null };
     try {
-      const cover = (await window.api?.getCover(filePath)) ?? { type: null, data: null };
+      const cover = (await window.api?.getCover(filePath, size)) ?? { type: null, data: null };
       if (cover.data) {
-        coverCache.value[filePath] = cover;
+        coverCache.value[key] = cover;
+        coverSealedAt.delete(key);
       } else {
         const frame = await captureVideoFrame(filePath);
-        coverCache.value[filePath] = frame;
-        if (!frame.data) coverSealedAt.set(filePath, Date.now());
+        coverCache.value[key] = frame;
+        if (!frame.data) sealCover(key);
       }
     } catch {
-      delete coverCache.value[filePath];
-      coverSealedAt.delete(filePath);
+      delete coverCache.value[key];
+      coverSealedAt.delete(key);
+    } finally {
+      inFlightCovers.delete(key);
     }
-    touchCover(filePath);
+    touchCover(key);
     evictCoverCache();
     triggerRef(coverCache);
   }
 
-  async function loadCover(filePath: string): Promise<CoverResult> {
-    const cached = coverCache.value[filePath];
+  async function loadCover(filePath: string, size?: number): Promise<CoverResult> {
+    const key = coverKey(filePath, size);
+    const cached = coverCache.value[key];
     if (cached) {
-      touchCover(filePath);
-      const sealedAt = coverSealedAt.get(filePath) ?? 0;
-      if (cached.data || Date.now() - sealedAt < NULL_COVER_TTL_MS) {
-        return cached;
-      }
+      touchCover(key);
+      if (cached.data || isSealed(key)) return cached;
     }
-    if (!coverQueue.includes(filePath) && !isRemoteUrl(filePath)) coverQueue.push(filePath);
+    // Zdalne miniatury strumieni są seedowane pod samą ścieżką; każdy rozmiar
+    // może je wyświetlić bez IPC.
+    if (key !== filePath) {
+      const base = coverCache.value[filePath];
+      if (base?.data && isRemoteUrl(base.data)) {
+        touchCover(filePath);
+        return base;
+      }
+      if (base && isSealed(filePath)) return { type: null, data: null };
+    }
+    if (!isRemoteUrl(filePath)) enqueueCover({ path: filePath, size: coverRequestSize(size), key });
     scheduleCoverFlush();
     return cached ?? { type: null, data: null };
   }
 
-  function getCover(filePath: string): CoverResult {
-    if (coverCache.value[filePath]) touchCover(filePath);
-    return coverCache.value[filePath] ?? { type: null, data: null };
+  function getCover(filePath: string, size?: number): CoverResult {
+    const key = coverKey(filePath, size);
+    const direct = coverCache.value[key];
+    if (direct) {
+      touchCover(key);
+      return direct;
+    }
+    if (key !== filePath) {
+      const base = coverCache.value[filePath];
+      if (base?.data && isRemoteUrl(base.data)) {
+        touchCover(filePath);
+        return base;
+      }
+    }
+    return { type: null, data: null };
   }
 
   function invalidateCoverCache(filePath: string) {
-    delete coverCache.value[filePath];
-    delete coverStillCache.value[filePath];
-    coverLastUsed.delete(filePath);
+    const prefix = `${filePath}|`;
+    for (const key of Object.keys(coverCache.value)) {
+      if (key !== filePath && !key.startsWith(prefix)) continue;
+      delete coverCache.value[key];
+      coverLastUsed.delete(key);
+      coverSealedAt.delete(key);
+    }
+    for (const key of Object.keys(coverStillCache.value)) {
+      if (key !== filePath && !key.startsWith(prefix)) continue;
+      delete coverStillCache.value[key];
+      stillScheduled.delete(key);
+    }
     triggerRef(coverCache);
     triggerRef(coverStillCache);
     loadCover(filePath);
@@ -326,6 +450,11 @@ export function usePlayerCover() {
     getCoverStill,
     loadCoverStill,
     invalidateCoverCache,
-    enrichTrack
+    enrichTrack,
+    pinCover,
+    unpinCover,
+    pinCoverStill,
+    unpinCoverStill,
+    cancelCoverLoad
   };
 }

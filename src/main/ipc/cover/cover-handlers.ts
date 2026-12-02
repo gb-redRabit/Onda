@@ -9,7 +9,8 @@ export function registerCoverHandlers(): void {
     'media:getCover',
     async (
       _event,
-      filePath: string
+      filePath: string,
+      size?: number
     ): Promise<{ type: 'video' | 'image' | null; data: string | null }> => {
       if (!isSafeAbsolutePath(filePath)) {
         logger.warn('cover', `media:getCover rejected unsafe path: ${filePath}`);
@@ -19,14 +20,18 @@ export function registerCoverHandlers(): void {
         logger.warn('cover', `media:getCover rejected path outside allowed roots: ${filePath}`);
         return { type: null, data: null };
       }
-      const result = await extractAndCacheCover(filePath);
+      const result = await extractAndCacheCover(filePath, size);
       return result;
     }
   );
 
   handleIpc(
     'media:getCoverStill',
-    async (_event, filePath: string): Promise<{ type: 'image' | null; data: string | null }> => {
+    async (
+      _event,
+      filePath: string,
+      size?: number
+    ): Promise<{ type: 'image' | null; data: string | null }> => {
       if (!isSafeAbsolutePath(filePath)) {
         logger.warn('cover', `media:getCoverStill rejected unsafe path: ${filePath}`);
         return { type: null, data: null };
@@ -38,7 +43,7 @@ export function registerCoverHandlers(): void {
         );
         return { type: null, data: null };
       }
-      return extractAndCacheStill(filePath);
+      return extractAndCacheStill(filePath, size);
     }
   );
 }
