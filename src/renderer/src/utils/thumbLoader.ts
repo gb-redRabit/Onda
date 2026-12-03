@@ -27,8 +27,7 @@ export function isUsableImageDataUrl(v: string | null | undefined): v is string 
  * wygenerowaną dla mniejszego widoku i był rozmyty.
  */
 export function effectiveThumbSize(size: number): number {
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const scaled = Math.round(size * dpr);
+  const scaled = Math.round(size * (window.devicePixelRatio || 1));
   if (!Number.isFinite(scaled) || scaled <= 0) return 320;
   return Math.min(MAX_THUMB_SIZE, scaled);
 }

@@ -334,6 +334,56 @@ describe('render size', () => {
   });
 });
 
+describe('render size guards', () => {
+  it('falls back to the prop size when DPR is unusable', async () => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
+    try {
+      current = await mountCover({ path: 'D:/media/a.mp3', size: 40 });
+      await nextTick();
+      expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    }
+  });
+
+  it('ignores measurement when a cover is supplied by the parent', async () => {
+    installResizeObserver();
+    current = await mountCover({
+      path: 'D:/media/a.mp3',
+      cover: { type: 'image', data: 'data:image/png;base64,AAA' },
+      size: 40
+    });
+    await nextTick();
+
+    state.resizeCallback!([
+      { target: current.wrapper.element, contentRect: { width: 220, height: 220 } }
+    ]);
+    await nextTick();
+
+    expect(state.loadCover).not.toHaveBeenCalled();
+  });
+
+  it('does not load a resized cover before the tile enters the viewport', async () => {
+    installObserver();
+    installResizeObserver();
+    current = await mountCover({ path: 'D:/media/a.mp3', size: 40 });
+    await nextTick();
+    state.getCover.mockReset();
+    state.getCover.mockReturnValue({ type: null, data: null });
+    state.loadCover.mockClear();
+
+    state.resizeCallback!([
+      { target: current.wrapper.element, contentRect: { width: 220, height: 220 } }
+    ]);
+    await nextTick();
+    expect(state.loadCover).not.toHaveBeenCalled();
+
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    await nextTick();
+    expect(state.loadCover).toHaveBeenCalledWith('D:/media/a.mp3', 220);
+  });
+});
+
 describe('cache pinning', () => {
   it('pins the cover while visible and releases it after leaving the viewport', async () => {
     installObserver();
@@ -348,6 +398,18 @@ describe('cache pinning', () => {
     await nextTick();
     expect(state.unpinCover).toHaveBeenCalledWith('D:/media/a.mp3', 40);
     expect(state.cancelCoverLoad).toHaveBeenCalledWith('D:/media/a.mp3', 40);
+  });
+
+  it('does not pin twice while the tile stays visible', async () => {
+    installObserver();
+    current = await mountCover({ path: 'D:/media/a.mp3' });
+    await nextTick();
+
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    state.ioCallback!([{ target: current.wrapper.element, isIntersecting: true }]);
+    await nextTick();
+
+    expect(state.pinCover).toHaveBeenCalledTimes(1);
   });
 
   it('pins still frames used by static grids', async () => {

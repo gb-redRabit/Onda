@@ -515,11 +515,31 @@ describe('media:writeCover', () => {
     });
   });
 
+  it('accepts BMP and WebP signature files', async () => {
+    const file = tempFile('cover-formats.mp3');
+    const bmp = tempFile('cover.bmp', Buffer.from([0x42, 0x4d, 0, 0, 0, 0]));
+    const webp = tempFile(
+      'cover.webp',
+      Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.from([0])])
+    );
+
+    expect(await handler('media:writeCover')({}, file, bmp)).toEqual({ success: true });
+    expect(await handler('media:writeCover')({}, file, webp)).toEqual({ success: true });
+    expect(mocks.embedCover).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a non-image file renamed to an image extension', async () => {
     const file = tempFile('cover-sniff.mp3');
     const fake = tempFile('secret.jpg', 'ssh-rsa AAAA top-secret');
+    // Pierwszy bajt JPEG, ale sygnatura się nie zgadza — ćwiczy kolejne
+    // warunki `&&` w sniffingu, nie tylko pierwszy.
+    const almostJpeg = tempFile('almost.jpg', Buffer.from([0xff, 0x00, 0x00, 0x00]));
 
     expect(await handler('media:writeCover')({}, file, fake)).toEqual({
+      success: false,
+      error: 'Invalid image data'
+    });
+    expect(await handler('media:writeCover')({}, file, almostJpeg)).toEqual({
       success: false,
       error: 'Invalid image data'
     });
