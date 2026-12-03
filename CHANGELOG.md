@@ -8,6 +8,22 @@ na `main` wersję ostatnio opublikowanego release'a; wersję podnosi wyłącznie
 `chore(main): release X.Y.Z` z PR-a release-please. Ręczne `npm version` na `main`
 jest błędem — pilnują tego `npm run version:check` i `npm run check:artifacts` w CI.
 
+## [1.5.0](https://github.com/gb-redRabit/Onda/compare/v1.4.0...v1.5.0) (2026-12-02)
+
+
+### Features
+
+* **auth:** warn about passkeys in the embedded Google login ([6adcd83](https://github.com/gb-redRabit/Onda/commit/6adcd836c0084ddd81b3eb22b1b6d39f02a80fe4))
+* **library:** prune entries when media files go missing ([159edb6](https://github.com/gb-redRabit/Onda/commit/159edb63cc646af0fa7db4b4af6e697445c7a922))
+
+
+### Bug Fixes
+
+* **covers:** cache artwork per display size and pin visible tiles ([24a0d78](https://github.com/gb-redRabit/Onda/commit/24a0d7878cb107a50ceda0635fb781e212af211c))
+* **covers:** crop square artwork and size thumbnails by DPI ([c3b3cfe](https://github.com/gb-redRabit/Onda/commit/c3b3cfea2415bc98471bc4aa1f15ec25a84ce6db))
+* **covers:** size artwork to the rendered tile and DPR ([7be7a98](https://github.com/gb-redRabit/Onda/commit/7be7a98cf735519e92913134247f5bed74778832))
+* **settings:** explain the cover cache memory budget ([4ee8d89](https://github.com/gb-redRabit/Onda/commit/4ee8d89674c4b1989890e821eb2ccac581447fb7))
+
 ## [1.4.0](https://github.com/gb-redRabit/Onda/compare/v1.3.0...v1.4.0) (2026-12-01)
 
 
