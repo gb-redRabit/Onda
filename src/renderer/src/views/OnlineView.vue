@@ -80,14 +80,26 @@ const {
   activeSection,
   prefsOpen,
   unfollowTarget,
+  bulkDownloadScope,
   openDiscover,
   togglePrefs,
   openChannelFromSubscription,
-  downloadSubscriptionAll,
-  downloadAllPending,
+  downloadSubscriptionMissing,
+  downloadSubscriptionNew,
+  downloadAllMissing,
+  downloadAllNew,
   confirmUnfollow,
   onUnfollowConfirm
 } = useOnlineSubscriptions();
+
+// Per-kanałowe kolejkowanie też blokuje masowe przyciski; pokazujemy wtedy
+// spinner na głównej akcji, żeby kliknięcie nie wyglądało na zignorowane.
+function isBulkDownloading(scope: 'missing' | 'new'): boolean {
+  return (
+    bulkDownloadScope.value === scope ||
+    (scope === 'missing' && bulkDownloadScope.value === null && yt.queueingChannelIds.size > 0)
+  );
+}
 const { searchError, resolveError, submit, cancelPending } = useOnlineSearch(
   input,
   t,
@@ -245,16 +257,31 @@ function onPrefsConfirm(payload: { prefs?: Parameters<typeof yt.setDownloadPrefs
           <OnlineButton
             variant="primary"
             size="sm"
-            :disabled="yt.queueingChannelIds.size > 0"
+            :disabled="yt.queueingChannelIds.size > 0 || bulkDownloadScope !== null"
             :title="$t('youtube.downloadAllSubsTitle')"
-            @click="downloadAllPending"
+            @click="downloadAllMissing"
           >
-            <RefreshCw v-if="yt.queueingChannelIds.size > 0" :size="12" class="animate-spin" />
+            <RefreshCw v-if="isBulkDownloading('missing')" :size="12" class="animate-spin" />
             <Download v-else :size="12" />
             {{
-              yt.queueingChannelIds.size > 0
+              isBulkDownloading('missing')
                 ? $t('youtube.downloading')
                 : $t('youtube.downloadAllSubs')
+            }}
+          </OnlineButton>
+          <OnlineButton
+            variant="secondary"
+            size="sm"
+            :disabled="yt.queueingChannelIds.size > 0 || bulkDownloadScope !== null"
+            :title="$t('youtube.downloadAllNewSubsTitle')"
+            @click="downloadAllNew"
+          >
+            <RefreshCw v-if="isBulkDownloading('new')" :size="12" class="animate-spin" />
+            <Download v-else :size="12" />
+            {{
+              isBulkDownloading('new')
+                ? $t('youtube.downloading')
+                : $t('youtube.downloadAllNewSubs')
             }}
           </OnlineButton>
           <OnlineButton
@@ -304,7 +331,8 @@ function onPrefsConfirm(payload: { prefs?: Parameters<typeof yt.setDownloadPrefs
           :checking-channel-id="yt.checkingChannelId"
           :is-queuing="yt.isChannelQueuing"
           @open-channel="openSubscriptionChannel"
-          @download-all="downloadSubscriptionAll"
+          @download-missing="downloadSubscriptionMissing"
+          @download-new="downloadSubscriptionNew"
           @check-now="yt.checkChannelNow"
           @toggle-auto-download="yt.setAutoDownload"
           @open-prefs="togglePrefs"

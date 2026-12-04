@@ -253,7 +253,7 @@ describe('queueChannelVideos', () => {
     );
     expect(state.notify).toHaveBeenCalledWith(
       'success',
-      'youtube.downloadAll',
+      'youtube.downloadMissing',
       expect.stringContaining('youtube.channelQueued')
     );
     expect(addSubscription).toHaveBeenCalledWith(
@@ -294,7 +294,7 @@ describe('queueChannelVideos', () => {
 
     expect(state.notify).toHaveBeenCalledWith(
       'warning',
-      'youtube.downloadAll',
+      'youtube.downloadMissing',
       'youtube.channelQueueFailed'
     );
   });
@@ -309,8 +309,56 @@ describe('queueChannelVideos', () => {
 
     expect(state.notify).toHaveBeenCalledWith(
       'info',
-      'youtube.downloadAll',
+      'youtube.downloadMissing',
       'youtube.nothingToQueue'
+    );
+  });
+
+  it('queues only videos newer than the subscription baseline', async () => {
+    const { queue, getSubscription } = setup();
+    getSubscription.mockReturnValue({
+      platform: 'youtube',
+      baselineVideoId: 'base',
+      downloadedVideoIds: [],
+      queuedVideoIds: []
+    });
+    state.invoke.mockResolvedValueOnce({
+      success: true,
+      items: [item('new-a'), item('new-b'), item('base'), item('old')]
+    });
+    state.buildChannelJobs.mockReturnValueOnce([]);
+
+    await queue.queueChannelVideos('ch', undefined, false, 'new');
+
+    expect(state.buildChannelJobs).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'new-a' }), expect.objectContaining({ id: 'new-b' })],
+      'ch',
+      undefined,
+      undefined,
+      expect.any(Set),
+      expect.any(Set)
+    );
+    expect(state.notify).toHaveBeenCalledWith('info', 'youtube.downloadNew', 'youtube.nothingNew');
+  });
+
+  it('does not guess new videos when the baseline is missing', async () => {
+    const { queue, getSubscription } = setup();
+    getSubscription.mockReturnValue({ platform: 'youtube', baselineVideoId: 'gone' });
+    state.invoke.mockResolvedValueOnce({
+      success: true,
+      items: [item('a'), item('b')]
+    });
+    state.buildChannelJobs.mockReturnValueOnce([]);
+
+    await queue.queueChannelVideos('ch', undefined, false, 'new');
+
+    expect(state.buildChannelJobs).toHaveBeenCalledWith(
+      [],
+      'ch',
+      undefined,
+      undefined,
+      expect.any(Set),
+      expect.any(Set)
     );
   });
 

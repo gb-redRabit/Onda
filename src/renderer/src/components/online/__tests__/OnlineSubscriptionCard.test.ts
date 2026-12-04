@@ -211,20 +211,35 @@ describe('auto download', () => {
 });
 
 describe('download and check buttons', () => {
-  it('queues the whole channel', async () => {
+  it('opens a scope menu with missing and new actions', async () => {
     setup();
-    const download = buttonsByTitle('youtube.downloadAllTitle')[0];
+    const download = buttonsByTitle('youtube.downloadTitle')[0];
 
     await download.trigger('click');
 
-    expect(wrapper!.emitted('downloadAll')).toEqual([
+    const [target, defs, payload] = state.openAt.mock.calls[0];
+    expect(target).toBeInstanceOf(HTMLElement);
+    expect(payload).toMatchObject({ channelId: 'UC1' });
+
+    const missing = defs.find((entry: any) => entry.label === 'youtube.downloadMissing');
+    const fresh = defs.find((entry: any) => entry.label === 'youtube.downloadNew');
+    expect(missing.disabledWhen(sub())).toBe(false);
+    expect(fresh.disabledWhen(sub())).toBe(false);
+
+    missing.action(sub());
+    expect(wrapper!.emitted('downloadMissing')).toEqual([
+      [expect.objectContaining({ channelId: 'UC1' })]
+    ]);
+
+    fresh.action(sub());
+    expect(wrapper!.emitted('downloadNew')).toEqual([
       [expect.objectContaining({ channelId: 'UC1' })]
     ]);
   });
 
   it('shows a spinner and disables while queuing', () => {
     setup({ isQueuing: () => true });
-    const download = buttonsByTitle('youtube.downloadAllTitle')[0];
+    const download = buttonsByTitle('youtube.downloadTitle')[0];
 
     expect(download.attributes('disabled')).toBeDefined();
     expect(wrapper!.find('.animate-spin').exists()).toBe(true);
@@ -291,8 +306,11 @@ describe('context menu', () => {
     menuAction('ctx.online.checkNow').action(sub());
     expect(wrapper!.emitted('checkNow')).toEqual([['UC1']]);
 
-    menuAction('ctx.online.downloadAll').action(sub({ channelId: 'UC9' }));
-    expect(wrapper!.emitted('downloadAll')).toHaveLength(1);
+    menuAction('ctx.online.downloadMissing').action(sub({ channelId: 'UC9' }));
+    expect(wrapper!.emitted('downloadMissing')).toHaveLength(1);
+
+    menuAction('ctx.online.downloadNew').action(sub({ channelId: 'UC9' }));
+    expect(wrapper!.emitted('downloadNew')).toHaveLength(1);
 
     menuAction('✓ youtube.autoDownload').action(sub({ autoDownload: true }));
     expect(wrapper!.emitted('toggleAutoDownload')).toEqual([['UC1', false]]);
@@ -320,12 +338,15 @@ describe('context menu', () => {
     });
     const defs = openFromActions()[1];
     const check = defs.find((entry: any) => entry.label === 'ctx.online.checkNow');
-    const download = defs.find((entry: any) => entry.label === 'ctx.online.downloadAll');
+    const missing = defs.find((entry: any) => entry.label === 'ctx.online.downloadMissing');
+    const fresh = defs.find((entry: any) => entry.label === 'ctx.online.downloadNew');
 
     expect(check.disabledWhen(sub())).toBe(true);
     expect(check.disabledWhen(sub({ channelId: 'other' }))).toBe(false);
-    expect(download.disabledWhen(sub())).toBe(true);
-    expect(download.disabledWhen(sub({ channelId: 'other' }))).toBe(false);
+    expect(missing.disabledWhen(sub())).toBe(true);
+    expect(missing.disabledWhen(sub({ channelId: 'other' }))).toBe(false);
+    expect(fresh.disabledWhen(sub())).toBe(true);
+    expect(fresh.disabledWhen(sub({ channelId: 'other' }))).toBe(false);
   });
 
   it('keeps separators between action groups', () => {

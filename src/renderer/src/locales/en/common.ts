@@ -222,7 +222,8 @@ export default {
       openChannel: 'Open channel',
       copyChannelUrl: 'Copy channel URL',
       checkNow: 'Check now',
-      downloadAll: 'Download all',
+      downloadMissing: 'Download missing',
+      downloadNew: 'Download new',
       prefs: 'Subscription settings',
       unfollow: 'Unfollow'
     }

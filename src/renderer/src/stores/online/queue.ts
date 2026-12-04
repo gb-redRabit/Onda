@@ -21,6 +21,16 @@ import { mapLimit } from '@renderer/utils/mapLimit';
 // 100 równoległych yt-dlp w procesie głównym (ryzyko throttlingu/bot-blocku YouTube).
 const RESOLVE_CONCURRENCY = 4;
 
+// Kanał jest zwracany od najnowszych. `baselineVideoId` to pierwszy film z
+// momentu subskrypcji — wszystko przed nim jest "nowe". Gdy baseline zniknął
+// z pobranej listy, nie zgadujemy: lepiej nie zakolejkować nic niż ściągnąć
+// ponownie cały katalog jako "nowe".
+function itemsNewerThanBaseline(items: YouTubeVideo[], baseline?: string): YouTubeVideo[] {
+  if (!baseline) return [];
+  const index = items.findIndex((item) => item.id === baseline);
+  return index === -1 ? [] : items.slice(0, index);
+}
+
 export interface OnlineQueueDeps {
   t: (key: string, values?: Record<string, unknown>) => string;
   channel: Ref<YouTubeChannel | null>;
@@ -136,10 +146,16 @@ export function createOnlineQueue(deps: OnlineQueueDeps) {
   async function queueChannelVideos(
     channelId: string,
     prefs?: SubscriptionDownloadPrefs,
-    includeDownloaded = false
+    includeDownloaded = false,
+    scope: 'missing' | 'new' = 'missing'
   ) {
     const subscription = getSubscription(channelId);
     const isSc = subscription?.platform === 'soundcloud';
+    const titleKey = includeDownloaded
+      ? 'youtube.downloadAll'
+      : scope === 'new'
+        ? 'youtube.downloadNew'
+        : 'youtube.downloadMissing';
     const downloadedIds = includeDownloaded
       ? new Set<string>()
       : new Set(subscription?.downloadedVideoIds || []);
@@ -164,9 +180,13 @@ export function createOnlineQueue(deps: OnlineQueueDeps) {
             tab: 'videos'
           })) as { success?: boolean; items?: YouTubeVideo[] });
       if (res?.success && res.items) {
+        const items =
+          scope === 'new'
+            ? itemsNewerThanBaseline(res.items, subscription?.baselineVideoId)
+            : res.items;
         jobs.push(
           ...buildChannelJobs(
-            res.items,
+            items,
             channelId,
             channel.value?.title,
             prefs,
@@ -175,10 +195,11 @@ export function createOnlineQueue(deps: OnlineQueueDeps) {
           )
         );
       } else {
-        useUIStore().notify('warning', t('youtube.downloadAll'), t('youtube.channelQueueFailed'));
+        useUIStore().notify('warning', t(titleKey), t('youtube.channelQueueFailed'));
       }
       if (res?.success && jobs.length === 0) {
-        useUIStore().notify('info', t('youtube.downloadAll'), t('youtube.nothingToQueue'));
+        const emptyKey = scope === 'new' ? 'youtube.nothingNew' : 'youtube.nothingToQueue';
+        useUIStore().notify('info', t(titleKey), t(emptyKey));
       }
       // `submitJobs` zwraca TYLKO przyjęte zadania (main deduplikuje i odrzuca
       // duplikaty), więc zakolejkowane id liczymy z wyniku, a nie z `jobs` — inaczej
@@ -188,7 +209,7 @@ export function createOnlineQueue(deps: OnlineQueueDeps) {
       if (addedCount > 0) {
         useUIStore().notify(
           'success',
-          t('youtube.downloadAll'),
+          t(titleKey),
           t('youtube.channelQueued', { count: addedCount })
         );
       }

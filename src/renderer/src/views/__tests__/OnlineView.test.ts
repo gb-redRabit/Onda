@@ -105,7 +105,8 @@ vi.mock('@renderer/components/online/OnlineSubscriptionsPanel.vue', () => ({
     props: ['subscriptions', 'loaded', 'checkingChannelId', 'isQueuing'],
     emits: [
       'open-channel',
-      'download-all',
+      'download-missing',
+      'download-new',
       'check-now',
       'toggle-auto-download',
       'open-prefs',
@@ -286,11 +287,14 @@ beforeEach(() => {
     activeSection: ref('discover'),
     prefsOpen: ref(null),
     unfollowTarget: ref(null),
+    bulkDownloadScope: ref(null),
     openDiscover: vi.fn(),
     togglePrefs: vi.fn(),
     openChannelFromSubscription: vi.fn(),
-    downloadSubscriptionAll: vi.fn(),
-    downloadAllPending: vi.fn(),
+    downloadSubscriptionMissing: vi.fn(),
+    downloadSubscriptionNew: vi.fn(),
+    downloadAllMissing: vi.fn(),
+    downloadAllNew: vi.fn(),
     confirmUnfollow: vi.fn(),
     onUnfollowConfirm: vi.fn()
   };
@@ -502,15 +506,19 @@ describe('subscriptions tab', () => {
 
     const buttons = view.findAll('[data-testid="online-button"]');
     await buttons[0].trigger('click');
-    expect(state.subscriptions.downloadAllPending).toHaveBeenCalled();
+    expect(state.subscriptions.downloadAllMissing).toHaveBeenCalled();
     await buttons[1].trigger('click');
+    expect(state.subscriptions.downloadAllNew).toHaveBeenCalled();
+    await buttons[2].trigger('click');
     expect(state.yt.checkSubscriptionsNow).toHaveBeenCalled();
 
     const panel = view.findComponent({ name: 'subs-panel' });
     panel.vm.$emit('open-channel', 'UC1');
     expect(state.subscriptions.openChannelFromSubscription).toHaveBeenCalledWith('UC1');
-    panel.vm.$emit('download-all', 'UC2');
-    expect(state.subscriptions.downloadSubscriptionAll).toHaveBeenCalledWith('UC2');
+    panel.vm.$emit('download-missing', 'UC2');
+    expect(state.subscriptions.downloadSubscriptionMissing).toHaveBeenCalledWith('UC2');
+    panel.vm.$emit('download-new', 'UC3');
+    expect(state.subscriptions.downloadSubscriptionNew).toHaveBeenCalledWith('UC3');
     panel.vm.$emit('check-now', 'UC3');
     expect(state.yt.checkChannelNow).toHaveBeenCalledWith('UC3');
     panel.vm.$emit('toggle-auto-download', 'UC4', true);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Tv2, Download, RefreshCw, MoreHorizontal } from '@lucide/vue';
+import { Tv2, Download, RefreshCw, MoreHorizontal, ChevronDown } from '@lucide/vue';
 import OnlineButton from './OnlineButton.vue';
 import OnlineIconButton from './OnlineIconButton.vue';
 import OnlineBadge from './OnlineBadge.vue';
@@ -20,7 +20,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   openChannel: [channelId: string];
-  downloadAll: [sub: Subscription];
+  downloadMissing: [sub: Subscription];
+  downloadNew: [sub: Subscription];
   checkNow: [channelId: string];
   toggleAutoDownload: [channelId: string, enabled: boolean];
   openPrefs: [sub: Subscription];
@@ -57,9 +58,14 @@ function menuDefs(): ContextMenuAction<Subscription>[] {
       action: (s) => emit('checkNow', s.channelId)
     },
     {
-      label: t('ctx.online.downloadAll'),
+      label: t('ctx.online.downloadMissing'),
       disabledWhen: (s) => props.isQueuing?.(s.channelId) ?? false,
-      action: (s) => emit('downloadAll', s)
+      action: (s) => emit('downloadMissing', s)
+    },
+    {
+      label: t('ctx.online.downloadNew'),
+      disabledWhen: (s) => props.isQueuing?.(s.channelId) ?? false,
+      action: (s) => emit('downloadNew', s)
     },
     {
       label: `${props.sub.autoDownload ? '✓ ' : ''}${t('youtube.autoDownload')}`,
@@ -83,6 +89,25 @@ function openMenu(e: MouseEvent) {
 
 function openActions(e: MouseEvent) {
   openAt(e.currentTarget as HTMLElement, menuDefs(), props.sub);
+}
+
+function downloadMenuDefs(): ContextMenuAction<Subscription>[] {
+  return [
+    {
+      label: t('youtube.downloadMissing'),
+      disabledWhen: (s) => props.isQueuing?.(s.channelId) ?? false,
+      action: (s) => emit('downloadMissing', s)
+    },
+    {
+      label: t('youtube.downloadNew'),
+      disabledWhen: (s) => props.isQueuing?.(s.channelId) ?? false,
+      action: (s) => emit('downloadNew', s)
+    }
+  ];
+}
+
+function openDownloadMenu(e: MouseEvent) {
+  openAt(e.currentTarget as HTMLElement, downloadMenuDefs(), props.sub);
 }
 
 const avatarFailed = ref(false);
@@ -171,12 +196,14 @@ const autoDownload = computed({
           variant="primary"
           size="sm"
           :disabled="isQueuing?.(sub.channelId) ?? false"
-          :title="$t('youtube.downloadAllTitle')"
-          @click="emit('downloadAll', sub)"
+          :title="$t('youtube.downloadTitle')"
+          aria-haspopup="menu"
+          @click="openDownloadMenu"
         >
           <RefreshCw v-if="isQueuing?.(sub.channelId)" :size="12" class="animate-spin" />
           <Download v-else :size="12" />
-          {{ isQueuing?.(sub.channelId) ? $t('youtube.downloading') : $t('youtube.downloadAll') }}
+          {{ isQueuing?.(sub.channelId) ? $t('youtube.downloading') : $t('youtube.download') }}
+          <ChevronDown :size="12" />
         </OnlineButton>
         <div class="flex-1" />
         <OnlineIconButton

@@ -15,7 +15,8 @@ defineProps<{
 }>();
 const emit = defineEmits<{
   openChannel: [string];
-  downloadAll: [Subscription];
+  downloadMissing: [Subscription];
+  downloadNew: [Subscription];
   checkNow: [string];
   toggleAutoDownload: [string, boolean];
   openPrefs: [Subscription];
@@ -50,7 +51,8 @@ const { t } = useI18n();
         :loading-channel-id="checkingChannelId"
         :is-queuing="isQueuing"
         @open-channel="emit('openChannel', $event)"
-        @download-all="emit('downloadAll', $event)"
+        @download-missing="emit('downloadMissing', $event)"
+        @download-new="emit('downloadNew', $event)"
         @check-now="emit('checkNow', $event)"
         @toggle-auto-download="(id, enabled) => emit('toggleAutoDownload', id, enabled)"
         @open-prefs="emit('openPrefs', $event)"

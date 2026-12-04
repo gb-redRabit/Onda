@@ -37,7 +37,8 @@ const CardStub = defineComponent({
   },
   emits: [
     'open-channel',
-    'download-all',
+    'download-missing',
+    'download-new',
     'check-now',
     'toggle-auto-download',
     'open-prefs',
@@ -110,14 +111,16 @@ describe('OnlineSubscriptionsPanel', () => {
     const card = wrapper.findComponent(CardStub);
 
     card.vm.$emit('open-channel', 'c1');
-    card.vm.$emit('download-all', subscriptions[0]);
+    card.vm.$emit('download-missing', subscriptions[0]);
+    card.vm.$emit('download-new', subscriptions[0]);
     card.vm.$emit('check-now', 'c1');
     card.vm.$emit('toggle-auto-download', 'c1', true);
     card.vm.$emit('open-prefs', subscriptions[0]);
     card.vm.$emit('unfollow', 'c1');
 
     expect(wrapper.emitted('openChannel')).toEqual([['c1']]);
-    expect(wrapper.emitted('downloadAll')).toEqual([[subscriptions[0]]]);
+    expect(wrapper.emitted('downloadMissing')).toEqual([[subscriptions[0]]]);
+    expect(wrapper.emitted('downloadNew')).toEqual([[subscriptions[0]]]);
     expect(wrapper.emitted('checkNow')).toEqual([['c1']]);
     expect(wrapper.emitted('toggleAutoDownload')).toEqual([['c1', true]]);
     expect(wrapper.emitted('openPrefs')).toEqual([[subscriptions[0]]]);

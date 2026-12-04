@@ -9,6 +9,9 @@ export function useOnlineSubscriptions() {
   const activeSection = ref<'discover' | 'subscriptions' | 'links'>('discover');
   const prefsOpen = ref<Subscription | null>(null);
   const unfollowTarget = ref<string | null>(null);
+  // Który masowy przycisk aktualnie pracuje — pozwala pokazać spinner tylko
+  // przy wybranej akcji, zamiast dwóch identycznych „Pobieranie…”.
+  const bulkDownloadScope = ref<'missing' | 'new' | null>(null);
 
   watch(activeSection, (section) => {
     if (section === 'subscriptions' && !yt.subscriptionsLoaded) {
@@ -30,14 +33,39 @@ export function useOnlineSubscriptions() {
     void yt.openChannel(buildChannelUrl(channelId, sub?.platform));
   }
 
-  function downloadSubscriptionAll(sub: Subscription) {
-    void yt.queueChannelVideos(sub.channelId, sub.downloadPrefs);
+  function downloadSubscriptionMissing(sub: Subscription) {
+    void yt.queueChannelVideos(sub.channelId, sub.downloadPrefs, false, 'missing');
   }
 
-  function downloadAllPending() {
-    for (const sub of yt.subscriptions) {
-      void yt.queueChannelVideos(sub.channelId, sub.downloadPrefs);
+  function downloadSubscriptionNew(sub: Subscription) {
+    void yt.queueChannelVideos(sub.channelId, sub.downloadPrefs, false, 'new');
+  }
+
+  async function downloadAll(scope: 'missing' | 'new'): Promise<void> {
+    if (bulkDownloadScope.value) return;
+    bulkDownloadScope.value = scope;
+    try {
+      // Subskrypcje bez baseline nie mają jak odróżnić "nowych" od całego
+      // katalogu — pomijamy je, zamiast strzelać pustymi zapytaniami.
+      const targets =
+        scope === 'new'
+          ? yt.subscriptions.filter((sub) => !!sub.baselineVideoId)
+          : yt.subscriptions;
+      // Jeden kanał może zawieść (offline/limit) — reszta i tak ma się wykonać.
+      await Promise.allSettled(
+        targets.map((sub) => yt.queueChannelVideos(sub.channelId, sub.downloadPrefs, false, scope))
+      );
+    } finally {
+      bulkDownloadScope.value = null;
     }
+  }
+
+  function downloadAllMissing() {
+    void downloadAll('missing');
+  }
+
+  function downloadAllNew() {
+    void downloadAll('new');
   }
 
   function confirmUnfollow(channelId: string) {
@@ -55,11 +83,14 @@ export function useOnlineSubscriptions() {
     activeSection,
     prefsOpen,
     unfollowTarget,
+    bulkDownloadScope,
     openDiscover,
     togglePrefs,
     openChannelFromSubscription,
-    downloadSubscriptionAll,
-    downloadAllPending,
+    downloadSubscriptionMissing,
+    downloadSubscriptionNew,
+    downloadAllMissing,
+    downloadAllNew,
     confirmUnfollow,
     onUnfollowConfirm
   };

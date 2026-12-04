@@ -222,7 +222,8 @@ export default {
       openChannel: 'Otwórz kanał',
       copyChannelUrl: 'Kopiuj URL kanału',
       checkNow: 'Sprawdź teraz',
-      downloadAll: 'Pobierz wszystkie',
+      downloadMissing: 'Pobierz brakujące',
+      downloadNew: 'Pobierz nowe',
       prefs: 'Ustawienia subskrypcji',
       unfollow: 'Usuń subskrypcję'
     }

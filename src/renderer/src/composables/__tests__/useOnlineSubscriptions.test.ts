@@ -114,22 +114,69 @@ describe('preferences and channel actions', () => {
     expect(h.openChannel).toHaveBeenCalledWith('url:chan1:youtube');
   });
 
-  it('queues a single subscription with its preferences', () => {
-    const { downloadSubscriptionAll } = useOnlineSubscriptions();
+  it('queues missing videos for a single subscription', () => {
+    const { downloadSubscriptionMissing } = useOnlineSubscriptions();
 
-    downloadSubscriptionAll(sub);
+    downloadSubscriptionMissing(sub);
 
-    expect(h.queueChannelVideos).toHaveBeenCalledWith('chan1', { kind: 'audio' });
+    expect(h.queueChannelVideos).toHaveBeenCalledWith('chan1', { kind: 'audio' }, false, 'missing');
   });
 
-  it('queues every subscription', () => {
-    h.subscriptions = [sub, { ...sub, channelId: 'chan2' } as Subscription];
-    const { downloadAllPending } = useOnlineSubscriptions();
+  it('queues only new videos for a single subscription', () => {
+    const { downloadSubscriptionNew } = useOnlineSubscriptions();
 
-    downloadAllPending();
+    downloadSubscriptionNew(sub);
+
+    expect(h.queueChannelVideos).toHaveBeenCalledWith('chan1', { kind: 'audio' }, false, 'new');
+  });
+
+  it('queues every subscription for the missing scope', async () => {
+    h.subscriptions = [sub, { ...sub, channelId: 'chan2' } as Subscription];
+    const { downloadAllMissing, bulkDownloadScope } = useOnlineSubscriptions();
+
+    downloadAllMissing();
+    expect(bulkDownloadScope.value).toBe('missing');
+    await Promise.resolve();
 
     expect(h.queueChannelVideos).toHaveBeenCalledTimes(2);
-    expect(h.queueChannelVideos).toHaveBeenNthCalledWith(2, 'chan2', { kind: 'audio' });
+    expect(h.queueChannelVideos).toHaveBeenNthCalledWith(
+      2,
+      'chan2',
+      { kind: 'audio' },
+      false,
+      'missing'
+    );
+    await vi.waitFor(() => expect(bulkDownloadScope.value).toBeNull());
+  });
+
+  it('queues only new videos for every subscription with a baseline', async () => {
+    h.subscriptions = [
+      { ...sub, baselineVideoId: 'base-1' } as Subscription,
+      { ...sub, channelId: 'chan2', baselineVideoId: 'base-2' } as Subscription
+    ];
+    const { downloadAllNew } = useOnlineSubscriptions();
+
+    downloadAllNew();
+    await Promise.resolve();
+
+    expect(h.queueChannelVideos).toHaveBeenCalledTimes(2);
+    expect(h.queueChannelVideos).toHaveBeenNthCalledWith(
+      2,
+      'chan2',
+      { kind: 'audio' },
+      false,
+      'new'
+    );
+  });
+
+  it('skips subscriptions without a baseline for the new scope', async () => {
+    h.subscriptions = [sub, { ...sub, channelId: 'chan2' } as Subscription];
+    const { downloadAllNew } = useOnlineSubscriptions();
+
+    downloadAllNew();
+    await Promise.resolve();
+
+    expect(h.queueChannelVideos).not.toHaveBeenCalled();
   });
 });
 
