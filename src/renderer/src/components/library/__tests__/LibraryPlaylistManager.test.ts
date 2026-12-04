@@ -161,6 +161,7 @@ beforeEach(() => {
   };
   state.t.mockClear();
   state.trackCount.mockClear();
+  localStorage.removeItem('onda.playlistTabs');
   document.body.innerHTML = '';
 });
 
@@ -528,6 +529,139 @@ describe('LibraryPlaylistManager missing targets', () => {
     vm.playFromPlaylist(5);
 
     expect(state.player.clearQueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('playlist tabs', () => {
+  function tabButtons() {
+    return wrapper!.findAll('[role="tab"]');
+  }
+
+  function closeButtons() {
+    return wrapper!.findAll('[role="tablist"] button[aria-label^="common.close"]');
+  }
+
+  it('opens multiple playlists as tabs and switches between them', async () => {
+    mountManager();
+    await playlistButtons()[0].trigger('click');
+    await playlistButtons()[1].trigger('click');
+    await flush();
+
+    expect(tabButtons()).toHaveLength(2);
+    expect(tabButtons()[1].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('count:0');
+
+    await tabButtons()[0].trigger('click');
+    await flush();
+
+    expect(tabButtons()[0].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('First');
+  });
+
+  it('closes the active tab and selects its neighbour, then clears the last one', async () => {
+    mountManager();
+    await playlistButtons()[0].trigger('click');
+    await playlistButtons()[1].trigger('click');
+    await flush();
+
+    await closeButtons()[1].trigger('click');
+    await flush();
+    expect(tabButtons()).toHaveLength(1);
+    expect(tabButtons()[0].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('First');
+
+    await closeButtons()[0].trigger('click');
+    await flush();
+    expect(tabButtons()).toHaveLength(0);
+    expect(wrapper!.text()).toContain('library.selectPlaylistHint');
+  });
+
+  it('persists open tabs and restores them after remounting', async () => {
+    mountManager();
+    await playlistButtons()[0].trigger('click');
+    await playlistButtons()[1].trigger('click');
+    await flush();
+
+    expect(JSON.parse(localStorage.getItem('onda.playlistTabs')!)).toEqual({
+      ids: ['p1', 'p2'],
+      active: 'p2'
+    });
+
+    wrapper!.unmount();
+    wrapper = null;
+    mountManager();
+    await flush();
+
+    expect(tabButtons()).toHaveLength(2);
+    expect(tabButtons()[1].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('count:0');
+  });
+
+  it('closes the active first tab and selects the next one', async () => {
+    mountManager();
+    await playlistButtons()[0].trigger('click');
+    await playlistButtons()[1].trigger('click');
+    await flush();
+
+    await tabButtons()[0].trigger('click');
+    await flush();
+    await closeButtons()[0].trigger('click');
+    await flush();
+
+    expect(tabButtons()).toHaveLength(1);
+    expect(tabButtons()[0].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('count:0');
+  });
+
+  it('selects the first valid tab when the saved active id is missing', async () => {
+    localStorage.setItem('onda.playlistTabs', JSON.stringify({ ids: ['p1', 'p2'] }));
+    mountManager();
+    await flush();
+
+    expect(tabButtons()).toHaveLength(2);
+    expect(tabButtons()[0].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('First');
+  });
+
+  it('drops stale saved tabs and falls back to the first valid one', async () => {
+    localStorage.setItem(
+      'onda.playlistTabs',
+      JSON.stringify({ ids: ['gone', 'p1'], active: 'gone' })
+    );
+    mountManager();
+    await flush();
+
+    expect(tabButtons()).toHaveLength(1);
+    expect(tabButtons()[0].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('First');
+  });
+
+  it('closes the deleted active tab and selects the remaining one', async () => {
+    mountManager();
+    await playlistButtons()[0].trigger('click');
+    await playlistButtons()[1].trigger('click');
+    await flush();
+
+    await wrapper!.get('[aria-label="library.deletePlaylist"]').trigger('click');
+    await flush();
+
+    expect(tabButtons()).toHaveLength(1);
+    expect(tabButtons()[0].attributes('aria-selected')).toBe('true');
+    expect(wrapper!.text()).toContain('First');
+  });
+
+  it('ignores selecting or closing an unknown tab', async () => {
+    mountManager();
+    const vm = wrapper!.vm as unknown as {
+      selectPlaylist: (id: string) => void;
+      closeTab: (id: string) => void;
+    };
+
+    vm.selectPlaylist('missing');
+    vm.closeTab('missing');
+    await flush();
+
+    expect(tabButtons()).toHaveLength(0);
   });
 });
 

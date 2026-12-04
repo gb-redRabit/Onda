@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useVirtualList } from '@renderer/composables/useVirtualList';
 import { useI18n } from 'vue-i18n';
 import { useLibraryStore } from '@renderer/stores/library';
@@ -9,8 +9,10 @@ import { useLibraryContextMenu } from '@renderer/composables/useLibraryContextMe
 import { usePromptDialog } from '@renderer/composables/usePromptDialog';
 import { Plus, Play, Trash2 } from '@lucide/vue';
 import LibraryTrackRow from './LibraryTrackRow.vue';
+import LibraryPlaylistTabs from './LibraryPlaylistTabs.vue';
 import ExplorerPromptDialog from '../explorer/ExplorerPromptDialog.vue';
 import { useCountLabel } from '@renderer/composables/useCountLabel';
+import { readJson, writeJson } from '@renderer/utils/localStore';
 
 const { t } = useI18n();
 const { trackCount } = useCountLabel();
@@ -21,23 +23,58 @@ const ui = useUIStore();
 const contextMenu = useLibraryContextMenu();
 const prompt = usePromptDialog();
 
-const selectedPlaylistId = ref<string | null>(null);
+const TABS_KEY = 'onda.playlistTabs';
+interface StoredPlaylistTabs {
+  ids?: unknown;
+  active?: unknown;
+}
+
+const storedTabs = readJson<StoredPlaylistTabs>(TABS_KEY) ?? {};
+const openTabs = ref<string[]>(
+  Array.isArray(storedTabs.ids)
+    ? [...new Set(storedTabs.ids.filter((id): id is string => typeof id === 'string'))]
+    : []
+);
+const selectedPlaylistId = ref<string | null>(
+  typeof storedTabs.active === 'string' ? storedTabs.active : null
+);
 const newName = ref('');
 const dragOverPlaylistId = ref<string | null>(null);
 const dragOverTrackIdx = ref<number | null>(null);
 
+const playlistsById = computed(() => new Map(library.playlists.map((p) => [p.id, p])));
+const openTabItems = computed(() =>
+  openTabs.value.flatMap((id) => {
+    const playlist = playlistsById.value.get(id);
+    return playlist ? [{ id, name: playlist.name }] : [];
+  })
+);
 const selectedPlaylist = computed(() =>
   library.playlists.find((p) => p.id === selectedPlaylistId.value)
 );
 
 // Usunięcie playlisty (np. z paska bocznego) nie może zostawić martwego id —
 // inaczej wirtualizator i akcje wołają `selectedPlaylist.tracks` na `undefined`.
+// Jednocześnie zamykamy jej kartę i wybieramy sąsiednią.
 watch(
   () => library.playlists.map((p) => p.id).join('\u0000'),
   () => {
-    if (selectedPlaylistId.value && !selectedPlaylist.value) selectedPlaylistId.value = null;
-  }
+    const valid = new Set(library.playlists.map((p) => p.id));
+    const kept = openTabs.value.filter((id) => valid.has(id));
+    if (kept.length !== openTabs.value.length) openTabs.value = kept;
+    if (selectedPlaylistId.value && !valid.has(selectedPlaylistId.value)) {
+      selectedPlaylistId.value = kept[kept.length - 1] ?? null;
+    } else if (!selectedPlaylistId.value && kept.length > 0) {
+      selectedPlaylistId.value = kept[0]!;
+    }
+  },
+  { immediate: true }
 );
+
+// Otwarte karty przeżywają przeładowanie widoku; martwe id odsiewa watcher wyżej.
+watch([openTabs, selectedPlaylistId], () => {
+  writeJson(TABS_KEY, { ids: openTabs.value, active: selectedPlaylistId.value });
+});
 
 interface PlaylistDragPayload {
   paths?: string[];
@@ -56,14 +93,26 @@ function parseDragPayload(raw: string): PlaylistDragPayload | null {
 }
 
 function selectPlaylist(id: string) {
+  if (!library.playlists.some((p) => p.id === id)) return;
+  if (!openTabs.value.includes(id)) openTabs.value = [...openTabs.value, id];
   selectedPlaylistId.value = id;
+}
+
+function closeTab(id: string) {
+  const index = openTabs.value.indexOf(id);
+  if (index === -1) return;
+  const next = openTabs.value.filter((tabId) => tabId !== id);
+  openTabs.value = next;
+  if (selectedPlaylistId.value === id) {
+    selectedPlaylistId.value = next[index] ?? next[index - 1] ?? null;
+  }
 }
 
 function createPlaylist() {
   const name = newName.value.trim();
   if (!name) return;
   const p = library.createPlaylist(name);
-  selectedPlaylistId.value = p.id;
+  selectPlaylist(p.id);
   newName.value = '';
 }
 
@@ -73,7 +122,7 @@ async function deleteSelected() {
   const ok = await prompt.showConfirm(t('library.playlistDeleteConfirm', { name: pl.name }));
   if (!ok) return;
   library.deletePlaylist(pl.id);
-  selectedPlaylistId.value = null;
+  closeTab(pl.id);
 }
 
 function onPlaylistDrop(e: DragEvent, playlistId: string) {
@@ -152,7 +201,7 @@ function onPlaylistContextMenu(e: MouseEvent, playlistId: string) {
   const pl = library.playlists.find((p) => p.id === playlistId);
   if (!pl) return;
   contextMenu.showPlaylistMenu(e, pl, () => {
-    selectedPlaylistId.value = pl.id;
+    selectPlaylist(pl.id);
     renameSelected();
   });
 }
@@ -166,6 +215,18 @@ const playlistVirtualizer = useVirtualList({
   scrollEl: () => playlistListRef.value,
   estimateSize: () => 56,
   overscan: 8
+});
+
+// Każda karta pamięta własne przewinięcie — przełączanie playlist nie skacze
+// do pozycji poprzedniej listy.
+const tabScroll = new Map<string, number>();
+watch(selectedPlaylistId, (next, prev) => {
+  if (prev && playlistListRef.value) tabScroll.set(prev, playlistListRef.value.scrollTop);
+  void nextTick(() => {
+    if (next && playlistListRef.value) {
+      playlistListRef.value.scrollTop = tabScroll.get(next) ?? 0;
+    }
+  });
 });
 </script>
 
@@ -222,77 +283,96 @@ const playlistVirtualizer = useVirtualList({
       </div>
     </div>
 
-    <div v-if="selectedPlaylist" class="flex-1 flex flex-col min-w-0">
-      <div class="flex items-center justify-between p-3 border-b border-hairline">
-        <div>
-          <h2 class="text-sm font-bold">{{ selectedPlaylist.name }}</h2>
-          <p class="text-xs text-base-content/50">
-            {{ trackCount(selectedPlaylist.tracks.length) }}
-          </p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="fx-noise flex items-center gap-1.5 px-3 py-1.5 fx-depth rounded-field bg-primary text-primary-content text-xs font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
-            :disabled="playlistTracks.length === 0"
-            @click="playAll"
-          >
-            <Play :size="12" /> {{ $t('library.playAll') }}
-          </button>
-          <button
-            type="button"
-            class="fx-noise p-1.5 fx-depth rounded-field text-error hover:text-error/80 hover:bg-base-100 transition-colors"
-            :aria-label="$t('library.deletePlaylist')"
-            @click="deleteSelected"
-          >
-            <Trash2 :size="14" />
-          </button>
-        </div>
+    <div class="flex-1 flex flex-col min-w-0">
+      <div v-if="openTabs.length > 0" class="shrink-0 px-3 pt-3">
+        <LibraryPlaylistTabs
+          :tabs="openTabItems"
+          :model-value="selectedPlaylistId"
+          @update:model-value="selectPlaylist"
+          @close="closeTab"
+        />
       </div>
+
       <div
-        ref="playlistListRef"
-        class="flex-1 overflow-auto p-2"
-        @dragover.prevent
-        @drop.prevent="selectedPlaylistId && onPlaylistDrop($event, selectedPlaylistId)"
+        v-if="selectedPlaylist"
+        class="flex-1 flex flex-col min-h-0"
+        role="tabpanel"
+        :aria-labelledby="'playlist-tab-' + selectedPlaylist.id"
       >
-        <div :style="{ height: playlistVirtualizer.getTotalSize() + 'px', position: 'relative' }">
-          <div
-            v-for="v in playlistVirtualizer.getVirtualItems()"
-            :key="'pl-' + v.key"
-            class="rounded-field"
-            :class="dragOverTrackIdx === v.index ? 'ring-1 ring-primary bg-primary/10' : ''"
-            :style="{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: v.size + 'px',
-              transform: 'translateY(' + v.start + 'px)'
-            }"
-            @dragover.prevent.stop="dragOverTrackIdx = v.index"
-            @dragleave.stop="dragOverTrackIdx = null"
-            @drop.prevent.stop="onTrackDrop($event, v.index)"
-          >
-            <LibraryTrackRow
-              v-if="playlistTracks[v.index]"
-              :track="playlistTracks[v.index]"
-              :playlist-id="selectedPlaylist.id"
-              :drag-index="v.index"
-              @play="playFromPlaylist(v.index)"
-            />
+        <div class="flex items-center justify-between p-3 border-b border-hairline">
+          <div>
+            <h2 class="text-sm font-bold">{{ selectedPlaylist.name }}</h2>
+            <p class="text-xs text-base-content/50">
+              {{ trackCount(selectedPlaylist.tracks.length) }}
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="fx-noise flex items-center gap-1.5 px-3 py-1.5 fx-depth rounded-field bg-primary text-primary-content text-xs font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+              :disabled="playlistTracks.length === 0"
+              @click="playAll"
+            >
+              <Play :size="12" /> {{ $t('library.playAll') }}
+            </button>
+            <button
+              type="button"
+              class="fx-noise p-1.5 fx-depth rounded-field text-error hover:text-error/80 hover:bg-base-100 transition-colors"
+              :aria-label="$t('library.deletePlaylist')"
+              @click="deleteSelected"
+            >
+              <Trash2 :size="14" />
+            </button>
           </div>
         </div>
         <div
-          v-if="playlistTracks.length === 0"
-          class="text-xs text-base-content/50 italic p-4 text-center"
+          ref="playlistListRef"
+          class="flex-1 overflow-auto p-2"
+          @dragover.prevent
+          @drop.prevent="selectedPlaylistId && onPlaylistDrop($event, selectedPlaylistId)"
         >
-          {{ $t('library.playlistEmptyHint') }}
+          <div :style="{ height: playlistVirtualizer.getTotalSize() + 'px', position: 'relative' }">
+            <div
+              v-for="v in playlistVirtualizer.getVirtualItems()"
+              :key="'pl-' + v.key"
+              class="rounded-field"
+              :class="dragOverTrackIdx === v.index ? 'ring-1 ring-primary bg-primary/10' : ''"
+              :style="{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: v.size + 'px',
+                transform: 'translateY(' + v.start + 'px)'
+              }"
+              @dragover.prevent.stop="dragOverTrackIdx = v.index"
+              @dragleave.stop="dragOverTrackIdx = null"
+              @drop.prevent.stop="onTrackDrop($event, v.index)"
+            >
+              <LibraryTrackRow
+                v-if="playlistTracks[v.index]"
+                :track="playlistTracks[v.index]"
+                :playlist-id="selectedPlaylist.id"
+                :drag-index="v.index"
+                @play="playFromPlaylist(v.index)"
+              />
+            </div>
+          </div>
+          <div
+            v-if="playlistTracks.length === 0"
+            class="text-xs text-base-content/50 italic p-4 text-center"
+          >
+            {{ $t('library.playlistEmptyHint') }}
+          </div>
         </div>
       </div>
-    </div>
 
-    <div v-else class="flex-1 flex items-center justify-center text-sm text-base-content/50 italic">
-      {{ $t('library.selectPlaylistHint') }}
+      <div
+        v-else
+        class="flex-1 flex items-center justify-center text-sm text-base-content/50 italic"
+      >
+        {{ $t('library.selectPlaylistHint') }}
+      </div>
     </div>
 
     <ExplorerPromptDialog
