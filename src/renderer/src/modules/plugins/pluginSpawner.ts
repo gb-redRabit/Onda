@@ -21,7 +21,7 @@ export interface PluginSpawnerDeps {
 
 export interface PluginSpawner {
   spawnPlugin: (id: string) => Promise<void>;
-  terminatePlugin: (id: string, removeCommands: boolean) => void;
+  terminatePlugin: (id: string, removeCommands: boolean) => Promise<void>;
   terminateAll: () => void;
 }
 
@@ -123,9 +123,18 @@ export function createPluginSpawner(deps: PluginSpawnerDeps): PluginSpawner {
     spawnPluginWithCode(id, result.code);
   }
 
-  function terminatePlugin(id: string, removeCommands: boolean): void {
+  async function terminatePlugin(id: string, removeCommands: boolean): Promise<void> {
     const handle = workers.value[id];
     if (handle) {
+      // `app:stop` to jedyny hook, na który host czeka przed ubicem workera:
+      // pozwala odkręcić efekty uboczne (np. przywrócić głośność po wyciszaniu).
+      if (readyWorkers.has(id) && getManifest(id)?.hooks?.includes('app:stop')) {
+        try {
+          await handle.postHookAndWait('app:stop', {});
+        } catch {
+          /* sprzątanie nie może blokować wyłączenia */
+        }
+      }
       handle.terminate();
       workers.value = omitKey(workers.value, id);
     }

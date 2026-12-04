@@ -52,6 +52,7 @@ describe('PLUGIN_API_SHIM', () => {
       'storage:set',
       'api-request',
       'api-response',
+      'hook-done',
       'invoke-command',
       'BLOCKED_GLOBALS',
       'MAX_ARGS_BYTES',
@@ -281,4 +282,98 @@ describe('PLUGIN_API_SHIM runtime', () => {
       args: ['shape', 'hexagon']
     });
   });
+
+  it('reports rejected hook promises through the error channel', async () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.on as (name: string, cb: () => Promise<void>) => void)('app:start', () =>
+      Promise.reject(new Error('hook-failed'))
+    );
+    deliver(sandboxSelf, { type: 'hook', name: 'app:start', payload: {} });
+    await nextMicrotask();
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({
+      type: 'error',
+      message: 'hook-failed'
+    });
+  });
+
+  it('reports rejected command promises and synchronous throws', async () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.registerCommand as (cmd: unknown) => () => void)({
+      id: 'p:async',
+      label: 'Async',
+      action: () => Promise.reject(new Error('cmd-failed'))
+    });
+    (api.registerCommand as (cmd: unknown) => () => void)({
+      id: 'p:sync',
+      label: 'Sync',
+      action: () => {
+        throw new Error('sync-failed');
+      }
+    });
+
+    deliver(sandboxSelf, { type: 'invoke-command', commandId: 'p:async', payload: {} });
+    await nextMicrotask();
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({
+      type: 'error',
+      message: 'cmd-failed'
+    });
+
+    deliver(sandboxSelf, { type: 'invoke-command', commandId: 'p:sync', payload: {} });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({
+      type: 'error',
+      message: 'sync-failed'
+    });
+  });
+
+  it('acks an awaited hook only after its promise settles', async () => {
+    const { api, messages, sandboxSelf } = runShim();
+    let release!: () => void;
+    (api.on as (name: string, cb: () => Promise<void>) => void)('app:stop', () => {
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+
+    deliver(sandboxSelf, { type: 'hook', name: 'app:stop', payload: {}, id: 7 });
+    expect(messages.some((msg) => readWorkerMsg(msg)?.type === 'hook-done')).toBe(false);
+
+    release();
+    await nextMicrotask();
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 7 });
+  });
+
+  it('acks synchronous and missing hook handlers immediately', () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.on as (name: string, cb: () => void) => void)('app:stop', () => undefined);
+
+    deliver(sandboxSelf, { type: 'hook', name: 'app:stop', payload: {}, id: 8 });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 8 });
+
+    deliver(sandboxSelf, { type: 'hook', name: 'track:end', payload: {}, id: 9 });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 9 });
+  });
+
+  it('reports and still acks a synchronously throwing awaited hook', () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.on as (name: string, cb: () => void) => void)('app:stop', () => {
+      throw new Error('stop-failed');
+    });
+
+    deliver(sandboxSelf, { type: 'hook', name: 'app:stop', payload: {}, id: 10 });
+
+    expect(messages.map((msg) => readWorkerMsg(msg))).toContainEqual({
+      type: 'error',
+      message: 'stop-failed'
+    });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 10 });
+  });
 });
+
+function deliver(sandboxSelf: unknown, message: Record<string, unknown>): void {
+  const onmessage = (sandboxSelf as { onmessage: (e: unknown) => void }).onmessage;
+  onmessage({ data: { __onda: message } });
+}
+
+function nextMicrotask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}

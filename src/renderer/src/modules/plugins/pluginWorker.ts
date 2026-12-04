@@ -11,6 +11,7 @@ export const PLUGIN_MAX_PENDING_API_REQUESTS = 16;
 export const PLUGIN_MAX_MESSAGES_PER_SECOND = 300;
 export const PLUGIN_HEARTBEAT_INTERVAL_MS = 15_000;
 export const PLUGIN_HEARTBEAT_TIMEOUT_MS = 10_000;
+export const PLUGIN_STOP_TIMEOUT_MS = 2_000;
 export const PLUGIN_MAX_MESSAGE_CHARS = 100_000;
 
 function serializedSize(value: unknown): number {
@@ -38,6 +39,8 @@ export interface PluginWorkerOptions {
 
 export interface PluginWorkerHandle {
   postHook: (name: string, payload: PluginHookPayload) => void;
+  /** Wysyła hook i czeka na `hook-done` (albo timeout), np. sprzątanie `app:stop`. */
+  postHookAndWait: (name: string, payload: PluginHookPayload) => Promise<void>;
   postInvokeCommand: (commandId: string, payload?: PluginHookPayload) => void;
   terminate: () => void;
 }
@@ -48,6 +51,11 @@ export function createPluginWorker(opts: PluginWorkerOptions): PluginWorkerHandl
   const url = URL.createObjectURL(blob);
   const worker = new Worker(url);
   const pendingApiRequests = new Set<number>();
+  const pendingHookAcks = new Map<
+    number,
+    { resolve: () => void; timer: ReturnType<typeof setTimeout> }
+  >();
+  let nextHookId = 1;
   let terminated = false;
   let ready = false;
   let messageWindowStart = Date.now();
@@ -62,6 +70,11 @@ export function createPluginWorker(opts: PluginWorkerOptions): PluginWorkerHandl
     if (readyTimer) clearTimeout(readyTimer);
     if (heartbeatInterval) clearInterval(heartbeatInterval);
     if (heartbeatTimer) clearTimeout(heartbeatTimer);
+    for (const pending of pendingHookAcks.values()) {
+      clearTimeout(pending.timer);
+      pending.resolve();
+    }
+    pendingHookAcks.clear();
     worker.onmessage = null;
     worker.onerror = null;
     worker.terminate();
@@ -129,6 +142,15 @@ export function createPluginWorker(opts: PluginWorkerOptions): PluginWorkerHandl
         if (heartbeatTimer) clearTimeout(heartbeatTimer);
         heartbeatTimer = null;
         return Promise.resolve();
+      case 'hook-done': {
+        const pending = pendingHookAcks.get(msg.id);
+        if (pending) {
+          clearTimeout(pending.timer);
+          pendingHookAcks.delete(msg.id);
+          pending.resolve();
+        }
+        return Promise.resolve();
+      }
       case 'register-command':
         o.onCommand({
           ...msg.command,
@@ -203,6 +225,26 @@ export function createPluginWorker(opts: PluginWorkerOptions): PluginWorkerHandl
       } catch (e) {
         opts.onError(e instanceof Error ? e.message : 'postHook-failed');
       }
+    },
+    postHookAndWait(name: string, payload: PluginHookPayload): Promise<void> {
+      if (terminated) return Promise.resolve();
+      const id = nextHookId++;
+      const msg: PluginMainMsg = { type: 'hook', name, payload, id };
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          pendingHookAcks.delete(id);
+          resolve();
+        }, PLUGIN_STOP_TIMEOUT_MS);
+        pendingHookAcks.set(id, { resolve, timer });
+        try {
+          worker.postMessage(wrapIntoWorker(msg));
+        } catch (e) {
+          clearTimeout(timer);
+          pendingHookAcks.delete(id);
+          opts.onError(e instanceof Error ? e.message : 'postHook-failed');
+          resolve();
+        }
+      });
     },
     postInvokeCommand(commandId: string, payload?: PluginHookPayload): void {
       const msg: PluginMainMsg = {

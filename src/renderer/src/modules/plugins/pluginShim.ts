@@ -13,6 +13,7 @@ export interface PluginCommandEntry {
 export type PluginWorkerMsg =
   | { type: 'ready' }
   | { type: 'pong' }
+  | { type: 'hook-done'; id: number }
   | { type: 'api-request'; id: number; op: string; args: unknown[] }
   | { type: 'register-command'; command: PluginCommandEntry }
   | { type: 'unregister-command'; commandId: string }
@@ -21,7 +22,7 @@ export type PluginWorkerMsg =
 
 export type PluginMainMsg =
   | { type: 'ping' }
-  | { type: 'hook'; name: string; payload: PluginHookPayload }
+  | { type: 'hook'; name: string; payload: PluginHookPayload; id?: number }
   | { type: 'api-response'; id: number; ok: boolean; data?: unknown; error?: string }
   | { type: 'invoke-command'; commandId: string; payload?: PluginHookPayload };
 
@@ -104,6 +105,18 @@ export const PLUGIN_API_SHIM = [
   '    var m = String(err && err.message ? err.message : err);',
   "    post('error', { message: m.slice(0, 1000) });",
   '  }',
+  '  // Hooki i komendy często zwracają Promise (query/action/storage). Bez tego',
+  '  // odrzucenie w łańcuchu było ciche i nie trafiało do zakładki Logi.',
+  '  // Opcjonalne `done` pozwala hostowi doczekać się sprzątania przy app:stop.',
+  '  function invokeSafely(fn, payload, done) {',
+  '    function finish() { if (done) done(); }',
+  '    try {',
+  '      var result = fn(payload);',
+  '      if (result && typeof result.then === "function") {',
+  '        result.then(finish, function (err) { safeReport(err); finish(); });',
+  '      } else { finish(); }',
+  '    } catch (err) { safeReport(err); finish(); }',
+  '  }',
   '  function filterSlotItems(items) {',
   '    if (!Array.isArray(items)) return [];',
   '    var out = [];',
@@ -175,10 +188,13 @@ export const PLUGIN_API_SHIM = [
   "      if (o.ok) { p.resolve(o.data); } else { p.reject(new Error(o.error || 'plugin-op-failed')); }",
   "    } else if (o.type === 'hook') {",
   '      var cb = hooks[o.name];',
-  '      if (cb) { try { cb(o.payload || {}); } catch (err) { safeReport(err); } }',
+  '      var hookId = typeof o.id === "number" ? o.id : null;',
+  '      var done = hookId === null ? null : function () { post("hook-done", { id: hookId }); };',
+  '      if (cb) invokeSafely(cb, o.payload || {}, done);',
+  '      else if (done) done();',
   "    } else if (o.type === 'invoke-command') {",
   '      var fn = commands[o.commandId];',
-  '      if (fn) { try { fn(o.payload || {}); } catch (err) { safeReport(err); } }',
+  '      if (fn) invokeSafely(fn, o.payload || {});',
   '    }',
   '  };',
   "  post('ready', {});",

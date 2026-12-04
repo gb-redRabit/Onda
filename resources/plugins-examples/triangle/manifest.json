@@ -1,15 +1,16 @@
 {
   "name": "Trójkątna okładka",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Przykładowa wtyczka: kształt okładki w widoku audio przez własne warianty dekoracji (plugin:cover:*).",
   "author": "Onda",
   "entry": "index.js",
   "apiVersion": "1",
   "permissions": {
+    "storage": true,
     "visual": true,
     "notifications": true
   },
-  "hooks": ["app:start", "track:play"],
+  "hooks": ["app:start"],
   "layoutElements": [
     { "element": "cover", "variant": "triangle", "label": "Trójkąt" },
     { "element": "cover", "variant": "circle", "label": "Koło" },

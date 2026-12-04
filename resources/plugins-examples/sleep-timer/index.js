@@ -22,6 +22,19 @@ function save(state) {
   return api.storage.set(KEY, state);
 }
 
+async function saveFadeFrom(value) {
+  var state = (await load()) || {};
+  state.fadeFrom = value;
+  await save(state).catch(function () {});
+}
+
+async function clearFadeFrom() {
+  var state = (await load()) || {};
+  if (state.fadeFrom === undefined) return;
+  delete state.fadeFrom;
+  await save(state).catch(function () {});
+}
+
 function setting(key, fallback) {
   return api.settings
     .get(key)
@@ -59,7 +72,10 @@ async function restoreVolume() {
   if (fadeFrom === null) return;
   var target = fadeFrom;
   fadeFrom = null;
-  await api.action('player:setVolume', { volume: target }).catch(function () {});
+  await Promise.all([
+    api.action('player:setVolume', { volume: target }).catch(function () {}),
+    clearFadeFrom()
+  ]);
 }
 
 async function currentVolume() {
@@ -95,8 +111,13 @@ async function tick() {
   var fadeMs = (await setting('fadeSeconds', 20)) * 1000;
   if (fadeMs > 0 && left <= fadeMs) {
     if (fadeFrom === null) {
-      var vol = await currentVolume();
+      // Po restarcie w trakcie fade'u `state.fadeFrom` pamięta głośność sprzed
+      // wyciszania; bez tego odczytalibyśmy już obniżoną wartość.
+      var persisted =
+        typeof state.fadeFrom === 'number' && isFinite(state.fadeFrom) ? state.fadeFrom : null;
+      var vol = persisted === null ? await currentVolume() : persisted;
       fadeFrom = vol === null ? 0.5 : vol;
+      if (persisted === null) await saveFadeFrom(fadeFrom);
     }
     var factor = Math.max(0, left / fadeMs);
     await api.action('player:setVolume', { volume: fadeFrom * factor }).catch(function () {});
@@ -172,8 +193,11 @@ api.registerCommand({
 });
 
 api.on('app:start', function () {
-  load().then(function (state) {
+  return load().then(async function (state) {
     state = state || {};
+    if (typeof state.fadeFrom === 'number' && isFinite(state.fadeFrom)) {
+      fadeFrom = state.fadeFrom;
+    }
     if (state.endsAt && state.endsAt > now()) {
       stopTimer();
       timer = setInterval(function () {
@@ -182,11 +206,22 @@ api.on('app:start', function () {
       api.log.info('Minuterka snu: wznowiona, zostało ' + formatClock(state.endsAt - now()));
       return;
     }
-    if (state.endsAt) save({ endsAt: 0 });
+    if (state.endsAt) await save({ endsAt: 0 });
+    // Minuterka już się skończyła albo została ubita w trakcie fade'u —
+    // głośność sprzed wyciszania nadal czeka w stanie.
+    if (fadeFrom !== null) await restoreVolume();
   });
 });
 
 api.on('track:play', abortOnTrackChange);
 api.on('track:end', abortOnTrackChange);
+
+// Wyłączenie wtyczki: host czeka na ten hook, żeby odkręcić ewentualne
+// wyciszanie. Stan minuterki zostaje w storage, więc po ponownym włączeniu
+// odliczanie wróci.
+api.on('app:stop', function () {
+  stopTimer();
+  return restoreVolume();
+});
 
 api.log.info('Minuterka snu: komendy w palecie (włącz / ile zostało / anuluj)');

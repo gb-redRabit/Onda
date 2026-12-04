@@ -15,7 +15,12 @@ import type { PluginWorkerHandle, PluginWorkerOptions } from '../pluginWorker';
 import type { PluginCommandEntry } from '../pluginShim';
 
 function fakeHandle() {
-  return { postHook: vi.fn(), postInvokeCommand: vi.fn(), terminate: vi.fn() };
+  return {
+    postHook: vi.fn(),
+    postHookAndWait: vi.fn(async () => undefined),
+    postInvokeCommand: vi.fn(),
+    terminate: vi.fn()
+  };
 }
 
 function setup(overrides: Partial<PluginSpawnerDeps> = {}) {
@@ -201,7 +206,56 @@ describe('worker callbacks', () => {
 });
 
 describe('teardown', () => {
-  it('terminates a single worker and clears its commands and state', () => {
+  it('waits for app:stop before terminating a ready worker that declares it', async () => {
+    const order: string[] = [];
+    const handle = fakeHandle();
+    handle.postHookAndWait.mockImplementation(async () => {
+      order.push('stop');
+    });
+    handle.terminate.mockImplementation(() => {
+      order.push('terminate');
+    });
+    const { deps, spawner } = setup({
+      workers: shallowRef<Record<string, PluginWorkerHandle>>({ p1: handle }),
+      getManifest: vi.fn(() => ({ id: 'p1', hooks: ['app:stop'] }) as never)
+    });
+    deps.readyWorkers.add('p1');
+
+    await spawner.terminatePlugin('p1', true);
+
+    expect(handle.postHookAndWait).toHaveBeenCalledWith('app:stop', {});
+    expect(order).toEqual(['stop', 'terminate']);
+  });
+
+  it('skips app:stop for a worker that is not ready', async () => {
+    const handle = fakeHandle();
+    const { spawner } = setup({
+      workers: shallowRef<Record<string, PluginWorkerHandle>>({ p1: handle }),
+      getManifest: vi.fn(() => ({ id: 'p1', hooks: ['app:stop'] }) as never)
+    });
+
+    await spawner.terminatePlugin('p1', true);
+
+    expect(handle.postHookAndWait).not.toHaveBeenCalled();
+    expect(handle.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('still terminates when the app:stop hook rejects', async () => {
+    const handle = fakeHandle();
+    handle.postHookAndWait.mockRejectedValue(new Error('stop-failed'));
+    const { deps, spawner } = setup({
+      workers: shallowRef<Record<string, PluginWorkerHandle>>({ p1: handle }),
+      getManifest: vi.fn(() => ({ id: 'p1', hooks: ['app:stop'] }) as never)
+    });
+    deps.readyWorkers.add('p1');
+
+    await spawner.terminatePlugin('p1', true);
+
+    expect(handle.terminate).toHaveBeenCalledTimes(1);
+    expect(deps.workers.value).toEqual({});
+  });
+
+  it('terminates a single worker and clears its commands and state', async () => {
     const handle = fakeHandle();
     const commands = ref([{ id: 'c1', label: 'Play', pluginId: 'p1' }]);
     const { deps, spawner } = setup({
@@ -211,7 +265,7 @@ describe('teardown', () => {
     deps.readyWorkers.add('p1');
     deps.readyWorkers.add('p2');
 
-    spawner.terminatePlugin('p1', true);
+    await spawner.terminatePlugin('p1', true);
 
     expect(handle.terminate).toHaveBeenCalledTimes(1);
     expect(Object.keys(deps.workers.value)).toEqual(['p2']);
@@ -220,23 +274,23 @@ describe('teardown', () => {
     expect(deps.clearPluginState).toHaveBeenCalledWith('p1');
   });
 
-  it('keeps other plugin commands when requested', () => {
+  it('keeps other plugin commands when requested', async () => {
     const commands = ref<PluginCommandEntry[]>([
       { id: 'c1', label: 'Play', pluginId: 'p1' } as unknown as PluginCommandEntry,
       { id: 'c2', label: 'Other', pluginId: 'p2' } as unknown as PluginCommandEntry
     ]);
     const { deps, spawner } = setup({ commands });
 
-    spawner.terminatePlugin('p1', false);
+    await spawner.terminatePlugin('p1', false);
 
     expect(commands.value.map((c) => c.id)).toEqual(['c1', 'c2']);
     expect(deps.clearPluginState).toHaveBeenCalledWith('p1');
   });
 
-  it('tolerates terminating an unknown plugin', () => {
+  it('tolerates terminating an unknown plugin', async () => {
     const { deps, spawner } = setup();
 
-    expect(() => spawner.terminatePlugin('missing', true)).not.toThrow();
+    await expect(spawner.terminatePlugin('missing', true)).resolves.toBeUndefined();
     expect(deps.clearPluginState).toHaveBeenCalledWith('missing');
   });
 

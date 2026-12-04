@@ -3,6 +3,7 @@ import type { PluginHookPayload } from '@renderer/modules/plugins/pluginShim';
 
 export type PluginHookName =
   | 'app:start'
+  | 'app:stop'
   | 'track:play'
   | 'track:timeupdate'
   | 'track:end'
@@ -14,6 +15,7 @@ export type PluginHookName =
 
 const KNOWN_HOOKS = new Set<PluginHookName>([
   'app:start',
+  'app:stop',
   'track:play',
   'track:timeupdate',
   'track:end',

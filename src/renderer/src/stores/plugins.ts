@@ -114,7 +114,7 @@ export const usePluginsStore = defineStore('plugins', () => {
     hasLoaded = false;
     loadPromise = (async () => {
       try {
-        for (const id of Object.keys(workers.value)) spawner.terminatePlugin(id, true);
+        for (const id of Object.keys(workers.value)) await spawner.terminatePlugin(id, true);
         await loadExamples();
         const list = (await window.api.pluginsList()) || [];
         manifests.value = {};
@@ -184,7 +184,7 @@ export const usePluginsStore = defineStore('plugins', () => {
       );
       await spawner.spawnPlugin(id);
     } else {
-      spawner.terminatePlugin(id, false);
+      await spawner.terminatePlugin(id, false);
       plugins.value = plugins.value.map((p) =>
         p.id === id ? { ...p, enabled: false, status: 'new' } : p
       );
@@ -195,7 +195,7 @@ export const usePluginsStore = defineStore('plugins', () => {
   async function uninstall(id: string): Promise<void> {
     const result = await window.api.pluginsUninstall(id);
     if (!result.success) return;
-    spawner.terminatePlugin(id, true);
+    await spawner.terminatePlugin(id, true);
     plugins.value = plugins.value.filter((p) => p.id !== id);
   }
 
