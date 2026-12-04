@@ -41,12 +41,14 @@ const HOOK_PAYLOADS: Record<string, unknown> = {
   'download:error': { id: 'd1', title: 'D', error: 'x' }
 };
 
-function apiFor(manifest: PluginManifest) {
+function apiFor(
+  manifest: PluginManifest,
+  storage: Map<string, unknown> = new Map<string, unknown>()
+) {
   const perms = manifest.permissions;
   const hooks = new Map<string, (payload: unknown) => unknown>();
   const commands: Array<{ id: string; action?: (payload: unknown) => unknown }> = [];
   const calls: Array<{ name: string; args?: unknown }> = [];
-  const storage = new Map<string, unknown>();
   const settings = new Map((manifest.settings ?? []).map((field) => [field.key, field.default]));
 
   function require(perm: 'storage' | 'notifications' | 'player' | 'visual' | 'network'): void {
@@ -57,6 +59,7 @@ function apiFor(manifest: PluginManifest) {
     hooks,
     commands,
     calls,
+    storage,
     api: {
       log: { info() {}, warn() {}, error() {} },
       on(name: string, cb: (payload: unknown) => unknown) {
@@ -199,12 +202,16 @@ function flush(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-async function loadExample(dir: string, id: string) {
+async function loadExample(
+  dir: string,
+  id: string,
+  storage: Map<string, unknown> = new Map<string, unknown>()
+) {
   const manifest = JSON.parse(
     await readFile(join(dir, id, 'manifest.json'), 'utf-8')
   ) as PluginManifest;
   const code = await readFile(join(dir, id, manifest.entry), 'utf-8');
-  const bundle = apiFor(manifest);
+  const bundle = apiFor(manifest, storage);
   const sandbox: Record<string, unknown> = {
     api: bundle.api,
     self: { postMessage() {} },
@@ -256,7 +263,7 @@ describe('bundled plugin examples runtime', () => {
   });
 
   it('auto-fade restores the volume when seeking back or when the plugin stops', async () => {
-    const { hooks, calls } = await loadExample(EXAMPLES, 'auto-fade');
+    const { hooks, calls, storage } = await loadExample(EXAMPLES, 'auto-fade');
     const play = hooks.get('track:play');
     const update = hooks.get('track:timeupdate');
     const stop = hooks.get('app:stop');
@@ -268,14 +275,54 @@ describe('bundled plugin examples runtime', () => {
     await update?.({ position: 95, duration: 100, track: TRACK });
     const faded = calls.filter((call) => call.name === 'player:setVolume').at(-1);
     expect((faded?.args as { volume: number }).volume).toBeLessThan(0.8);
+    expect(storage.has('fadeState')).toBe(true);
 
     await update?.({ position: 40, duration: 100, track: TRACK });
     const restored = calls.filter((call) => call.name === 'player:setVolume').at(-1);
     expect((restored?.args as { volume: number }).volume).toBe(0.8);
+    expect(storage.has('fadeState')).toBe(false);
 
     await update?.({ position: 95, duration: 100, track: TRACK });
     await stop?.({});
     const stopped = calls.filter((call) => call.name === 'player:setVolume').at(-1);
     expect((stopped?.args as { volume: number }).volume).toBe(0.8);
+    expect(storage.has('fadeState')).toBe(false);
+  });
+
+  it('auto-fade restores a persisted fade after a restart', async () => {
+    const storage = new Map<string, unknown>();
+    const first = await loadExample(EXAMPLES, 'auto-fade', storage);
+    await first.hooks.get('track:play')?.(TRACK);
+    await first.hooks.get('track:timeupdate')?.({ position: 95, duration: 100, track: TRACK });
+    expect(storage.get('fadeState')).toMatchObject({ from: 0.8 });
+
+    const second = await loadExample(EXAMPLES, 'auto-fade', storage);
+    await second.hooks.get('app:start')?.({});
+    const restored = second.calls.filter((call) => call.name === 'player:setVolume').at(-1);
+    expect((restored?.args as { volume: number }).volume).toBe(0.8);
+    expect(storage.has('fadeState')).toBe(false);
+  });
+
+  it('auto-fade ignores a stale persisted fade', async () => {
+    const storage = new Map<string, unknown>([
+      ['fadeState', { from: 0.8, at: Date.now() - 25 * 60 * 60 * 1000 }]
+    ]);
+    const { hooks, calls } = await loadExample(EXAMPLES, 'auto-fade', storage);
+
+    await hooks.get('app:start')?.({});
+
+    expect(calls.filter((call) => call.name === 'player:setVolume')).toEqual([]);
+    expect(storage.has('fadeState')).toBe(false);
+  });
+
+  it('sleep-timer restores a persisted fade when the timer is over', async () => {
+    const storage = new Map<string, unknown>([['state', { endsAt: 0, fadeFrom: 0.8 }]]);
+    const { hooks, calls, storage: state } = await loadExample(EXAMPLES, 'sleep-timer', storage);
+
+    await hooks.get('app:start')?.({});
+
+    const restored = calls.filter((call) => call.name === 'player:setVolume').at(-1);
+    expect((restored?.args as { volume: number }).volume).toBe(0.8);
+    expect((state.get('state') as { fadeFrom?: number }).fadeFrom).toBeUndefined();
   });
 });

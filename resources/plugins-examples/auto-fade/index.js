@@ -4,6 +4,14 @@
 // wyciszanie ma ~1 s zgrubności — wystarczająco, by zniknął nagły skok
 // głośności na ostatnich sekundach. Głośność wraca w hooku track:play,
 // czyli zanim zacznie grać następny utwór.
+//
+// Głośność sprzed fade'u zapisujemy w storage, zanim ją obniżymy: jeśli
+// aplikacja zostanie zamknięta albo ubita w trakcie wyciszania, app:start
+// przywraca zapisaną wartość. Wpis ma datę i wygasa, żeby stary stan nie
+// nadpisał głośności ustawionej długo później.
+
+var KEY = 'fadeState';
+var MAX_RESTORE_AGE_MS = 24 * 60 * 60 * 1000;
 
 var fadeFrom = null;
 var lastPosition = -1;
@@ -32,14 +40,49 @@ function volumeNow() {
     });
 }
 
+function persist(from) {
+  return api.storage.set(KEY, { from: from, at: Date.now() }).catch(function () {});
+}
+
+function clearPersisted() {
+  return api.storage.remove(KEY).catch(function () {});
+}
+
 function restore() {
   epoch++;
   starting = false;
   if (fadeFrom === null) return Promise.resolve();
   var target = fadeFrom;
   fadeFrom = null;
-  return api.action('player:setVolume', { volume: target }).catch(function () {});
+  return Promise.all([
+    api.action('player:setVolume', { volume: target }).catch(function () {}),
+    clearPersisted()
+  ]).then(function () {});
 }
+
+// Po restarcie/ubiciu aplikacji w trakcie fade'u zapisana głośność wciąż
+// czeka; przywracamy ją, zanim użytkownik zdąży się zdziwić ciszą.
+api.on('app:start', function () {
+  return api.storage
+    .get(KEY)
+    .then(function (saved) {
+      if (!saved) return;
+      if (
+        typeof saved.from !== 'number' ||
+        !isFinite(saved.from) ||
+        saved.from < 0 ||
+        saved.from > 1
+      ) {
+        return clearPersisted();
+      }
+      if (typeof saved.at === 'number' && Date.now() - saved.at > MAX_RESTORE_AGE_MS) {
+        return clearPersisted();
+      }
+      fadeFrom = saved.from;
+      return restore();
+    })
+    .catch(function () {});
+});
 
 api.on('track:play', function () {
   lastPosition = -1;
@@ -89,9 +132,15 @@ function consider(payload, token) {
       starting = true;
       return volumeNow().then(function (vol) {
         if (token !== epoch) return;
-        starting = false;
-        if (fadeFrom === null) fadeFrom = vol === null ? 0.5 : vol;
-        apply(left, fade, fadeFrom);
+        var from = vol === null ? 0.5 : vol;
+        // Najpierw zapis, potem obniżenie głośności: crash w dowolnym momencie
+        // zostawia stan, który app:start potrafi odkręcić.
+        return persist(from).then(function () {
+          if (token !== epoch) return;
+          starting = false;
+          if (fadeFrom === null) fadeFrom = from;
+          apply(left, fade, fadeFrom);
+        });
       });
     }
     apply(left, fade, fadeFrom);
