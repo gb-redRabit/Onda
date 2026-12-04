@@ -284,7 +284,7 @@ watch(selectedPlaylistId, (next, prev) => {
     </div>
 
     <div class="flex-1 flex flex-col min-w-0">
-      <div v-if="openTabs.length > 0" class="shrink-0 px-3 pt-3">
+      <div v-if="openTabItems.length > 0" class="shrink-0 px-3 pt-3">
         <LibraryPlaylistTabs
           :tabs="openTabItems"
           :model-value="selectedPlaylistId"
