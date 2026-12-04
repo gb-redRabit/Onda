@@ -23,6 +23,12 @@ export interface OndaAPI {
   on: (channel: IpcReceiveChannel, callback: (...args: unknown[]) => void) => () => void;
   once: (channel: IpcReceiveChannel, callback: (...args: unknown[]) => void) => void;
   getFilePath: (file: File) => string;
+  /**
+   * Rejestruje sprzątanie wtyczek przed zamknięciem aplikacji. Preload czeka
+   * na zwrócony Promise, zanim potwierdzi `plugins:shutdown-done`; brak
+   * handlera oznacza natychmiastowe potwierdzenie (brak uruchomionych wtyczek).
+   */
+  onPluginsShutdown: (callback: () => void | Promise<void>) => () => void;
 
   // wideo PiP
   pipStart: BoundIpcMethod<'pip:start'>;

@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   spawner: {
     spawnPlugin: vi.fn(async () => {}),
     terminatePlugin: vi.fn(),
+    shutdownAll: vi.fn(async () => {}),
     terminateAll: vi.fn()
   },
   deps: null as null | Record<string, (...args: never[]) => unknown>,
@@ -79,6 +80,7 @@ function installApi(over: Record<string, unknown> = {}): Api {
     pluginsInstallFromFolder: vi.fn(async () => ({ success: true, installed: true })),
     pluginsInstallExample: vi.fn(async () => ({ success: true, installed: true })),
     pluginsGet: vi.fn(async () => ({ success: true, consentHash: 'hash' })),
+    onPluginsShutdown: vi.fn(() => vi.fn()),
     ...over
   };
   (window as unknown as { api: Api }).api = api;
@@ -340,6 +342,17 @@ describe('plugin toggles and installs', () => {
 });
 
 describe('worker wiring and derived state', () => {
+  it('registers plugin shutdown with the main process', async () => {
+    const api = installApi();
+    makeStore(api);
+
+    expect(api.onPluginsShutdown).toHaveBeenCalledTimes(1);
+    const shutdown = api.onPluginsShutdown.mock.calls[0]![0] as () => Promise<void>;
+    await shutdown();
+
+    expect(h.spawner.shutdownAll).toHaveBeenCalledTimes(1);
+  });
+
   it('exposes the worker callbacks with store state updates', async () => {
     const { store } = makeStore();
     await store.load();

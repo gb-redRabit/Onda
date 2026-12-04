@@ -25,6 +25,7 @@ import { registerGlobalShortcuts } from './bootstrap/global-shortcuts';
 import { startBootWatchdog } from './bootstrap/boot-watchdog';
 import { initMainLocale, mainMessages } from './i18n-main';
 import { installGracefulShutdown, performShutdownTasks } from './bootstrap/shutdown';
+import { requestPluginShutdown } from './bootstrap/plugin-shutdown';
 import { registerShellIpc } from './bootstrap/shell-ipc';
 import { seedMediaServerAndSettings } from './bootstrap/seed-roots';
 import { relaunchApp } from './bootstrap/relaunch';
@@ -281,8 +282,15 @@ app.whenReady().then(async () => {
 
   // Łagodne wyłączanie: opróżnia debounce'owaną persystencję i zatrzymuje pracę
   // w tle przed `app.quit()` (szczegóły w `bootstrap/shutdown.ts`).
-  installGracefulShutdown({ getMediaServer: () => mediaServer });
-  shell.shutdownCleanup = () => performShutdownTasks({ getMediaServer: () => mediaServer });
+  installGracefulShutdown({
+    getMediaServer: () => mediaServer,
+    requestPluginShutdown
+  });
+  shell.shutdownCleanup = () =>
+    performShutdownTasks({
+      getMediaServer: () => mediaServer,
+      requestPluginShutdown
+    });
 
   registerOndaProtocolHandler();
 

@@ -222,6 +222,11 @@ export const usePluginsStore = defineStore('plugins', () => {
   const { emitHook, commandsIn, dispatchShortcut, dispatchCommand, invokeCommandWithContext } =
     createPluginCommands({ commands, workers, readyWorkers, getManifest: manifestOf, logPush });
 
+  // Main przed zamknięciem aplikacji czeka na `app:stop` wszystkich workerów.
+  // Gdy handler nie jest zarejestrowany (np. compact), preload potwierdza od razu.
+  if (typeof window.api?.onPluginsShutdown === 'function') {
+    window.api.onPluginsShutdown(() => spawner.shutdownAll());
+  }
   window.addEventListener('beforeunload', () => spawner.terminateAll());
 
   return {

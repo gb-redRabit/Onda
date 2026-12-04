@@ -22,6 +22,8 @@ export interface PluginSpawnerDeps {
 export interface PluginSpawner {
   spawnPlugin: (id: string) => Promise<void>;
   terminatePlugin: (id: string, removeCommands: boolean) => Promise<void>;
+  /** Sprzątanie przy zamykaniu aplikacji: `app:stop` dla wszystkich, potem terminate. */
+  shutdownAll: () => Promise<void>;
   terminateAll: () => void;
 }
 
@@ -123,19 +125,25 @@ export function createPluginSpawner(deps: PluginSpawnerDeps): PluginSpawner {
     spawnPluginWithCode(id, result.code);
   }
 
+  async function stopWorker(id: string, handle: PluginWorkerHandle): Promise<void> {
+    if (readyWorkers.has(id) && getManifest(id)?.hooks?.includes('app:stop')) {
+      try {
+        await handle.postHookAndWait('app:stop', {});
+      } catch {
+        /* sprzątanie nie może blokować zamknięcia */
+      }
+    }
+    try {
+      handle.terminate();
+    } catch {
+      /* worker mógł już zniknąć */
+    }
+  }
+
   async function terminatePlugin(id: string, removeCommands: boolean): Promise<void> {
     const handle = workers.value[id];
     if (handle) {
-      // `app:stop` to jedyny hook, na który host czeka przed ubicem workera:
-      // pozwala odkręcić efekty uboczne (np. przywrócić głośność po wyciszaniu).
-      if (readyWorkers.has(id) && getManifest(id)?.hooks?.includes('app:stop')) {
-        try {
-          await handle.postHookAndWait('app:stop', {});
-        } catch {
-          /* sprzątanie nie może blokować wyłączenia */
-        }
-      }
-      handle.terminate();
+      await stopWorker(id, handle);
       workers.value = omitKey(workers.value, id);
     }
     readyWorkers.delete(id);
@@ -143,6 +151,17 @@ export function createPluginSpawner(deps: PluginSpawnerDeps): PluginSpawner {
       commands.value = commands.value.filter((c) => (c as { pluginId?: string }).pluginId !== id);
     }
     clearPluginState(id);
+  }
+
+  async function shutdownAll(): Promise<void> {
+    const entries = Object.entries(workers.value);
+    // Równolegle: każdy worker ma własny timeout app:stop, więc zamknięcie
+    // nie rośnie liniowo z liczbą wtyczek.
+    await Promise.all(entries.map(([id, handle]) => stopWorker(id, handle)));
+    workers.value = {};
+    readyWorkers.clear();
+    commands.value = [];
+    for (const [id] of entries) clearPluginState(id);
   }
 
   function terminateAll(): void {
@@ -156,5 +175,5 @@ export function createPluginSpawner(deps: PluginSpawnerDeps): PluginSpawner {
     workers.value = {};
   }
 
-  return { spawnPlugin, terminatePlugin, terminateAll };
+  return { spawnPlugin, terminatePlugin, shutdownAll, terminateAll };
 }
