@@ -189,4 +189,12 @@ api.on('app:start', function () {
 api.on('track:play', abortOnTrackChange);
 api.on('track:end', abortOnTrackChange);
 
+// Wyłączenie wtyczki: host czeka na ten hook, żeby odkręcić ewentualne
+// wyciszanie. Stan minuterki zostaje w storage, więc po ponownym włączeniu
+// odliczanie wróci.
+api.on('app:stop', function () {
+  stopTimer();
+  return restoreVolume();
+});
+
 api.log.info('Minuterka snu: komendy w palecie (włącz / ile zostało / anuluj)');

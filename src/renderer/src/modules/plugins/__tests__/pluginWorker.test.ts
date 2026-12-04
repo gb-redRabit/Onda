@@ -3,6 +3,7 @@ import {
   createPluginWorker,
   PLUGIN_HEARTBEAT_INTERVAL_MS,
   PLUGIN_HEARTBEAT_TIMEOUT_MS,
+  PLUGIN_STOP_TIMEOUT_MS,
   type PluginWorkerOptions
 } from '../pluginWorker';
 
@@ -505,6 +506,93 @@ describe('outbound messages', () => {
 
     expect(instance.terminated).toBe(true);
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('awaited hooks', () => {
+  it('resolves when the worker acknowledges the hook id', async () => {
+    const opts = options();
+    const { handle, instance } = create(opts);
+    instance.emit({ __onda: { type: 'ready' } });
+
+    const waiting = handle.postHookAndWait('app:stop', { reason: 'disable' });
+    const sent = instance.messages.at(-1) as { __onda: Record<string, unknown> };
+    expect(sent.__onda).toMatchObject({
+      type: 'hook',
+      name: 'app:stop',
+      payload: { reason: 'disable' }
+    });
+
+    instance.emit({ __onda: { type: 'hook-done', id: sent.__onda.id } });
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
+  it('resolves after the timeout when no acknowledgement arrives', async () => {
+    vi.useFakeTimers();
+    const opts = options();
+    const { handle } = create(opts);
+    TestWorker.latest!.emit({ __onda: { type: 'ready' } });
+
+    const waiting = handle.postHookAndWait('app:stop', {});
+    await vi.advanceTimersByTimeAsync(PLUGIN_STOP_TIMEOUT_MS);
+
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
+  it('resolves and reports when posting the awaited hook fails', async () => {
+    const opts = options();
+    const { handle, instance } = create(opts);
+    instance.postMessage = () => {
+      throw new Error('closed');
+    };
+
+    await expect(handle.postHookAndWait('app:stop', {})).resolves.toBeUndefined();
+    expect(opts.onError).toHaveBeenCalledWith('closed');
+  });
+
+  it('uses a fallback reason when the awaited hook post fails without an Error', async () => {
+    const opts = options();
+    const { handle, instance } = create(opts);
+    instance.postMessage = () => {
+      throw 'nope';
+    };
+
+    await expect(handle.postHookAndWait('app:stop', {})).resolves.toBeUndefined();
+    expect(opts.onError).toHaveBeenCalledWith('postHook-failed');
+  });
+
+  it('ignores acknowledgements for unknown hook ids', () => {
+    const opts = options();
+    const { instance } = create(opts);
+    instance.emit({ __onda: { type: 'ready' } });
+
+    instance.emit({ __onda: { type: 'hook-done', id: 99 } });
+
+    expect(opts.onError).not.toHaveBeenCalled();
+    expect(instance.terminated).toBe(false);
+  });
+
+  it('resolves a pending awaited hook when the worker terminates', async () => {
+    const opts = options();
+    const { handle, instance } = create(opts);
+    instance.emit({ __onda: { type: 'ready' } });
+
+    const waiting = handle.postHookAndWait('app:stop', {});
+    handle.terminate();
+
+    await expect(waiting).resolves.toBeUndefined();
+    expect(instance.terminated).toBe(true);
+  });
+
+  it('does not post an awaited hook to an already terminated worker', async () => {
+    const opts = options();
+    const { handle, instance } = create(opts);
+    handle.terminate();
+    const before = instance.messages.length;
+
+    await expect(handle.postHookAndWait('app:stop', {})).resolves.toBeUndefined();
+    expect(instance.messages).toHaveLength(before);
+    expect(opts.onError).not.toHaveBeenCalled();
   });
 });
 

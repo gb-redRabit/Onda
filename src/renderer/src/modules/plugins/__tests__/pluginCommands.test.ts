@@ -21,9 +21,19 @@ function setup() {
   const postHook = vi.fn();
   const postInvokeCommand = vi.fn();
   const workers = shallowRef<Record<string, PluginWorkerHandle>>({
-    p1: { postHook, postInvokeCommand, terminate: vi.fn() },
-    p3: { postHook: vi.fn(), postInvokeCommand: vi.fn(), terminate: vi.fn() },
-    p4: { postHook: vi.fn(), postInvokeCommand: vi.fn(), terminate: vi.fn() }
+    p1: { postHook, postHookAndWait: vi.fn(async () => {}), postInvokeCommand, terminate: vi.fn() },
+    p3: {
+      postHook: vi.fn(),
+      postHookAndWait: vi.fn(async () => {}),
+      postInvokeCommand: vi.fn(),
+      terminate: vi.fn()
+    },
+    p4: {
+      postHook: vi.fn(),
+      postHookAndWait: vi.fn(async () => {}),
+      postInvokeCommand: vi.fn(),
+      terminate: vi.fn()
+    }
   });
   const readyWorkers = new Set(['p1', 'p4']);
   const getManifest = vi.fn((id: string) => ({

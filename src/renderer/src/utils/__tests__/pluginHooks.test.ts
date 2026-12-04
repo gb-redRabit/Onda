@@ -62,6 +62,7 @@ describe('plugin hook bus', () => {
 
     expect(listener).not.toHaveBeenCalled();
     expect(isKnownHook('track:play')).toBe(true);
+    expect(isKnownHook('app:stop')).toBe(true);
     expect(isKnownHook('unknown')).toBe(false);
   });
 

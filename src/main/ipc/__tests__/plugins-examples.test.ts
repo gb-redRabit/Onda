@@ -180,6 +180,7 @@ describe('plugins-examples', () => {
     const dir = resolve(__dirname, '../../../../resources/plugins-examples');
     const knownHooks = new Set([
       'app:start',
+      'app:stop',
       'track:play',
       'track:timeupdate',
       'track:end',

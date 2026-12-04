@@ -52,6 +52,7 @@ describe('PLUGIN_API_SHIM', () => {
       'storage:set',
       'api-request',
       'api-response',
+      'hook-done',
       'invoke-command',
       'BLOCKED_GLOBALS',
       'MAX_ARGS_BYTES',
@@ -322,6 +323,49 @@ describe('PLUGIN_API_SHIM runtime', () => {
       type: 'error',
       message: 'sync-failed'
     });
+  });
+
+  it('acks an awaited hook only after its promise settles', async () => {
+    const { api, messages, sandboxSelf } = runShim();
+    let release!: () => void;
+    (api.on as (name: string, cb: () => Promise<void>) => void)('app:stop', () => {
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+
+    deliver(sandboxSelf, { type: 'hook', name: 'app:stop', payload: {}, id: 7 });
+    expect(messages.some((msg) => readWorkerMsg(msg)?.type === 'hook-done')).toBe(false);
+
+    release();
+    await nextMicrotask();
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 7 });
+  });
+
+  it('acks synchronous and missing hook handlers immediately', () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.on as (name: string, cb: () => void) => void)('app:stop', () => undefined);
+
+    deliver(sandboxSelf, { type: 'hook', name: 'app:stop', payload: {}, id: 8 });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 8 });
+
+    deliver(sandboxSelf, { type: 'hook', name: 'track:end', payload: {}, id: 9 });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 9 });
+  });
+
+  it('reports and still acks a synchronously throwing awaited hook', () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.on as (name: string, cb: () => void) => void)('app:stop', () => {
+      throw new Error('stop-failed');
+    });
+
+    deliver(sandboxSelf, { type: 'hook', name: 'app:stop', payload: {}, id: 10 });
+
+    expect(messages.map((msg) => readWorkerMsg(msg))).toContainEqual({
+      type: 'error',
+      message: 'stop-failed'
+    });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({ type: 'hook-done', id: 10 });
   });
 });
 

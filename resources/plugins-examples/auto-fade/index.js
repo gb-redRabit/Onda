@@ -51,6 +51,12 @@ api.on('track:end', function () {
   restore();
 });
 
+// Wyłączenie wtyczki w trakcie wyciszania: host czeka na ten hook przed
+// ubiciem workera, więc głośność wraca do wartości sprzed fade'u.
+api.on('app:stop', function () {
+  return restore();
+});
+
 api.on('track:timeupdate', function (payload) {
   if (!payload || typeof payload.position !== 'number') return;
   var position = payload.position;

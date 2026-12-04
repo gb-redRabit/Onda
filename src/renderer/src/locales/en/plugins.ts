@@ -142,6 +142,7 @@ export default {
           body: 'Subscribe with api.on(name, handler). The same name must be listed in the hooks array of the manifest.',
           list: [
             'app:start - the plugin worker started; the payload contains no additional data',
+            'app:stop - the plugin is being disabled or uninstalled; the host waits for the returned promise (max 2 s) before terminating the worker, so this is the place to undo side effects (e.g. restore volume)',
             'track:play - the current track changed; payload: title, artist, album, duration, path',
             'track:timeupdate - playback position; sent at most once per second; payload: position, duration, progress, rate, playing, track',
             'track:end - the current track ended; payload contains the current track',
@@ -426,8 +427,8 @@ api.registerCommand({
             'triangle - custom cover layout variants (plugin:cover:triangle and friends) plus a palette command.',
             'progress-slot - the safe UI slot: playback position, a level derived from player:spectrum and the file name.',
             'sleep-timer - a sleep timer that counts in the background (survives a restart) and fades the last seconds out; palette commands.',
-            'auto-fade - fades the end of every track on its own and restores the volume when the track changes.',
-            'Caveat for both: the worker dies with the plugin, so disabling it mid-fade leaves the volume lowered and you have to raise it by hand.',
+            'auto-fade - fades the end of every track on its own and restores the volume when the track changes or the plugin is disabled (app:stop hook).',
+            'Both plugins undo the fade in the app:stop hook, which the host waits for before terminating the worker — disabling mid-fade no longer leaves the player quiet.',
             'vu-meter - a live level and peak-hold readout in the UI slot, with VU-style attack and release.',
             'focus-mode - a session countdown in the UI slot, pause at the end and start / status / stop commands.',
             'smart-queue - queues the next track after a track ends: no repeats, the same artist preferred, optional random mode.',

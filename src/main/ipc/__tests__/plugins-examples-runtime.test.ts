@@ -23,6 +23,7 @@ const TRACK = {
 
 const HOOK_PAYLOADS: Record<string, unknown> = {
   'app:start': {},
+  'app:stop': {},
   'track:play': TRACK,
   'track:timeupdate': {
     position: 10,
@@ -254,12 +255,14 @@ describe('bundled plugin examples runtime', () => {
     expect(failures).toEqual([]);
   });
 
-  it('auto-fade restores the volume when seeking back out of the fade', async () => {
+  it('auto-fade restores the volume when seeking back or when the plugin stops', async () => {
     const { hooks, calls } = await loadExample(EXAMPLES, 'auto-fade');
     const play = hooks.get('track:play');
     const update = hooks.get('track:timeupdate');
+    const stop = hooks.get('app:stop');
     expect(play).toBeDefined();
     expect(update).toBeDefined();
+    expect(stop).toBeDefined();
 
     await play?.(TRACK);
     await update?.({ position: 95, duration: 100, track: TRACK });
@@ -269,5 +272,10 @@ describe('bundled plugin examples runtime', () => {
     await update?.({ position: 40, duration: 100, track: TRACK });
     const restored = calls.filter((call) => call.name === 'player:setVolume').at(-1);
     expect((restored?.args as { volume: number }).volume).toBe(0.8);
+
+    await update?.({ position: 95, duration: 100, track: TRACK });
+    await stop?.({});
+    const stopped = calls.filter((call) => call.name === 'player:setVolume').at(-1);
+    expect((stopped?.args as { volume: number }).volume).toBe(0.8);
   });
 });
