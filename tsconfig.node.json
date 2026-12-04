@@ -10,7 +10,6 @@
   ],
   "compilerOptions": {
     "composite": true,
-    "ignoreDeprecations": "5.0",
     "strict": true,
     "noImplicitAny": true,
     "noImplicitReturns": true,
