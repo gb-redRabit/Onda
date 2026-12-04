@@ -313,6 +313,7 @@ export const INVOKE_CHANNELS = [
 export const SEND_CHANNELS = [
   'explorer:refreshAll',
   'app:session-handoff-ready',
+  'plugins:shutdown-done',
   'audio-pip:vizData',
   'audio-pip:timeUpdate',
   'audio-pip:theme',
@@ -341,6 +342,7 @@ export const RECEIVE_CHANNELS = [
   'window:fullscreenChanged',
   'app:shellActive',
   'app:prepare-session-handoff',
+  'plugins:shutdown',
   'dep:progress',
   'updater:event',
   'yt:downloadProgress',

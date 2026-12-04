@@ -274,6 +274,10 @@ function tryInvoke(channel: string, ...args: unknown[]): Promise<unknown> {
   }
 }
 
+// Sprzątanie wtyczek przed zamknięciem aplikacji. Preload sam potwierdza
+// `plugins:shutdown-done`; brak handlera = brak uruchomionych wtyczek.
+const pluginShutdownHandlers = new Set<() => void | Promise<void>>();
+
 const api: OndaAPI = {
   // URL serwera mediów (z tokenem) pobierany asynchronicznie — wcześniej `sendSync`
   // blokował renderer na starcie każdego okna. Token nadal nie trafia do argv.
@@ -437,6 +441,13 @@ const api: OndaAPI = {
     error?: string;
   }> => tryInvoke('musicbrainz:autodetect', query),
   getFilePath: (file: File): string => webUtils.getPathForFile(file),
+  onPluginsShutdown: (callback: () => void | Promise<void>): (() => void) => {
+    if (typeof callback !== 'function') return () => {};
+    pluginShutdownHandlers.add(callback);
+    return () => {
+      pluginShutdownHandlers.delete(callback);
+    };
+  },
   listEmbeddedSubtitles: (
     filePath: string
   ): Promise<Array<{ index: number; language: string; title: string; codec: string }>> =>
@@ -671,6 +682,21 @@ const api: OndaAPI = {
 if (!process.contextIsolated) {
   throw new Error('Onda preload requires contextIsolation to expose the API safely');
 }
+if (WINDOW_ROLE === 'main') {
+  ipcRenderer.on('plugins:shutdown', (_event, requestId: unknown) => {
+    const id = typeof requestId === 'number' ? requestId : null;
+    void (async () => {
+      const results = await Promise.allSettled([...pluginShutdownHandlers].map((fn) => fn()));
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          logger.warn('preload', 'plugin shutdown handler failed', result.reason);
+        }
+      }
+      if (id !== null) trySend('plugins:shutdown-done', id);
+    })();
+  });
+}
+
 try {
   contextBridge.exposeInMainWorld('api', api);
 } catch (error) {

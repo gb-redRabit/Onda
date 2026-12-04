@@ -32,6 +32,8 @@ const SHUTDOWN_FLUSH_TIMEOUT_MS = 5000;
 export interface ShutdownDeps {
   /** Zamknięcie serwera mediów; `null`, gdy nie został utworzony. */
   getMediaServer: () => { close: () => void } | null;
+  /** Prosi renderer o `app:stop` wszystkich wtyczek i czeka na potwierdzenie. */
+  requestPluginShutdown?: () => Promise<void>;
 }
 
 /**
@@ -44,6 +46,15 @@ export interface ShutdownDeps {
  */
 export async function performShutdownTasks(deps: ShutdownDeps): Promise<void> {
   try {
+    // Najpierw pozwól wtyczkom odkręcić skutki uboczne (np. głośność po
+    // wyciszaniu), zanim zamkniemy serwer mediów i opróżnimy persystencję.
+    if (deps.requestPluginShutdown) {
+      try {
+        await deps.requestPluginShutdown();
+      } catch (e) {
+        logger.warn('main', 'plugin shutdown failed', e);
+      }
+    }
     globalShortcut.unregisterAll();
     // Zatrzymaj harmonogramy w tle, aby żadne przeglądanie yt-dlp/sieci nie zaczęło się podczas wyjścia.
     stopSubscriptionChecker();

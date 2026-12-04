@@ -277,7 +277,7 @@ describe('send and receive guards', () => {
     const unsubscribe = api.on('app:shellActive', callback);
 
     expect(state.on).toHaveBeenCalledWith('app:shellActive', expect.any(Function));
-    const handler = state.on.mock.calls[0][1];
+    const handler = state.on.mock.calls.find(([channel]) => channel === 'app:shellActive')![1];
     handler({}, 'payload');
     expect(callback).toHaveBeenCalledWith('payload');
 
@@ -286,6 +286,7 @@ describe('send and receive guards', () => {
   });
 
   it('ignores non-allowlisted subscriptions', () => {
+    state.on.mockClear();
     const unsubscribe = api.on('evil:channel', vi.fn());
     expect(state.on).not.toHaveBeenCalled();
     expect(state.logger.warn).toHaveBeenCalled();
@@ -302,6 +303,35 @@ describe('send and receive guards', () => {
     state.once.mockClear();
     api.once('evil:channel', callback);
     expect(state.once).not.toHaveBeenCalled();
+  });
+
+  it('acks plugin shutdown after handlers settle, or immediately when none', async () => {
+    const channelHandler = state.on.mock.calls.find(
+      ([channel]) => channel === 'plugins:shutdown'
+    )![1];
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    };
+
+    state.send.mockClear();
+    channelHandler({}, 41);
+    await flush();
+    expect(state.send).toHaveBeenCalledWith('plugins:shutdown-done', 41);
+
+    state.send.mockClear();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const unsubscribe = api.onPluginsShutdown(() => pending);
+    channelHandler({}, 42);
+    await flush();
+    expect(state.send).not.toHaveBeenCalledWith('plugins:shutdown-done', 42);
+
+    release();
+    await flush();
+    expect(state.send).toHaveBeenCalledWith('plugins:shutdown-done', 42);
+    unsubscribe();
   });
 });
 
@@ -358,6 +388,7 @@ describe('wrappers', () => {
       'on',
       'once',
       'getFilePath',
+      'onPluginsShutdown',
       'updateDiscordPresence'
     ]);
 

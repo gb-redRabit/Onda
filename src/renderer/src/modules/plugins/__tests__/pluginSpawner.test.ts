@@ -255,6 +255,49 @@ describe('teardown', () => {
     expect(deps.workers.value).toEqual({});
   });
 
+  it('shuts down every ready worker and clears plugin state', async () => {
+    const first = fakeHandle();
+    const second = fakeHandle();
+    const commands = ref<PluginCommandEntry[]>([
+      { id: 'c1', label: 'One', pluginId: 'p1' } as unknown as PluginCommandEntry
+    ]);
+    const { deps, spawner } = setup({
+      commands,
+      workers: shallowRef<Record<string, PluginWorkerHandle>>({ p1: first, p2: second }),
+      getManifest: vi.fn((id: string) => ({
+        id,
+        hooks: id === 'p1' ? ['app:stop'] : ['track:play']
+      })) as never
+    });
+    deps.readyWorkers.add('p1');
+    deps.readyWorkers.add('p2');
+
+    await spawner.shutdownAll();
+
+    expect(first.postHookAndWait).toHaveBeenCalledWith('app:stop', {});
+    expect(second.postHookAndWait).not.toHaveBeenCalled();
+    expect(first.terminate).toHaveBeenCalledTimes(1);
+    expect(second.terminate).toHaveBeenCalledTimes(1);
+    expect(deps.workers.value).toEqual({});
+    expect(deps.readyWorkers.size).toBe(0);
+    expect(commands.value).toEqual([]);
+    expect(deps.clearPluginState).toHaveBeenCalledWith('p1');
+    expect(deps.clearPluginState).toHaveBeenCalledWith('p2');
+  });
+
+  it('skips app:stop during shutdown when the worker is not ready', async () => {
+    const handle = fakeHandle();
+    const { spawner } = setup({
+      workers: shallowRef<Record<string, PluginWorkerHandle>>({ p1: handle }),
+      getManifest: vi.fn(() => ({ id: 'p1', hooks: ['app:stop'] }) as never)
+    });
+
+    await spawner.shutdownAll();
+
+    expect(handle.postHookAndWait).not.toHaveBeenCalled();
+    expect(handle.terminate).toHaveBeenCalledTimes(1);
+  });
+
   it('terminates a single worker and clears its commands and state', async () => {
     const handle = fakeHandle();
     const commands = ref([{ id: 'c1', label: 'Play', pluginId: 'p1' }]);

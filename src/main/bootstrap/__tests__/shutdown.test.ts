@@ -33,7 +33,8 @@ const state = vi.hoisted(() => ({
   extraRoots: vi.fn(() => ['D:/r1', 'D:/r2']),
   jobs: new Map<string, any>(),
   aborts: new Map<string, { abort: () => void }>(),
-  getMediaServer: vi.fn()
+  getMediaServer: vi.fn(),
+  requestPlugins: vi.fn()
 }));
 
 vi.mock('electron', () => ({
@@ -100,7 +101,10 @@ const settle = async (rounds = 10) => {
 };
 
 function install() {
-  installGracefulShutdown({ getMediaServer: state.getMediaServer });
+  installGracefulShutdown({
+    getMediaServer: state.getMediaServer,
+    requestPluginShutdown: state.requestPlugins
+  });
   return state.on.mock.calls.find(([event]) => event === 'before-quit')![1];
 }
 
@@ -147,6 +151,8 @@ beforeEach(() => {
   state.getStore.mockResolvedValue(state.store);
   state.getMediaServer.mockReset();
   state.getMediaServer.mockReturnValue({ close: vi.fn() });
+  state.requestPlugins.mockReset();
+  state.requestPlugins.mockResolvedValue(undefined);
   state.jobs.clear();
   state.aborts.clear();
 });
@@ -163,6 +169,7 @@ describe('first quit', () => {
 
     expect(state.preventDefault).toHaveBeenCalledTimes(1);
     expect(state.unregisterAll).toHaveBeenCalledTimes(1);
+    expect(state.requestPlugins).toHaveBeenCalledTimes(1);
     expect(state.stopSubs).toHaveBeenCalledTimes(1);
     expect(state.stopLinkSubs).toHaveBeenCalledTimes(1);
     expect(state.stopWatcher).toHaveBeenCalledTimes(1);
@@ -255,6 +262,22 @@ describe('failures and timeouts', () => {
     expect(state.loggerError).toHaveBeenCalledWith(
       'main',
       'graceful shutdown failed',
+      expect.any(Error)
+    );
+    expect(state.requestPlugins).toHaveBeenCalledTimes(1);
+    expect(state.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs plugin shutdown failure but still quits', async () => {
+    state.requestPlugins.mockRejectedValueOnce(new Error('plugin'));
+    const handler = install();
+
+    handler({ preventDefault: state.preventDefault });
+    await settle();
+
+    expect(state.loggerWarn).toHaveBeenCalledWith(
+      'main',
+      'plugin shutdown failed',
       expect.any(Error)
     );
     expect(state.quit).toHaveBeenCalledTimes(1);
