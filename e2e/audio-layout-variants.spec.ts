@@ -25,8 +25,12 @@ test('progress variants from the editor reach the live view', async () => {
     await page.evaluate(() => {
       window.location.hash = '#/library';
     });
-    await page.getByTestId('library-tab-tracks').click();
-    await page.getByTestId('library-track-play').first().click();
+    const tracksTab = page.getByTestId('library-tab-tracks');
+    await expect(tracksTab).toBeVisible();
+    await tracksTab.click();
+    const firstPlay = page.getByTestId('library-track-play').first();
+    await expect(firstPlay).toBeVisible();
+    await firstPlay.click();
     await expect(page.locator('[data-testid="player-bar"][data-playing="true"]')).toBeVisible({
       timeout: 20_000
     });
@@ -52,7 +56,6 @@ test('progress variants from the editor reach the live view', async () => {
 
     await pickVariant('Neon');
     await expect.poll(readSlider).toContain('h-1.5');
-    console.log('NEON', await readSlider());
 
     await pickVariant('Bez tła');
     await expect
@@ -61,11 +64,9 @@ test('progress variants from the editor reach the live view', async () => {
         return cls.includes('bg-base-content/20') || cls.includes('bg-base-content/15');
       })
       .toBe(false);
-    console.log('BARE', await readSlider());
 
     await pickVariant('Klasyk');
     await expect.poll(readSlider).toContain('bg-base-content/20');
-    console.log('CLASSIC', await readSlider());
   } finally {
     await onda.dispose();
     rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
