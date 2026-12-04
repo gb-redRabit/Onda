@@ -1,6 +1,6 @@
 {
   "name": "Wyciszanie utworu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Płynnie ścisza końcówkę każdego utworu (zamiast urwać go w połowie głośności) i przywraca głośność przy zmianie utworu. Uwaga: wyłączenie wtyczki w trakcie wyciszania zostawia głośność na obniżonej wartości — trzeba ją podnieść ręcznie.",
   "author": "Onda",
   "entry": "index.js",
@@ -8,7 +8,7 @@
   "permissions": {
     "player": true
   },
-  "hooks": ["app:start", "track:play", "track:end", "track:timeupdate"],
+  "hooks": ["track:play", "track:end", "track:timeupdate"],
   "settings": [
     {
       "key": "fadeSeconds",

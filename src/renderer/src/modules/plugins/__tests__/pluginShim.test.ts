@@ -281,4 +281,55 @@ describe('PLUGIN_API_SHIM runtime', () => {
       args: ['shape', 'hexagon']
     });
   });
+
+  it('reports rejected hook promises through the error channel', async () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.on as (name: string, cb: () => Promise<void>) => void)('app:start', () =>
+      Promise.reject(new Error('hook-failed'))
+    );
+    deliver(sandboxSelf, { type: 'hook', name: 'app:start', payload: {} });
+    await nextMicrotask();
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({
+      type: 'error',
+      message: 'hook-failed'
+    });
+  });
+
+  it('reports rejected command promises and synchronous throws', async () => {
+    const { api, messages, sandboxSelf } = runShim();
+    (api.registerCommand as (cmd: unknown) => () => void)({
+      id: 'p:async',
+      label: 'Async',
+      action: () => Promise.reject(new Error('cmd-failed'))
+    });
+    (api.registerCommand as (cmd: unknown) => () => void)({
+      id: 'p:sync',
+      label: 'Sync',
+      action: () => {
+        throw new Error('sync-failed');
+      }
+    });
+
+    deliver(sandboxSelf, { type: 'invoke-command', commandId: 'p:async', payload: {} });
+    await nextMicrotask();
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({
+      type: 'error',
+      message: 'cmd-failed'
+    });
+
+    deliver(sandboxSelf, { type: 'invoke-command', commandId: 'p:sync', payload: {} });
+    expect(readWorkerMsg(messages[messages.length - 1])).toEqual({
+      type: 'error',
+      message: 'sync-failed'
+    });
+  });
 });
+
+function deliver(sandboxSelf: unknown, message: Record<string, unknown>): void {
+  const onmessage = (sandboxSelf as { onmessage: (e: unknown) => void }).onmessage;
+  onmessage({ data: { __onda: message } });
+}
+
+function nextMicrotask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}

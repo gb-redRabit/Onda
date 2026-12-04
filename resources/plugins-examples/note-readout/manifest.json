@@ -1,11 +1,12 @@
 {
   "name": "Odczyt nuty",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Szacuje dominującą nutę z widma (player:spectrum) i pokazuje ją w slocie UI. To wyliczenie z grubej siatki, nie tuner — wynik wymaga kalibracji słuchem.",
   "author": "Onda",
   "entry": "index.js",
   "apiVersion": "1",
   "permissions": {
+    "notifications": true,
     "visual": true
   },
   "hooks": ["app:start", "track:play"],

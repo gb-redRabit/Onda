@@ -1,6 +1,6 @@
 {
   "name": "Akcje utworu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Dodaje własne pozycje do menu kontekstowego utworu (dodaj na koniec kolejki, ulubione, informacje) oraz kolejkę „jeszcze później” sterowaną z palety.",
   "author": "Onda",
   "entry": "index.js",
@@ -10,5 +10,5 @@
     "storage": true,
     "notifications": true
   },
-  "hooks": ["app:start"]
+  "hooks": []
 }

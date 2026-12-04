@@ -176,6 +176,67 @@ describe('plugins-examples', () => {
     }
   });
 
+  it('declares the permissions and slots used by every example', async () => {
+    const dir = resolve(__dirname, '../../../../resources/plugins-examples');
+    const knownHooks = new Set([
+      'app:start',
+      'track:play',
+      'track:timeupdate',
+      'track:end',
+      'track:queued',
+      'library:scan',
+      'download:start',
+      'download:complete',
+      'download:error'
+    ]);
+    const layoutVariants: Record<string, string[]> = {
+      cover: ['triangle', 'circle', 'diamond', 'hexagon', 'flip-x']
+    };
+    for (const example of await listPluginExamples(dir)) {
+      const manifest = JSON.parse(
+        await readFile(join(dir, example.id, 'manifest.json'), 'utf-8')
+      ) as {
+        entry: string;
+        permissions?: Record<string, unknown>;
+        hooks?: string[];
+        uiSlots?: string[];
+        layoutElements?: Array<{ element: string; variant: string }>;
+        settings?: Array<{ key: string }>;
+      };
+      const code = await readFile(join(dir, example.id, manifest.entry), 'utf-8');
+      const perms = manifest.permissions ?? {};
+      if (/api\.storage\./.test(code)) expect(perms.storage).toBe(true);
+      if (/api\.notify\(/.test(code)) expect(perms.notifications).toBe(true);
+      if (/api\.visual\(|api\.ui\.(set|clear)\(|api\.query\(['"]player:spectrum['"]/.test(code)) {
+        expect(perms.visual).toBe(true);
+      }
+      if (/api\.action\(['"](player|track):/.test(code)) expect(perms.player).toBe(true);
+      if (/api\.fetch\(/.test(code)) {
+        expect(Array.isArray((perms.network as { allow?: unknown })?.allow)).toBe(true);
+      }
+
+      for (const hook of manifest.hooks ?? []) {
+        expect(knownHooks.has(hook)).toBe(true);
+        // Manifest obiecuje użytkownikowi, jakich zdarzeń słucha wtyczka;
+        // deklaracja bez `api.on` to nadmiarowa zgoda i wprowadza w błąd.
+        expect(new RegExp(`api\\.on\\(\\s*['"]${hook}['"]`).test(code)).toBe(true);
+      }
+      for (const slot of manifest.uiSlots ?? []) {
+        expect(isPluginUiSlot(slot)).toBe(true);
+      }
+      for (const layout of manifest.layoutElements ?? []) {
+        expect(layoutVariants[layout.element] ?? []).toContain(layout.variant);
+      }
+      const declaredSettings = new Set((manifest.settings ?? []).map((field) => field.key));
+      for (const match of code.matchAll(/api\.settings\.(?:get|set)\(['"]([^'"]+)/g)) {
+        expect(declaredSettings.has(match[1])).toBe(true);
+      }
+      for (const match of code.matchAll(/location:\s*['"]([^'"]+)/g)) {
+        expect(['audio-view', 'track-menu']).toContain(match[1]);
+      }
+    }
+  });
+
   it('keeps the network allowlist of examples limited to what they document', async () => {
     const dir = resolve(__dirname, '../../../../resources/plugins-examples');
     const examples = await listPluginExamples(dir);

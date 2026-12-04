@@ -109,19 +109,24 @@ function onTrackEnded(payload) {
   if (payload.path === lastEnded) return;
   lastEnded = payload.path;
 
-  Promise.all([historySize(), mode(), loadHistory(50)]).then(function (res) {
+  return Promise.all([historySize(), mode(), loadHistory(50)]).then(function (res) {
     var size = res[0];
     var currentMode = res[1];
     var seen = res[2];
     if (seen.indexOf(payload.path) === -1) seen = seen.concat([payload.path]);
     var pick = currentMode === 'shuffle' ? pickRandom(seen) : pickSameArtist(payload.artist, seen);
+    var selected = null;
     return pick
       .then(function (entry) {
-        return entry || pickRandom(seen);
+        selected = entry || null;
+        return selected || pickRandom(seen);
       })
-      .then(enqueue)
+      .then(function (entry) {
+        selected = entry || null;
+        return enqueue(selected);
+      })
       .then(function (added) {
-        if (added) api.log.info('smart-queue: dokładam ' + (entry && entry.title));
+        if (added) api.log.info('smart-queue: dokładam ' + (selected ? selected.title : '?'));
         pushHistory(payload.path, size).catch(function () {});
       });
   });

@@ -1,15 +1,16 @@
 {
   "name": "Kolejka z wyboru",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Po zakończeniu utworu dokłada następny: bez powtórek, w pierwszej kolejności tego samego artysty, a w trybie odkrywania losowo.",
   "author": "Onda",
   "entry": "index.js",
   "apiVersion": "1",
   "permissions": {
     "player": true,
-    "storage": true
+    "storage": true,
+    "notifications": true
   },
-  "hooks": ["app:start", "track:play", "track:end", "library:scan"],
+  "hooks": ["app:start", "track:play", "track:end"],
   "settings": [
     { "key": "mode", "label": "Tryb (artist | shuffle)", "type": "text", "default": "artist" },
     {
