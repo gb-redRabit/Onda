@@ -8,6 +8,26 @@ na `main` wersję ostatnio opublikowanego release'a; wersję podnosi wyłącznie
 `chore(main): release X.Y.Z` z PR-a release-please. Ręczne `npm version` na `main`
 jest błędem — pilnują tego `npm run version:check` i `npm run check:artifacts` w CI.
 
+## [1.6.0](https://github.com/gb-redRabit/Onda/compare/v1.5.0...v1.6.0) (2026-12-05)
+
+
+### Features
+
+* **library:** open playlists in tabs ([e440f1a](https://github.com/gb-redRabit/Onda/commit/e440f1af2ee2a482e883a2bb5e3429814ad66c39))
+* **library:** open playlists in tabs ([37823b4](https://github.com/gb-redRabit/Onda/commit/37823b4663a8083776cdc686a21dc2a1bd8b0c80))
+* **online:** split subscription downloads into missing and new ([bb6a4fb](https://github.com/gb-redRabit/Onda/commit/bb6a4fb293657c1c2d5ef399b071bf4d7a781155))
+* **plugins:** add app:stop cleanup hook before termination ([b97e71f](https://github.com/gb-redRabit/Onda/commit/b97e71f639c11c7f0f54d9a00fdc3a6ce94ca702))
+* **plugins:** run app:stop on graceful quit ([fb2bdf8](https://github.com/gb-redRabit/Onda/commit/fb2bdf86ca9cf199fb63c8c25fdd194c3e8c510e))
+* **plugins:** run app:stop on graceful quit ([f296634](https://github.com/gb-redRabit/Onda/commit/f296634d576a42bfe857fb1b4db18b2b6cfd68c3))
+
+
+### Bug Fixes
+
+* **library:** hide playlist tab strip when no valid tabs remain ([0c6c5ce](https://github.com/gb-redRabit/Onda/commit/0c6c5cedec3e8453e2c63fba0d541ae152306d54))
+* **plugins:** repair bundled examples and add app:stop cleanup hook ([9a30877](https://github.com/gb-redRabit/Onda/commit/9a30877848fb528d34668a07c0e834657908bd6c))
+* **plugins:** repair bundled examples and report async failures ([610a2ca](https://github.com/gb-redRabit/Onda/commit/610a2cada1c1692fc506223e225e05d41cfa31cc))
+* **plugins:** restore faded volume after app restart ([9560e78](https://github.com/gb-redRabit/Onda/commit/9560e7849396e4523415c68a61eb517d7502e439))
+
 ## [1.5.0](https://github.com/gb-redRabit/Onda/compare/v1.4.0...v1.5.0) (2026-12-02)
 
 
