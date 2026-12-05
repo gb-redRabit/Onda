@@ -64,6 +64,12 @@ test.describe('video PiP', () => {
       // starcie (pipManager.init), więc jego pokazanie nie emituje zdarzenia "new window".
       await page.getByTestId('player-pip').click();
       await expect.poll(() => isVideoPipVisible(app), { timeout: 15_000 }).toBe(true);
+      // `app.windows()` może dogonić BrowserWindow.getAllWindows() dopiero po
+      // zdarzeniu utworzenia okna; bez tego `find` zwracał undefined mimo
+      // widocznego PiP.
+      await expect
+        .poll(() => app.windows().some((w) => /\/pip\.html/.test(w.url())), { timeout: 15_000 })
+        .toBe(true);
       const pip = app.windows().find((w) => /\/pip\.html/.test(w.url()));
       expect(pip).toBeTruthy();
       await expect(pip!.locator('video').first()).toBeVisible();
