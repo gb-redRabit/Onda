@@ -42,6 +42,7 @@ function onTabKeydown(event: KeyboardEvent, index: number): void {
   <div
     v-if="props.tabs.length > 0"
     class="flex gap-1 rounded-box border border-hairline/70 bg-base-200/75 p-1 overflow-x-auto overflow-y-hidden"
+    data-testid="playlist-tabs"
     role="tablist"
     :aria-label="$t('library.playlists')"
   >
@@ -60,6 +61,7 @@ function onTabKeydown(event: KeyboardEvent, index: number): void {
         :id="'playlist-tab-' + tabItem.id"
         type="button"
         role="tab"
+        :data-testid="'playlist-tab-' + tabItem.id"
         :aria-selected="props.modelValue === tabItem.id"
         :tabindex="props.modelValue === tabItem.id ? 0 : -1"
         class="min-w-0 max-w-44 truncate px-2.5 py-1.5 text-xs font-medium"
@@ -72,6 +74,7 @@ function onTabKeydown(event: KeyboardEvent, index: number): void {
       <button
         type="button"
         class="p-1 mr-1 rounded hover:bg-base-content/10"
+        :data-testid="'playlist-tab-close-' + tabItem.id"
         :aria-label="$t('common.close') + ': ' + tabItem.name"
         @click.stop="emit('close', tabItem.id)"
       >
