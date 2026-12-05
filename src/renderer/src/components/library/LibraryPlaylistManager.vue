@@ -231,7 +231,7 @@ watch(selectedPlaylistId, (next, prev) => {
 </script>
 
 <template>
-  <div class="flex h-full">
+  <div class="flex h-full" data-testid="playlist-manager">
     <div class="w-56 border-r border-hairline p-3 shrink-0 flex flex-col">
       <h2 class="text-sm font-bold mb-3">{{ $t('library.playlists') }}</h2>
 
@@ -260,6 +260,7 @@ watch(selectedPlaylistId, (next, prev) => {
           v-for="p in library.playlists"
           :key="p.id"
           type="button"
+          :data-testid="'playlist-item-' + p.id"
           class="fx-noise w-full flex items-center gap-2 px-2 py-1.5 text-xs fx-depth rounded-field transition-colors text-left"
           :class="
             selectedPlaylistId === p.id
@@ -296,6 +297,7 @@ watch(selectedPlaylistId, (next, prev) => {
       <div
         v-if="selectedPlaylist"
         class="flex-1 flex flex-col min-h-0"
+        data-testid="playlist-panel"
         role="tabpanel"
         :aria-labelledby="'playlist-tab-' + selectedPlaylist.id"
       >
