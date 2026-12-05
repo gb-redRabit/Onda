@@ -208,6 +208,32 @@ describe('tag edits', () => {
 
     expect(() => editor.onTagSaved({ title: 'Title' })).not.toThrow();
   });
+
+  it('keeps the old path removal when updateTrack drops the track', () => {
+    const editor = setup();
+    editor.editingTrack.value = state.library.tracks[0];
+    state.updateTrack.mockReturnValueOnce(undefined);
+
+    editor.onTagSaved({ path: 'D:/music/moved.flac' });
+
+    expect(state.invoke).toHaveBeenCalledWith('library:saveScanned', {
+      upsertFiles: [],
+      removePaths: ['D:/music/song.flac']
+    });
+  });
+
+  it('tolerates a missing metadata object and a track dropped by updateTrack', () => {
+    state.library.tracks[0] = track({ metadata: undefined });
+    const editor = setup();
+    editor.editingTrack.value = state.library.tracks[0];
+
+    expect(() => editor.onTagSaved({ title: 'No metadata' })).not.toThrow();
+    expect(state.library.tracks[0].metadata).toMatchObject({ title: 'No metadata' });
+
+    editor.editingTrack.value = state.library.tracks[0];
+    state.updateTrack.mockReturnValueOnce(undefined);
+    expect(() => editor.onMBApply({ title: 'Still missing' })).not.toThrow();
+  });
 });
 
 describe('MusicBrainz apply', () => {
@@ -225,6 +251,16 @@ describe('MusicBrainz apply', () => {
       genre: 'Jazz',
       track: undefined
     });
+  });
+
+  it('merges into a track without metadata', () => {
+    state.library.tracks[0] = track({ metadata: undefined });
+    const editor = setup();
+    editor.editingTrack.value = state.library.tracks[0];
+
+    editor.onMBApply({ title: 'Fresh' });
+
+    expect(state.library.tracks[0].metadata).toMatchObject({ title: 'Fresh' });
   });
 
   it('writes cover data and invalidates the cache', () => {
