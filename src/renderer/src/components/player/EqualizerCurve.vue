@@ -48,8 +48,7 @@ const menuBandData = computed(() =>
   props.menuBand === null ? null : (props.bands[props.menuBand] ?? null)
 );
 const menuStyle = computed(() => {
-  const band = menuBandData.value;
-  if (!band) return {};
+  const band = menuBandData.value!;
   return {
     left: bandX(band.frequency) + '%',
     top: bandY(band.gain + props.preamp) + '%',
@@ -58,11 +57,11 @@ const menuStyle = computed(() => {
 });
 
 function selectType(type: EqBandType): void {
-  if (props.menuBand !== null) emit('set-type', props.menuBand, type);
+  emit('set-type', props.menuBand!, type);
 }
 
 function removeMenuBand(): void {
-  if (props.menuBand !== null) emit('remove', props.menuBand);
+  emit('remove', props.menuBand!);
 }
 </script>
 

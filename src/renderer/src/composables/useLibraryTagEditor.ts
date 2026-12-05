@@ -105,11 +105,7 @@ export function useLibraryTagEditor(
       }
     }
     // updateTrack już zrobił refreshDerived, ale dla pewności
-    try {
-      persistScanned(updated ? [updated] : []);
-    } catch (e) {
-      logger.warn('Library', 'persistScanned after tag edit failed', e);
-    }
+    persistScanned(updated ? [updated] : []);
     showingMBLookup.value = false;
     editingTrack.value = null;
   }
