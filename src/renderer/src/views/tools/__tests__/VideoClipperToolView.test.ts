@@ -165,6 +165,7 @@ async function timeTo(video: HTMLVideoElement, seconds: number) {
 beforeEach(() => {
   state.context = ref({ params: {} });
   state.sendToMain.mockReset();
+  localStorage.removeItem('onda.clipExportSettings');
   state.dropped = [];
   state.thumbs = {
     thumbnails: ref<string[]>([]),
@@ -437,6 +438,68 @@ describe('export options', () => {
     select('clip-target-size').vm.$emit('update:modelValue', '10');
     await flush();
     expect(select('clip-target-size').props('modelValue')).toBe(10);
+  });
+
+  it('restores the last export settings and normalizes unsafe values', async () => {
+    localStorage.setItem(
+      'onda.clipExportSettings',
+      JSON.stringify({
+        clipFormat: 'gif',
+        clipMode: 'copy',
+        audioMode: 'remove',
+        rotation: 180,
+        targetSizeMb: 10,
+        outputDir: 'D:\\clips'
+      })
+    );
+    await mountLoaded(120);
+
+    expect(select('clip-container').props('modelValue')).toBe('mp4');
+    expect(select('clip-format').props('modelValue')).toBe('gif');
+    expect(select('clip-mode').props('modelValue')).toBe('exact');
+    expect(select('clip-audio').props('modelValue')).toBe('remove');
+    expect(select('clip-rotation').props('modelValue')).toBe(180);
+    expect(select('clip-target-size').props('modelValue')).toBe(10);
+    expect(pathInput().props('modelValue')).toBe('D:\\clips');
+  });
+
+  it('falls back to defaults for corrupt stored settings', async () => {
+    localStorage.setItem(
+      'onda.clipExportSettings',
+      JSON.stringify({
+        container: 'avi',
+        clipFormat: 'bmp',
+        clipMode: 'fast',
+        audioMode: 'loud',
+        rotation: 45,
+        targetSizeMb: 99,
+        outputDir: 42
+      })
+    );
+    await mountLoaded(120);
+
+    expect(select('clip-container').props('modelValue')).toBe('mp4');
+    expect(select('clip-format').props('modelValue')).toBe('video');
+    expect(select('clip-mode').props('modelValue')).toBe('copy');
+    expect(select('clip-audio').props('modelValue')).toBe('keep');
+    expect(select('clip-rotation').props('modelValue')).toBe(0);
+    expect(select('clip-target-size').props('modelValue')).toBe(0);
+    expect(pathInput().props('modelValue')).toBe('');
+  });
+
+  it('persists export settings after a change', async () => {
+    await mountLoaded(120);
+    select('clip-format').vm.$emit('update:modelValue', 'gif');
+    await flush();
+
+    expect(JSON.parse(localStorage.getItem('onda.clipExportSettings')!)).toMatchObject({
+      clipMode: 'exact',
+      clipFormat: 'gif',
+      audioMode: 'keep',
+      rotation: 0,
+      targetSizeMb: 0,
+      outputDir: ''
+    });
   });
 
   it('picks the output folder', async () => {
