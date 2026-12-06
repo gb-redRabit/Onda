@@ -303,9 +303,11 @@ test.describe('sources view', () => {
 
       await page.reload();
       await dismissWizard(page);
+      await expect(page.locator('main[data-route]')).toHaveAttribute('data-route', 'home');
       await page.evaluate(() => {
         window.location.hash = '#/sources';
       });
+      await expect(page.locator('main[data-route]')).toHaveAttribute('data-route', 'sources');
       await expect(page.getByTestId('sources-view')).toBeVisible();
       // Brak wybranego źródła: nie ma panelu szczegółów (i nie pobrano żadnej listy).
       await expect(page.getByTestId('sources-detail')).toHaveCount(0);
