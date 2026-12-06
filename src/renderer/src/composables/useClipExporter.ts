@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useToolBridge } from '@renderer/composables/useToolBridge';
 import { fileNameOf } from '@renderer/utils/videoClipper';
+import { readJson, writeJson } from '@renderer/utils/localStore';
 import type {
   MediaConvertProgress,
   VideoClipAudio,
@@ -11,6 +12,26 @@ import type {
   VideoClipRequest,
   VideoClipRotation
 } from '@shared/types/tools';
+
+const SETTINGS_KEY = 'onda.clipExportSettings';
+const FORMATS: readonly VideoClipFormat[] = ['video', 'gif'];
+const MODES: readonly VideoClipMode[] = ['copy', 'exact'];
+const AUDIO_MODES: readonly VideoClipAudio[] = ['keep', 'mute', 'remove'];
+const ROTATIONS: readonly VideoClipRotation[] = [0, 90, 180, 270];
+const TARGET_SIZES = [0, 10, 25] as const;
+
+interface StoredClipSettings {
+  clipMode?: unknown;
+  clipFormat?: unknown;
+  audioMode?: unknown;
+  rotation?: unknown;
+  targetSizeMb?: unknown;
+  outputDir?: unknown;
+}
+
+function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
 
 export type ClipStatus = 'idle' | 'exporting' | 'done' | 'error' | 'canceled';
 
@@ -40,13 +61,14 @@ export function useClipExporter(options: ClipExporterOptions) {
   const { t } = useI18n();
   const { sendToMain } = useToolBridge();
 
+  const stored = readJson<StoredClipSettings>(SETTINGS_KEY) ?? {};
   const container = ref<VideoClipContainer>('mp4');
-  const clipMode = ref<VideoClipMode>('copy');
-  const clipFormat = ref<VideoClipFormat>('video');
-  const audioMode = ref<VideoClipAudio>('keep');
-  const rotation = ref<VideoClipRotation>(0);
-  const targetSizeMb = ref(0);
-  const outputDir = ref('');
+  const clipMode = ref<VideoClipMode>(pick(stored.clipMode, MODES, 'copy'));
+  const clipFormat = ref<VideoClipFormat>(pick(stored.clipFormat, FORMATS, 'video'));
+  const audioMode = ref<VideoClipAudio>(pick(stored.audioMode, AUDIO_MODES, 'keep'));
+  const rotation = ref<VideoClipRotation>(pick(stored.rotation, ROTATIONS, 0));
+  const targetSizeMb = ref(pick(stored.targetSizeMb, TARGET_SIZES, 0));
+  const outputDir = ref(typeof stored.outputDir === 'string' ? stored.outputDir : '');
   const status = ref<ClipStatus>('idle');
   const progress = ref(0);
   const speed = ref('');
@@ -73,15 +95,32 @@ export function useClipExporter(options: ClipExporterOptions) {
 
   // GIF, wyciszenie, obrót i limit rozmiaru wymagają re-enkodowania — tryb
   // "copy" nie potrafi ich obsłużyć, więc przeskakujemy na "exact".
-  watch([clipFormat, audioMode, rotation, targetSizeMb], () => {
-    if (
-      clipFormat.value === 'gif' ||
-      audioMode.value === 'mute' ||
-      rotation.value !== 0 ||
-      targetSizeMb.value > 0
-    ) {
-      clipMode.value = 'exact';
-    }
+  watch(
+    [clipFormat, audioMode, rotation, targetSizeMb],
+    () => {
+      if (
+        clipFormat.value === 'gif' ||
+        audioMode.value === 'mute' ||
+        rotation.value !== 0 ||
+        targetSizeMb.value > 0
+      ) {
+        clipMode.value = 'exact';
+      }
+    },
+    { immediate: true }
+  );
+
+  // Ostatnie ustawienia eksportu przeżywają zamknięcie narzędzia; użytkownik
+  // nie musi za każdym razem wybierać kontenera, audio i folderu.
+  watch([clipMode, clipFormat, audioMode, rotation, targetSizeMb, outputDir], () => {
+    writeJson(SETTINGS_KEY, {
+      clipMode: clipMode.value,
+      clipFormat: clipFormat.value,
+      audioMode: audioMode.value,
+      rotation: rotation.value,
+      targetSizeMb: targetSizeMb.value,
+      outputDir: outputDir.value
+    });
   });
 
   function resetExportState(): void {
