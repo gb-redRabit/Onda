@@ -6,6 +6,7 @@ import {
   isProtectedDestructivePath,
   isPersistencePath,
   isSensitivePath,
+  isSystemTempPath,
   parentOf
 } from '../../path-policy';
 import { isProtectedAppDataPath } from '../../utils/app-data';
@@ -137,7 +138,7 @@ export async function validateTransferArgs(
       (target) =>
         isProtectedDestructivePath(target, process.platform, extraRoots) ||
         isProtectedAppDataPath(target) ||
-        isSensitivePath(target) ||
+        (isSensitivePath(target) && !isSystemTempPath(target)) ||
         isPersistencePath(target)
     )
   ) {
@@ -156,7 +157,7 @@ export async function validateTransferArgs(
         (target) =>
           isProtectedDestructivePath(target, process.platform, extraRoots) ||
           isProtectedAppDataPath(target) ||
-          isSensitivePath(target) ||
+          (isSensitivePath(target) && !isSystemTempPath(target)) ||
           isPersistencePath(target)
       )
     ) {

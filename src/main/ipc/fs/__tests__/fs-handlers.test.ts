@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   isProtectedDestructivePath: vi.fn(),
   isPersistencePath: vi.fn(),
   isSensitivePath: vi.fn(),
+  isSystemTempPath: vi.fn(),
   isWithinRoot: vi.fn(),
   parentOf: vi.fn(),
   getStore: vi.fn(),
@@ -84,6 +85,7 @@ vi.mock('../../../path-policy', () => ({
   isProtectedDestructivePath: state.isProtectedDestructivePath,
   isPersistencePath: state.isPersistencePath,
   isSensitivePath: state.isSensitivePath,
+  isSystemTempPath: state.isSystemTempPath,
   isWithinRoot: state.isWithinRoot,
   parentOf: state.parentOf
 }));
@@ -288,6 +290,18 @@ describe('fs:mkdir', () => {
 
     expect(await h['fs:mkdir']({}, 'C:/project/sub')).toBe(true);
     expect(state.mkdir).toHaveBeenCalledWith('C:/project/sub', { recursive: true });
+  });
+
+  it('allows a scratch directory inside the system temp', async () => {
+    const h = await load();
+    state.isSensitivePath.mockReturnValueOnce(true);
+    state.isSystemTempPath.mockReturnValueOnce(true);
+    state.realpath.mockResolvedValueOnce('C:/Temp');
+
+    expect(await h['fs:mkdir']({}, 'C:/Users/me/AppData/Local/Temp/NewDir')).toBe(true);
+    expect(state.mkdir).toHaveBeenCalledWith('C:/Users/me/AppData/Local/Temp/NewDir', {
+      recursive: true
+    });
   });
 });
 

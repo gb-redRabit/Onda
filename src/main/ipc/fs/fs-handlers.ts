@@ -19,6 +19,7 @@ import {
   isProtectedDestructivePath,
   isPersistencePath,
   isSensitivePath,
+  isSystemTempPath,
   parentOf
 } from '../../path-policy';
 import { getStore } from '../cover/cover-cache';
@@ -215,7 +216,7 @@ export function registerFsHandlers(): void {
     if (
       isProtectedAppDataPath(dirPath) ||
       isPersistencePath(dirPath) ||
-      isSensitivePath(dirPath) ||
+      (isSensitivePath(dirPath) && !isSystemTempPath(dirPath)) ||
       (await touchesProtectedAncestor(dirPath))
     ) {
       logger.warn('fs', `mkdir rejected under protected path: ${dirPath}`);
