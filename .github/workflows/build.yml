@@ -16,13 +16,14 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+# Domyślnie tylko odczyt. Kod z PR-ów (`npm ci` + `postinstall`) nie może dostać
+# tokenu z prawem zapisu; zapis ma wyłącznie job `publish`, uruchamiany na tagach.
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build (${{ matrix.os }})
-    # Token z prawem zapisu jest potrzebny tylko krokom wydania (tag). Dla PR-ów
-    # żaden krok nie publikuje, ale uprawnienie musi być nadane na poziomie joba.
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -215,30 +216,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP"/img-sharp-darwin-x64-*.tgz -C node_modules/@img/sharp-darwin-x64 --strip-components=1
           tar -xzf "$RUNNER_TEMP"/img-sharp-libvips-darwin-x64-*.tgz -C node_modules/@img/sharp-libvips-darwin-x64 --strip-components=1
 
-      # electron-builder#10026: while publishing one build, its concurrent
-      # artifact uploads each create their own GitHub release when none exists
-      # yet, and an upload can then 404 against a superseded release (observed
-      # on the Linux .rpm). Create the release once here so every upload — and
-      # every matrix job — targets the same id. release-please (release.yml)
-      # normally creates it already, in which case this is a no-op.
-      - name: Ensure GitHub release exists
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          list_releases() {
-            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
-          }
-          if list_releases | grep -qxF "$GITHUB_REF_NAME"; then
-            echo "Release $GITHUB_REF_NAME already exists"
-          else
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --title "$GITHUB_REF_NAME" --notes "" \
-              || list_releases | grep -qxF "$GITHUB_REF_NAME"
-          fi
-
       - name: Build installers
         # PR-y tylko walidują (test/build/e2e). Instalatory budujemy bez
         # publikacji; upload następuje dopiero po smoke testach i tylko dla tagu.
@@ -374,11 +351,62 @@ jobs:
             exit 1
           fi
 
-      # Publikacja jest osobnym, ostatnim krokiem. Dzięki temu uszkodzony
-      # installer/`latest.yml` nigdy nie trafi do wydania przed smoke testem,
-      # a workflow_dispatch (gałąź main) nie nadpisuje assetów ostatniego tagu.
-      - name: Publish installers (tags only)
+      # Artefakty jadą do osobnego joba `publish`; build nie ma tokenu write.
+      - name: Upload release artifacts
         if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.pkg
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.blockmap
+            dist/latest*.yml
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish release assets
+    # Tylko tagi: kod PR-ów nigdy nie uruchamia joba z tokenem write ani sekretami.
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      # electron-builder#10026: while publishing one build, its concurrent
+      # artifact uploads each create their own GitHub release when none exists
+      # yet. Create the release once, then upload every platform into it.
+      - name: Ensure GitHub release exists
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          list_releases() {
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          }
+          if list_releases | grep -qxF "$GITHUB_REF_NAME"; then
+            echo "Release $GITHUB_REF_NAME already exists"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" --notes "" \
+              || list_releases | grep -qxF "$GITHUB_REF_NAME"
+          fi
+
+      - name: Publish installers
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
@@ -386,18 +414,14 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
 
-          # Każdy runner produkuje tylko swój manifest auto-update. Bez tego
-          # guardu release mógł zostać opublikowany bez latest*.yml, a
-          # użytkownicy nie dostaliby aktualizacji.
-          case "$RUNNER_OS" in
-            Windows) expected_manifest=latest.yml ;;
-            macOS) expected_manifest=latest-mac.yml ;;
-            *) expected_manifest=latest-linux.yml ;;
-          esac
-          if [ ! -f "dist/$expected_manifest" ]; then
-            echo "Missing update manifest: dist/$expected_manifest" >&2
-            exit 1
-          fi
+          # Każdy runner produkuje tylko swój manifest auto-update. Release bez
+          # któregokolwiek z nich nie dałby aktualizacji na tej platformie.
+          for manifest in latest.yml latest-linux.yml latest-mac.yml; do
+            if [ ! -f "dist/$manifest" ]; then
+              echo "Missing update manifest: dist/$manifest" >&2
+              exit 1
+            fi
+          done
 
           artifacts=(
             dist/*.exe
@@ -417,10 +441,6 @@ jobs:
 
           # Manifesty auto-update publikujemy na końcu: jeżeli upload
           # instalatora padnie, użytkownicy nie zobaczą nowego `latest.yml`.
-          # Budujemy listę przez `-f`, a nie samo `nullglob`: nullglob nie
-          # usuwa literalnych ścieżek bez wildcardów, więc `gh` dostawał
-          # nieistniejące `dist/latest*.yml` i kończył krok błędem
-          # "no matches found".
           manifests=()
           for name in latest.yml latest-linux.yml latest-mac.yml; do
             if [ -f "dist/$name" ]; then manifests+=("dist/$name"); fi
