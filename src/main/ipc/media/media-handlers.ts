@@ -344,7 +344,11 @@ export function registerMediaHandlers(): void {
       try {
         const realOld = await realpath(oldPath).catch(() => null);
         if (!realOld) return { success: false, error: 'File not found' };
-        if (isProtectedTarget(realOld) || isSensitivePath(realOld) || isPersistencePath(realOld)) {
+        if (
+          isProtectedTarget(realOld) ||
+          (isSensitivePath(realOld) && !isSystemTempPath(realOld)) ||
+          isPersistencePath(realOld)
+        ) {
           return { success: false, error: 'Protected path' };
         }
         const safeName = newName.trim().replace(/[<>:"/\\|?*]/g, '_');
