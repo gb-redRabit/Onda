@@ -56,6 +56,12 @@ describe('exposure', () => {
     expect(api.on).toBeTypeOf('function');
   });
 
+  it('ignores non-function plugin shutdown callbacks', () => {
+    const off = api.onPluginsShutdown(null);
+    expect(typeof off).toBe('function');
+    expect(() => off()).not.toThrow();
+  });
+
   it('fails loudly without context isolation', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, 'contextIsolated');
     Object.defineProperty(process, 'contextIsolated', { value: false, configurable: true });
@@ -133,6 +139,9 @@ describe('compact window role', () => {
       await expect(compactApi.invoke('media:getThumbnail', '/a')).resolves.toBe('ok');
       await expect(compactApi.invoke('fs:delete', '/a')).rejects.toThrow('compact');
       await expect(compactApi.invoke('tools:convert', {})).rejects.toThrow('compact');
+      await expect(compactApi.invoke('app:quit')).rejects.toThrow('compact');
+      await expect(compactApi.invoke('app:factoryReset')).rejects.toThrow('compact');
+      await expect(compactApi.invoke('app:readClipboard')).rejects.toThrow('compact');
 
       compactApi.send('core:command', { type: 'play' });
       expect(state.send).toHaveBeenCalledWith('core:command', { type: 'play' });
@@ -167,6 +176,7 @@ describe('image viewer role', () => {
       await expect(viewerApi.invoke('tools:openWindow', 'image-studio', {})).resolves.toBe('ok');
       await expect(viewerApi.invoke('fs:delete', '/a')).rejects.toThrow('image viewer');
       await expect(viewerApi.invoke('library:loadFolders')).rejects.toThrow('image viewer');
+      await expect(viewerApi.invoke('settings:export')).rejects.toThrow('image viewer');
 
       viewerApi.send('core:command', { type: 'play' });
       expect(state.send).toHaveBeenCalledWith('core:command', { type: 'play' });
@@ -198,6 +208,8 @@ describe('tool window role', () => {
       await expect(toolApi.invoke('shell:showItemInFolder', '/a')).resolves.toBe('ok');
       await expect(toolApi.invoke('fs:delete', '/a')).rejects.toThrow('tool window');
       await expect(toolApi.invoke('library:loadFolders')).rejects.toThrow('tool window');
+      await expect(toolApi.invoke('app:factoryReset')).rejects.toThrow('tool window');
+      await expect(toolApi.invoke('app:quit')).rejects.toThrow('tool window');
 
       toolApi.send('tools:message', { type: 'x' });
       expect(state.send).not.toHaveBeenCalled();

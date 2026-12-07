@@ -1,6 +1,6 @@
 name: E2E (nightly)
 
-# Pełny zestaw E2E (69 specyfikacji) poza ścieżką push/PR: main uruchamia tylko
+# Pełny zestaw E2E (71 specyfikacji) poza ścieżką push/PR: main uruchamia tylko
 # smoke, a tagi pełny zestaw — nocny przebieg łapie regresje wcześnie, bez
 # zużywania minut na każdym pushu. Ręcznie: workflow_dispatch.
 on:
