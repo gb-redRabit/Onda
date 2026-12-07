@@ -17,14 +17,18 @@ updates:
     commit-message:
       prefix: 'deps'
     groups:
-      # Patch upgrades are the bulk of the noise and the safest to batch.
+      # Tooling first: Dependabot assigns a dependency to the first matching
+      # group, so the specific pattern must precede the catch-all.
+      tooling:
+        applies-to: version-updates
+        dependency-type: development
+        update-types: [patch, minor]
+        patterns: ['eslint*', 'prettier', 'typescript', 'vue-tsc', 'vitest', '@playwright/*']
       dev-dependencies:
         applies-to: version-updates
         dependency-type: development
         update-types: [patch, minor]
-        groups:
-          tooling:
-            patterns: ['eslint*', 'prettier', 'typescript', 'vue-tsc', 'vitest', '@playwright/*']
+        patterns: ['*']
       electron-runtime:
         patterns:
           [
@@ -42,9 +46,12 @@ updates:
         patterns: ['sharp', '@img/*', 'jassub', 'music-metadata']
         update-types: [patch]
       security:
-        applies-to: version-updates
-        update-types: [patch, minor]
+        applies-to: security-updates
         patterns: ['electron', 'vue', 'pinia', 'vue-router', 'vue-i18n', 'chokidar']
+    ignore:
+      # Release flow is tuned to the current majors; majors need a manual PR.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
 
   # Release automation
   - package-ecosystem: github-actions
