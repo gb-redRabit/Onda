@@ -20,7 +20,10 @@ const state = vi.hoisted(() => ({
     openExecOpen: 'Open',
     openExecTitle: 'Run?',
     openExecMessage: (path: string) => `run ${path}`,
-    openExecDetail: 'Dangerous'
+    openExecDetail: 'Dangerous',
+    openFileTitle: 'Open file',
+    openFileMessage: (path: string) => `open ${path}`,
+    openFileDetail: 'Unknown types can run code'
   },
   loggerWarn: vi.fn(),
   isSafe: vi.fn((path: unknown) => typeof path === 'string' && path !== 'bad')
@@ -254,6 +257,32 @@ describe('openWithDefault', () => {
 
     expect(state.showMessageBox).not.toHaveBeenCalled();
     expect(state.shellOpenPath).toHaveBeenCalledWith('D:/song.mp3');
+  });
+
+  it('requires confirmation for unknown file types', async () => {
+    state.realpath.mockResolvedValueOnce('D:/payload.chm');
+
+    await openWithDefault(event, 'D:/payload.chm');
+
+    expect(state.showMessageBox).toHaveBeenCalledWith(
+      { id: 'win' },
+      expect.objectContaining({
+        type: 'question',
+        title: 'Open file',
+        message: 'open D:/payload.chm',
+        detail: 'Unknown types can run code'
+      })
+    );
+    expect(state.shellOpenPath).toHaveBeenCalledWith('D:/payload.chm');
+  });
+
+  it('honours cancellation for unknown file types', async () => {
+    state.realpath.mockResolvedValueOnce('D:/payload.scf');
+    state.showMessageBox.mockResolvedValueOnce({ response: 0 });
+
+    await openWithDefault(event, 'D:/payload.scf');
+
+    expect(state.shellOpenPath).not.toHaveBeenCalled();
   });
 
   it('logs failures', async () => {

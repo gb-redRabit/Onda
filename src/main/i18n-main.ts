@@ -17,6 +17,9 @@ export interface MainMessages {
   openExecDetail: string;
   openExecCancel: string;
   openExecOpen: string;
+  openFileTitle: string;
+  openFileMessage: (filePath: string) => string;
+  openFileDetail: string;
   sourcesPrivateTitle: string;
   sourcesPrivateMessage: string;
   sourcesPrivateDetail: string;
@@ -61,6 +64,9 @@ const EN: MainMessages = {
   openExecDetail: 'Running unknown executables can be dangerous.',
   openExecCancel: 'Cancel',
   openExecOpen: 'Open',
+  openFileTitle: 'Open file',
+  openFileMessage: (filePath) => `Open this file with the default application?\n${filePath}`,
+  openFileDetail: 'Only open files you trust. Unknown file types can run code.',
   sourcesPrivateTitle: 'Private network access',
   sourcesPrivateMessage:
     'This source will be allowed to connect to addresses on your local network.',
@@ -109,6 +115,9 @@ const PL: MainMessages = {
   openExecDetail: 'Uruchamianie nieznanych plików wykonywalnych może być niebezpieczne.',
   openExecCancel: 'Anuluj',
   openExecOpen: 'Otwórz',
+  openFileTitle: 'Otwieranie pliku',
+  openFileMessage: (filePath) => `Otworzyć ten plik w domyślnej aplikacji?\n${filePath}`,
+  openFileDetail: 'Otwieraj tylko zaufane pliki. Nieznane typy mogą uruchomić kod.',
   sourcesPrivateTitle: 'Dostęp do sieci lokalnej',
   sourcesPrivateMessage: 'To źródło będzie mogło łączyć się z adresami w Twojej sieci lokalnej.',
   sourcesPrivateDetail:

@@ -7,11 +7,48 @@ import { terminalCandidates, spawnFirstAvailable } from '../../utils/terminal';
 import { mainMessages } from '../../i18n-main';
 import { logger } from '../../../shared/logger';
 import { isSafeAbsolutePath } from '../../utils/validate';
+import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS } from '../../../shared/constants';
 
 // Handlery powłoki systemowej (Schowek/Eksplorator/otwieranie plików), wyodrębnione
 // z `fs-handlers.ts`. Wszystkie działają wyłącznie na bezpiecznych ścieżkach absolutnych.
 
 const MAX_PATH_LENGTH = 4096;
+
+/**
+ * Typy, które można otworzyć bez pytania. Wszystko spoza listy (w tym `.chm`,
+ * `.scf`, `.settingcontent-ms`, `.msix`, `.jnlp`) wymaga potwierdzenia — czarna
+ * lista rozszerzeń zawsze pozostawiała lukę.
+ */
+const SAFE_OPEN_EXTS = new Set([
+  ...AUDIO_EXTS,
+  ...VIDEO_EXTS,
+  ...IMAGE_EXTS,
+  '.srt',
+  '.ass',
+  '.ssa',
+  '.vtt',
+  '.sub',
+  '.sbv',
+  '.ttml',
+  '.txt',
+  '.csv',
+  '.tsv',
+  '.json',
+  '.xml',
+  '.nfo',
+  '.m3u',
+  '.m3u8',
+  '.pdf',
+  '.epub',
+  '.mobi',
+  '.azw3',
+  '.zip',
+  '.7z',
+  '.rar',
+  '.tar',
+  '.gz'
+]);
+
 const EXECUTABLE_EXTS = new Set([
   '.exe',
   '.bat',
@@ -106,24 +143,38 @@ export async function openWithDefault(
     // Sprawdzamy rozszerzenie po rozwiązaniu symlinków: `utwor.mp3 -> calc.exe`
     // nie może ominąć okna potwierdzenia tylko dlatego, że link ma inne rozszerzenie.
     const real = await realpath(filePath);
-    const exts = [extname(filePath).toLowerCase(), extname(real).toLowerCase()];
-    if (exts.some((ext) => ext === '.lnk' || ext === '.url')) {
+    const rawExt = extname(filePath).toLowerCase();
+    const realExt = extname(real).toLowerCase();
+    if ([rawExt, realExt].some((ext) => ext === '.lnk' || ext === '.url')) {
       logger.warn('fs', `openWithDefault blocked (shortcut file): ${filePath}`);
       return;
     }
-    // Pliki wykonywalne mogą uruchomić dowolny kod — wymagamy wyraźnego potwierdzenia.
-    if (exts.some((ext) => EXECUTABLE_EXTS.has(ext))) {
+    const isExecutable = [rawExt, realExt].some((ext) => EXECUTABLE_EXTS.has(ext));
+    // Allowlista zamiast blacklisty: nieznany typ (np. `.chm`, `.scf`,
+    // `.settingcontent-ms`) też wymaga jawnego potwierdzenia.
+    const isSafe = SAFE_OPEN_EXTS.has(realExt) && rawExt === realExt;
+    if (isExecutable || !isSafe) {
       const win = BrowserWindow.fromWebContents(event.sender);
       const m = mainMessages();
-      const options: Electron.MessageBoxOptions = {
-        type: 'warning',
-        buttons: [m.openExecCancel, m.openExecOpen],
-        defaultId: 0,
-        cancelId: 0,
-        title: m.openExecTitle,
-        message: m.openExecMessage(real),
-        detail: m.openExecDetail
-      };
+      const options: Electron.MessageBoxOptions = isExecutable
+        ? {
+            type: 'warning',
+            buttons: [m.openExecCancel, m.openExecOpen],
+            defaultId: 0,
+            cancelId: 0,
+            title: m.openExecTitle,
+            message: m.openExecMessage(real),
+            detail: m.openExecDetail
+          }
+        : {
+            type: 'question',
+            buttons: [m.openExecCancel, m.openExecOpen],
+            defaultId: 0,
+            cancelId: 0,
+            title: m.openFileTitle,
+            message: m.openFileMessage(real),
+            detail: m.openFileDetail
+          };
       const { response } = win
         ? await dialog.showMessageBox(win, options)
         : await dialog.showMessageBox(options);
