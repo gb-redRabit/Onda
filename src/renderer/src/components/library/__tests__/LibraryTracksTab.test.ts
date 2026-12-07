@@ -28,7 +28,7 @@ vi.mock('@renderer/composables/useCountLabel', () => ({
 }));
 vi.mock('@renderer/composables/useVirtualList', () => ({
   useVirtualList: (options: any) => {
-    if (options.estimateSize() === 48) {
+    if (options.estimateSize() === 62) {
       return {
         getVirtualItems: () => state.listItems,
         getTotalSize: () => {

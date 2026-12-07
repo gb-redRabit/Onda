@@ -161,7 +161,7 @@ describe('list mode', () => {
     const options = state.listCalls[0];
 
     expect(options.count()).toBe(2);
-    expect(options.estimateSize()).toBe(48);
+    expect(options.estimateSize()).toBe(52);
     expect(options.overscan).toBe(10);
     expect(options.scrollEl()).toBeTruthy();
   });
