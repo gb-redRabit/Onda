@@ -14,7 +14,13 @@ import { getFileProperties } from './fs-properties';
 import { isSafeAbsolutePath } from '../../utils/validate';
 import { isProtectedAppDataPath } from '../../utils/app-data';
 import { readTextFileWithinBounds, TEXT_EXTS, TEXT_MAX_BYTES } from '../../utils/read-text-file';
-import { isProtectedPath, isProtectedDestructivePath, parentOf } from '../../path-policy';
+import {
+  isProtectedPath,
+  isProtectedDestructivePath,
+  isPersistencePath,
+  isSensitivePath,
+  parentOf
+} from '../../path-policy';
 import { getStore } from '../cover/cover-cache';
 import { findDuplicates, moveItems, copyItems } from './fs-transfer';
 import {
@@ -206,7 +212,12 @@ export function registerFsHandlers(): void {
     // `recursive: true` tworzy każdy brakujący segment, więc samo `/etc/x`
     // odtwarza ścieżkę systemową. Odrzucamy, gdy dowolny *istniejący* przodek jest
     // chroniony, nie tylko liść.
-    if (isProtectedAppDataPath(dirPath) || (await touchesProtectedAncestor(dirPath))) {
+    if (
+      isProtectedAppDataPath(dirPath) ||
+      isPersistencePath(dirPath) ||
+      isSensitivePath(dirPath) ||
+      (await touchesProtectedAncestor(dirPath))
+    ) {
       logger.warn('fs', `mkdir rejected under protected path: ${dirPath}`);
       return false;
     }

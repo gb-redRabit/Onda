@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({
   resolveFolderTokens: vi.fn(),
   isSafeAbsolutePath: vi.fn(),
   isProtectedDestructivePath: vi.fn(),
+  isSensitivePath: vi.fn(),
+  isPersistencePath: vi.fn(),
   isWithinRoot: vi.fn()
 }));
 
@@ -13,6 +15,8 @@ vi.mock('../cover-spec', () => ({ resolveFolderTokens: h.resolveFolderTokens }))
 vi.mock('../../utils/validate', () => ({ isSafeAbsolutePath: h.isSafeAbsolutePath }));
 vi.mock('../../path-policy', () => ({
   isProtectedDestructivePath: h.isProtectedDestructivePath,
+  isSensitivePath: h.isSensitivePath,
+  isPersistencePath: h.isPersistencePath,
   isWithinRoot: h.isWithinRoot
 }));
 
@@ -21,6 +25,7 @@ import {
   deriveHttpFileName,
   formatEta,
   isAllowedDownloadDir,
+  isBlockedDownloadFileName,
   mapFilenameTemplate,
   outputExtensions,
   parseYtDlpProgress,
@@ -46,6 +51,8 @@ beforeEach(() => {
   h.resolveFolderTokens.mockReset().mockImplementation((value: string) => value);
   h.isSafeAbsolutePath.mockReset().mockReturnValue(true);
   h.isProtectedDestructivePath.mockReset().mockReturnValue(false);
+  h.isSensitivePath.mockReset().mockReturnValue(false);
+  h.isPersistencePath.mockReset().mockReturnValue(false);
   h.isWithinRoot.mockReset().mockReturnValue(false);
 });
 
@@ -158,6 +165,42 @@ describe('isAllowedDownloadDir', () => {
     });
 
     expect(isAllowedDownloadDir('D:/Downloads')).toBe(false);
+  });
+
+  it('rejects AppData subtrees, sensitive folders and persistence paths', () => {
+    h.isWithinRoot.mockImplementation((path: string, root: string) =>
+      root === 'D:/appData' ? path.startsWith('D:/appData') : false
+    );
+    expect(
+      isAllowedDownloadDir('D:/appData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup')
+    ).toBe(false);
+
+    h.isWithinRoot.mockReturnValue(false);
+    h.isSensitivePath.mockReturnValueOnce(true);
+    expect(isAllowedDownloadDir('D:/home/.ssh')).toBe(false);
+
+    h.isSensitivePath.mockReturnValue(false);
+    h.isPersistencePath.mockReturnValueOnce(true);
+    expect(isAllowedDownloadDir('D:/home/autostart')).toBe(false);
+  });
+});
+
+describe('isBlockedDownloadFileName', () => {
+  it('blocks executables, scripts, installers and shortcuts', () => {
+    for (const name of [
+      'payload.exe',
+      'run.bat',
+      'x.ps1',
+      'help.chm',
+      'x.scf',
+      'a.msix',
+      'b.jnlp',
+      'c.lnk'
+    ]) {
+      expect(isBlockedDownloadFileName(name)).toBe(true);
+    }
+    expect(isBlockedDownloadFileName('song.mp3')).toBe(false);
+    expect(isBlockedDownloadFileName('video.mkv')).toBe(false);
   });
 });
 

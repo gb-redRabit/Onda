@@ -9,10 +9,12 @@ import {
   resolveOutputDir,
   formatBytes,
   formatEta,
-  deriveHttpFileName
+  deriveHttpFileName,
+  isBlockedDownloadFileName
 } from './download-helpers';
 import { downloadHttpFile } from './http-downloader';
 import { safeDownloadFileName } from './download-source';
+import { bindDownloadSourceAuth, loadSourceAuthIndex } from './source-auth';
 import { resolveSourceHeaders } from '../ipc/generic-fetch';
 import { classifyYtDlpError, redactSecrets } from './error-classifier';
 import { addAllowedRoot } from '../media/media-server';
@@ -33,11 +35,18 @@ export async function runHttpAttempt(
   // Druga linia obrony: nawet gdyby do kolejki trafiło (np. z zapisanej starszej
   // wersji) `fileName` z separatorami, bierzemy tylko bezpieczną nazwę bazową.
   const fileName = safeDownloadFileName(job.source?.fileName) || deriveHttpFileName(job);
+  if (isBlockedDownloadFileName(fileName)) {
+    job.error = 'Blocked file type for download';
+    job.errorCode = 'unsupported';
+    persist(job);
+    return { finishedOk: false, errorCode: job.errorCode };
+  }
   const destPath = join(dir, fileName);
   job.outputPath = destPath;
   persist(job);
+  const boundSource = bindDownloadSourceAuth(job.source, job.url, await loadSourceAuthIndex());
   const headers = {
-    ...(await resolveSourceHeaders(job.source?.apiKeyId, job.source?.headerName)),
+    ...(await resolveSourceHeaders(boundSource?.apiKeyId, boundSource?.headerName)),
     ...(job.source?.headers ?? {})
   };
   const startedAt = Date.now();
@@ -100,6 +109,12 @@ export async function runStreamAttempt(
   await mkdir(dir, { recursive: true });
   void addAllowedRoot(dir);
   const fileName = safeDownloadFileName(job.source?.fileName) || deriveHttpFileName(job);
+  if (isBlockedDownloadFileName(fileName)) {
+    job.error = 'Blocked file type for download';
+    job.errorCode = 'unsupported';
+    persist(job);
+    return { finishedOk: false, errorCode: job.errorCode };
+  }
   const destPath = join(dir, fileName);
   job.outputPath = destPath;
   persist(job);

@@ -20,7 +20,12 @@ vi.mock('../download-helpers', () => ({
   resolveOutputDir: () => h.dir,
   deriveHttpFileName: () => 'derived.mp4',
   formatBytes: (n: number) => `${Math.round(n)}B`,
-  formatEta: (s: number) => `eta:${Math.round(s)}`
+  formatEta: (s: number) => `eta:${Math.round(s)}`,
+  isBlockedDownloadFileName: () => false
+}));
+vi.mock('../source-auth', () => ({
+  loadSourceAuthIndex: async () => new Map(),
+  bindDownloadSourceAuth: (source: unknown) => source
 }));
 vi.mock('../download-source', () => ({
   safeDownloadFileName: (raw: unknown) =>

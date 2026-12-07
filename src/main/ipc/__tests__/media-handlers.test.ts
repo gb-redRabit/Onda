@@ -132,6 +132,7 @@ vi.mock('../media/media-transcode', () => ({
 vi.mock('../../path-policy', () => ({
   isProtectedPath: (path: string) => mocks.protectedPaths.has(path),
   isSensitivePath: (path: string) => mocks.sensitive.has(path),
+  isPersistencePath: () => false,
   isSystemTempPath: (path: string) => mocks.temp.has(path)
 }));
 vi.mock('../../media/media-server', () => ({
@@ -451,6 +452,22 @@ describe('media:renameFile', () => {
     const file = tempFile('rename2.mp3', 'audio');
     const result = await handler('media:renameFile')({}, file, 'plain');
     expect(result.newPath).toBe(join(root, 'plain.mp3'));
+  });
+
+  it('rejects changing the extension (file-read bypass)', async () => {
+    const file = tempFile('secret-key');
+    const result = await handler('media:renameFile')({}, file, 'secret-key.txt');
+    expect(result).toEqual({
+      success: false,
+      error: 'Changing the file extension is not allowed'
+    });
+  });
+
+  it('rejects renaming sensitive files', async () => {
+    const file = tempFile('secret-key.mp3', 'audio');
+    mocks.sensitive.add(file);
+    const result = await handler('media:renameFile')({}, file, 'public.mp3');
+    expect(result).toEqual({ success: false, error: 'Protected path' });
   });
 
   it('rejects an empty sanitized name', async () => {

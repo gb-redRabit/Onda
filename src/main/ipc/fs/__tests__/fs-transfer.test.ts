@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   isSafeAbsolutePath: vi.fn(),
   isSafeStringArray: vi.fn(),
   isProtectedDestructivePath: vi.fn(),
+  isSensitivePath: vi.fn(),
+  isPersistencePath: vi.fn(),
+  isProtectedAppDataPath: vi.fn(),
   parentOf: vi.fn(),
   warn: vi.fn(),
   error: vi.fn()
@@ -45,7 +48,12 @@ vi.mock('../../../utils/validate', () => ({
 }));
 vi.mock('../../../path-policy', () => ({
   isProtectedDestructivePath: state.isProtectedDestructivePath,
+  isSensitivePath: state.isSensitivePath,
+  isPersistencePath: state.isPersistencePath,
   parentOf: state.parentOf
+}));
+vi.mock('../../../utils/app-data', () => ({
+  isProtectedAppDataPath: state.isProtectedAppDataPath
 }));
 vi.mock('../../../../shared/logger', () => ({
   logger: { warn: state.warn, error: state.error, info: vi.fn() }
@@ -80,6 +88,9 @@ beforeEach(() => {
     state.isSafeAbsolutePath,
     state.isSafeStringArray,
     state.isProtectedDestructivePath,
+    state.isSensitivePath,
+    state.isPersistencePath,
+    state.isProtectedAppDataPath,
     state.parentOf,
     state.warn,
     state.error
@@ -275,11 +286,37 @@ describe('validateTransferArgs', () => {
     );
   });
 
-  it('keeps protected sources when copying', async () => {
+  it('rejects protected sources for copy as well as move', async () => {
+    state.realpath.mockImplementation(async (path: string) => path);
+    state.isProtectedDestructivePath.mockImplementation((path: string) => path === 'C:/protected');
+    state.isProtectedAppDataPath.mockReturnValue(false);
+    state.isSensitivePath.mockReturnValue(false);
+    state.isPersistencePath.mockReturnValue(false);
+    const result = await validateTransferArgs(['C:/protected', 'C:/ok'], 'C:/dst', 'copy');
+    expect(result?.sources).toEqual(['C:/ok']);
+  });
+
+  it('rejects sensitive sources and persistence destinations', async () => {
     state.realpath.mockImplementation(async (path: string) => path);
     state.isProtectedDestructivePath.mockReturnValue(false);
-    const result = await validateTransferArgs(['C:/protected'], 'C:/dst', 'copy');
-    expect(result?.sources).toEqual(['C:/protected']);
+    state.isProtectedAppDataPath.mockReturnValue(false);
+    state.isSensitivePath.mockImplementation((path: string) => path === 'C:/secret');
+    state.isPersistencePath.mockImplementation((path: string) => path === 'C:/Startup');
+
+    expect((await validateTransferArgs(['C:/secret', 'C:/ok'], 'C:/dst', 'copy'))?.sources).toEqual(
+      ['C:/ok']
+    );
+    expect(await validateTransferArgs(['C:/ok'], 'C:/Startup', 'copy')).toBeNull();
+  });
+
+  it('rejects an app-data destination', async () => {
+    state.realpath.mockImplementation(async (path: string) => path);
+    state.isProtectedDestructivePath.mockReturnValue(false);
+    state.isSensitivePath.mockReturnValue(false);
+    state.isPersistencePath.mockReturnValue(false);
+    state.isProtectedAppDataPath.mockImplementation((path: string) => path === 'C:/userData/bin');
+
+    expect(await validateTransferArgs(['C:/ok'], 'C:/userData/bin', 'copy')).toBeNull();
   });
 
   it('resolves a missing target through its parent', async () => {
@@ -288,7 +325,7 @@ describe('validateTransferArgs', () => {
     state.isProtectedDestructivePath.mockReturnValue(false);
 
     await validateTransferArgs(['C:/a'], 'C:/parent/new', 'copy');
-    expect(state.realpath).toHaveBeenLastCalledWith('C:/parent');
+    expect(state.realpath).toHaveBeenCalledWith('C:/parent');
   });
 
   it('falls back to the raw target when parent resolution fails', async () => {

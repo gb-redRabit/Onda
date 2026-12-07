@@ -30,7 +30,12 @@ import {
 } from './media-transcode';
 import { isSafeAbsolutePath, isSafeStringArray } from '../../utils/validate';
 import { VIDEO_EXTS } from '../../../shared/constants';
-import { isProtectedPath, isSensitivePath, isSystemTempPath } from '../../path-policy';
+import {
+  isProtectedPath,
+  isSensitivePath,
+  isPersistencePath,
+  isSystemTempPath
+} from '../../path-policy';
 import { isPathWithinAllowedRoots, addAllowedRoot } from '../../media/media-server';
 import { coverEmbedSupported, embedCover } from '../../media/cover-embed';
 import { isWritableTagFile, writeAudioTags } from '../../tools/tag-editor';
@@ -332,16 +337,31 @@ export function registerMediaHandlers(): void {
       if (!isSafeAbsolutePath(oldPath)) return { success: false, error: 'Invalid path' };
       if (isProtectedTarget(oldPath)) return { success: false, error: 'Protected path' };
       try {
+        const realOld = await realpath(oldPath).catch(() => null);
+        if (!realOld) return { success: false, error: 'File not found' };
+        if (isProtectedTarget(realOld) || isSensitivePath(realOld) || isPersistencePath(realOld)) {
+          return { success: false, error: 'Protected path' };
+        }
         const safeName = newName.trim().replace(/[<>:"/\\|?*]/g, '_');
         if (!safeName) {
           return { success: false, error: 'Nazwa nie może być pusta' };
         }
         const dir = dirname(oldPath);
-        const ext = extname(oldPath);
-        const newPath = join(
-          dir,
-          safeName.toLowerCase().endsWith(ext.toLowerCase()) ? safeName : safeName + ext
-        );
+        const oldExt = extname(oldPath).toLowerCase();
+        const realExt = extname(realOld).toLowerCase();
+        // Symlink o innym rozszerzeniu niż cel nie może zmienić reguł rozszerzenia.
+        if (realExt !== oldExt) {
+          return { success: false, error: 'Extension mismatch' };
+        }
+        const newExt = extname(safeName).toLowerCase();
+        // Zmiana rozszerzenia była obejściem polityki odczytu: `id_rsa` →
+        // `id_rsa.txt` w temp, a potem `fs:readTextFile`. Wolno tylko zachować
+        // istniejące rozszerzenie albo je dopisać, gdy użytkownik go pominął.
+        if (newExt && newExt !== oldExt) {
+          return { success: false, error: 'Changing the file extension is not allowed' };
+        }
+        const finalName = newExt ? safeName : safeName + oldExt;
+        const newPath = join(dir, finalName);
         await rename(oldPath, newPath);
         return { success: true, newPath };
       } catch (e: unknown) {

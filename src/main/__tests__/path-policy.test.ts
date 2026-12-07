@@ -7,6 +7,7 @@ import {
   isProtectedDestructivePath,
   isProtectedLibraryRoot,
   isProtectedPath,
+  isPersistencePath,
   isSensitivePath,
   isSystemTempPath,
   isUserProfileRoot,
@@ -319,5 +320,25 @@ describe('path policy edges', () => {
     expect(
       isProtectedDestructivePath('C:/custom/other', 'win32', ['', 5 as never, 'C:/custom/app'])
     ).toBe(false);
+  });
+});
+
+describe('isPersistencePath', () => {
+  it('detects Windows Startup, macOS LaunchAgents and Linux autostart', () => {
+    expect(
+      isPersistencePath(
+        'C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup',
+        'win32'
+      )
+    ).toBe(true);
+    expect(isPersistencePath('/Users/me/Library/LaunchAgents', 'darwin')).toBe(true);
+    expect(isPersistencePath('/Users/me/Library/LaunchDaemons', 'darwin')).toBe(true);
+    expect(isPersistencePath('/home/me/.config/autostart', 'linux')).toBe(true);
+  });
+
+  it('does not flag normal media folders', () => {
+    expect(isPersistencePath('/home/me/Music', 'linux')).toBe(false);
+    expect(isPersistencePath('C:\\Users\\me\\Music', 'win32')).toBe(false);
+    expect(isPersistencePath(null, 'linux')).toBe(false);
   });
 });

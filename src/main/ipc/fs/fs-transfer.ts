@@ -2,7 +2,13 @@ import { readdir, stat, lstat, unlink, rm, copyFile, cp, rename, realpath } from
 import { join, basename } from 'path';
 import { stripDuplicateSuffix, fileHash, uniqueDestPath } from './fs-utils';
 import { isSafeAbsolutePath, isSafeStringArray } from '../../utils/validate';
-import { isProtectedDestructivePath, parentOf } from '../../path-policy';
+import {
+  isProtectedDestructivePath,
+  isPersistencePath,
+  isSensitivePath,
+  parentOf
+} from '../../path-policy';
+import { isProtectedAppDataPath } from '../../utils/app-data';
 import { logger } from '../../../shared/logger';
 
 // `fs:findDuplicates` hash'uje pliki-kandydatów. Przypadek użycia explorera to
@@ -93,7 +99,7 @@ export async function findDuplicates(directory: string): Promise<DupGroup[]> {
  * rozwiązujemy rodzica i dokładamy nazwę, żeby kopiowanie do nowego folderu
  * nadal działało.
  */
-async function resolveForCheck(target: string): Promise<string> {
+export async function resolveForCheck(target: string): Promise<string> {
   try {
     return await realpath(target);
   } catch {
@@ -123,9 +129,17 @@ export async function validateTransferArgs(
     return null;
   }
   const realDestination = await resolveForCheck(destination);
+  // Oba warianty (podany i realny) muszą przejść politykę: `realpath` łapie
+  // symlink/junction do katalogu systemowego lub `userData`, a jawne blokady
+  // AppData/sensitive/persistence nie pozwalają na zapis do Startup/autostart.
   if (
-    isProtectedDestructivePath(destination, process.platform, extraRoots) ||
-    isProtectedDestructivePath(realDestination, process.platform, extraRoots)
+    [destination, realDestination].some(
+      (target) =>
+        isProtectedDestructivePath(target, process.platform, extraRoots) ||
+        isProtectedAppDataPath(target) ||
+        isSensitivePath(target) ||
+        isPersistencePath(target)
+    )
   ) {
     logger.warn('fs', `${op} rejected protected destination: ${destination}`);
     return null;
@@ -133,16 +147,21 @@ export async function validateTransferArgs(
   const sources: string[] = [];
   for (const src of paths) {
     if (!isSafeAbsolutePath(src)) continue;
-    // Przenoszenie to usunięcie u źródła: obowiązuje ten sam guard.
-    if (op === 'move') {
-      const realSource = await resolveForCheck(src);
-      if (
-        isProtectedDestructivePath(src, process.platform, extraRoots) ||
-        isProtectedDestructivePath(realSource, process.platform, extraRoots)
-      ) {
-        logger.warn('fs', `move rejected protected source: ${src}`);
-        continue;
-      }
+    const realSource = await resolveForCheck(src);
+    // Kopiowanie nie usuwa źródła, ale nadal nie może być kanałem odczytu
+    // sekretów/systemu: `fs:copy ~/.ssh/id_rsa` + rename + readTextFile było
+    // pełnym obejściem polityki odczytu. Ten sam guard obowiązuje copy i move.
+    if (
+      [src, realSource].some(
+        (target) =>
+          isProtectedDestructivePath(target, process.platform, extraRoots) ||
+          isProtectedAppDataPath(target) ||
+          isSensitivePath(target) ||
+          isPersistencePath(target)
+      )
+    ) {
+      logger.warn('fs', `${op} rejected protected source: ${src}`);
+      continue;
     }
     sources.push(src);
   }

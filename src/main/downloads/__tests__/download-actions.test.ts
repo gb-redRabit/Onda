@@ -34,6 +34,9 @@ const state = vi.hoisted(() => ({
   resolveProvider: vi.fn(() => true),
   isSafeAbsolutePath: vi.fn(() => true),
   isProtectedPath: vi.fn(() => false),
+  loadSourceAuthIndex: vi.fn(async () => new Map()),
+  bindDownloadSourceAuth: vi.fn((source: unknown) => source),
+  resolveForCheck: vi.fn(async (target: string) => target),
   privateNetworkAllowed: vi.fn(() => true),
   trusted: new Map<string, string>(),
   snapshot: vi.fn((job: any) => ({ ...job })),
@@ -54,6 +57,11 @@ vi.mock('../download-helpers', () => ({
 vi.mock('../download-snapshot', () => ({ snapshotDownloadTask: state.snapshot }));
 vi.mock('../cover-spec', () => ({ normalizeCoverSpec: state.normalizeCover }));
 vi.mock('../download-source', () => ({ buildJobSource: state.buildJobSource }));
+vi.mock('../source-auth', () => ({
+  loadSourceAuthIndex: state.loadSourceAuthIndex,
+  bindDownloadSourceAuth: state.bindDownloadSourceAuth
+}));
+vi.mock('../../ipc/fs/fs-transfer', () => ({ resolveForCheck: state.resolveForCheck }));
 vi.mock('../../../shared/provider', () => ({ resolveProvider: state.resolveProvider }));
 vi.mock('../../utils/validate', () => ({ isSafeAbsolutePath: state.isSafeAbsolutePath }));
 vi.mock('../../path-policy', () => ({ isProtectedPath: state.isProtectedPath }));

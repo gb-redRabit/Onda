@@ -27,6 +27,10 @@ vi.mock('../download-queue-restore', () => ({
   trustedPrivateNetworkOrigins: vi.fn(async () => new Map()),
   restoreDownloadQueue: vi.fn(async () => {})
 }));
+vi.mock('../source-auth', () => ({
+  loadSourceAuthIndex: vi.fn(async () => new Map()),
+  bindDownloadSourceAuth: vi.fn((source: unknown) => source)
+}));
 vi.mock('../../ipc/network-target', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../ipc/network-target')>();
   return { ...actual, privateNetworkAllowedForTarget: vi.fn(() => false) };

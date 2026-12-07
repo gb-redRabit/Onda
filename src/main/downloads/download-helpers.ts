@@ -6,7 +6,12 @@ import { AUDIO_EXTS } from '../../shared/constants';
 import { resolveFolderTokens } from './cover-spec';
 import { sanitizeFilenameSpaced } from '../../shared/text';
 import { isSafeAbsolutePath } from '../utils/validate';
-import { isProtectedDestructivePath, isWithinRoot } from '../path-policy';
+import {
+  isPersistencePath,
+  isProtectedDestructivePath,
+  isSensitivePath,
+  isWithinRoot
+} from '../path-policy';
 
 // Czyste helpery wyodrębnione z `download-manager.ts` (plan 2.8) — bez stanu kolejki.
 
@@ -71,6 +76,11 @@ export function isAllowedDownloadDir(dir: string): boolean {
     // Katalog danych aplikacji zawiera binarki i kod pluginów — renderer nie może
     // wskazać go jako celu pobierania, nawet jeśli leży poza listą korzeni.
     if (isWithinRoot(dir, app.getPath('userData'))) return false;
+    // Całe AppData jest danymi użytkownika/systemu: binarki, konfiguracja,
+    // profile przeglądarek. Media pobieramy do Pobranych/Dokumentów, nie tutaj.
+    if (isWithinRoot(dir, app.getPath('appData'))) return false;
+    // `~/.ssh`, `.config`, `.local`, itd. oraz Startup/LaunchAgents/autostart.
+    if (isSensitivePath(dir) || isPersistencePath(dir)) return false;
     return !isProtectedDestructivePath(dir, process.platform, [
       app.getPath('home'),
       app.getPath('appData'),
@@ -79,6 +89,67 @@ export function isAllowedDownloadDir(dir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Rozszerzenia, których nie wolno zapisać przez downloader. To nie jest pełna
+ * allowlista mediów (źródła mogą legalnie zwracać ZIP/PDF), ale blokuje wszystko,
+ * co system może uruchomić po umieszczeniu w Startup/autostart albo po dwukliku.
+ */
+const BLOCKED_DOWNLOAD_EXTS = new Set([
+  '.exe',
+  '.bat',
+  '.cmd',
+  '.com',
+  '.ps1',
+  '.msi',
+  '.vbs',
+  '.vbe',
+  '.js',
+  '.jse',
+  '.wsf',
+  '.wsh',
+  '.hta',
+  '.jar',
+  '.scr',
+  '.pif',
+  '.cpl',
+  '.msc',
+  '.reg',
+  '.appref-ms',
+  '.app',
+  '.command',
+  '.desktop',
+  '.sh',
+  '.appimage',
+  '.chm',
+  '.scf',
+  '.settingcontent-ms',
+  '.diagcab',
+  '.msix',
+  '.appx',
+  '.py',
+  '.pyw',
+  '.psm1',
+  '.psd1',
+  '.sct',
+  '.wsc',
+  '.inf',
+  '.jnlp',
+  '.application',
+  '.iso',
+  '.vhd',
+  '.vhdx',
+  '.vb',
+  '.xll',
+  '.docm',
+  '.xlsm',
+  '.lnk',
+  '.url'
+]);
+
+export function isBlockedDownloadFileName(name: string): boolean {
+  return BLOCKED_DOWNLOAD_EXTS.has(extname(name).toLowerCase());
 }
 
 // Kandydackie rozszerzenia finalnego pliku mediów, używane do zlokalizowania

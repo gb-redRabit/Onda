@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   readTextFile: vi.fn(),
   isProtectedPath: vi.fn(),
   isProtectedDestructivePath: vi.fn(),
+  isPersistencePath: vi.fn(),
+  isSensitivePath: vi.fn(),
   isWithinRoot: vi.fn(),
   parentOf: vi.fn(),
   getStore: vi.fn(),
@@ -80,6 +82,8 @@ vi.mock('../../../utils/read-text-file', () => ({
 vi.mock('../../../path-policy', () => ({
   isProtectedPath: state.isProtectedPath,
   isProtectedDestructivePath: state.isProtectedDestructivePath,
+  isPersistencePath: state.isPersistencePath,
+  isSensitivePath: state.isSensitivePath,
   isWithinRoot: state.isWithinRoot,
   parentOf: state.parentOf
 }));

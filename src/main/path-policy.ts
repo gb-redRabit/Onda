@@ -308,6 +308,25 @@ export function isSensitivePath(
 }
 
 /**
+ * Ścieżki uruchamiane przy logowaniu/restarcie systemu. Zapis tam jest
+ * równoważny z trwałością kodu, więc downloader, `fs:copy`/`fs:move` i
+ * `fs:mkdir` nie mogą ich używać jako celu — nawet gdy leżą w katalogu
+ * użytkownika, którego nie blokuje `isProtectedDestructivePath`.
+ */
+const PERSISTENCE_SEGMENTS = new Set(['startup', 'launchagents', 'launchdaemons', 'autostart']);
+
+export function isPersistencePath(
+  target: unknown,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (typeof target !== 'string' || !target) return false;
+  const segments = segmentsOf(normalizeFor(target, platform), platform).map((seg) =>
+    seg.toLowerCase()
+  );
+  return segments.some((seg) => PERSISTENCE_SEGMENTS.has(seg));
+}
+
+/**
  * True dla ścieżek w systemowym katalogu tymczasowym. `tmpdir()` na Windows
  * leży pod `AppData`, a na części systemów pod `.local` — bez tego wyjątku
  * legalne pliki tymczasowe (podglądy, narzędzia, testy) dostawały 403 z serwera

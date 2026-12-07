@@ -5,6 +5,8 @@ import { type Job, resolveOutputDir, isAllowedDownloadDir } from './download-hel
 import { snapshotDownloadTask } from './download-snapshot';
 import { normalizeCoverSpec } from './cover-spec';
 import { buildJobSource } from './download-source';
+import { bindDownloadSourceAuth, loadSourceAuthIndex } from './source-auth';
+import { resolveForCheck } from '../ipc/fs/fs-transfer';
 import { resolveProvider } from '../../shared/provider';
 import { isSafeAbsolutePath } from '../utils/validate';
 import { isProtectedPath } from '../path-policy';
@@ -45,6 +47,7 @@ export async function addDownloadJobs(inputs: IpcDownloadJobInput[]): Promise<Ip
   const created: IpcDownloadTask[] = [];
   let replaced = 0;
   const trustedPrivateNetwork = await trustedPrivateNetworkOrigins();
+  const sourceAuthIndex = await loadSourceAuthIndex();
   // Deduplikacja: po `videoId` (YouTube/SoundCloud) LUB po tożsamości providera
   // (`providerId:shareId:itemId`) — bez tego podwójne kliknięcie „Pobierz"/„Pobierz
   // wszystko" kolejkowało ten sam plik providera dwa razy. Zadania zakończone
@@ -94,7 +97,7 @@ export async function addDownloadJobs(inputs: IpcDownloadJobInput[]): Promise<Ip
     // ze źródła nigdy nie mogło zostać zapisane jako "downloaded", a bez
     // `allowPrivateNetwork` zaufanie do sieci prywatnej przyznane przez warstwę źródeł
     // było tracone przed uruchomieniem próby.
-    const source = buildJobSource(input.source);
+    const source = bindDownloadSourceAuth(buildJobSource(input.source), input.url, sourceAuthIndex);
     if (source) {
       // Zaufanie do sieci prywatnej wyłącznie gdy zapisane źródło o tym samym id
       // ma włączony dostęp, jego origin zgadza się z originem URL zadania, a
@@ -133,12 +136,20 @@ export async function addDownloadJobs(inputs: IpcDownloadJobInput[]): Promise<Ip
           playlistTitle: input.playlistTitle
         } as Job)
       : '';
-    const safeOutputDir =
+    let safeOutputDir = '';
+    if (
       requestedOutputDir &&
       isAllowedDownloadDir(requestedOutputDir) &&
       isAllowedDownloadDir(resolvedOutputDir)
-        ? requestedOutputDir
-        : '';
+    ) {
+      // Symlink/junction w Pobranych może wskazywać na AppData/Startup; sprawdzamy
+      // realne ścieżki, nie tylko leksykalne.
+      const realRequested = await resolveForCheck(requestedOutputDir);
+      const realResolved = await resolveForCheck(resolvedOutputDir);
+      if (isAllowedDownloadDir(realRequested) && isAllowedDownloadDir(realResolved)) {
+        safeOutputDir = requestedOutputDir;
+      }
+    }
     const job: Job = {
       id: randomUUID(),
       url: input.url,

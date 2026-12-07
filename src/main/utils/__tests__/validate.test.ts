@@ -21,6 +21,20 @@ describe('isSafeAbsolutePath', () => {
     expect(isSafeAbsolutePath('/tmp/a\rb.mp3')).toBe(false);
     expect(isSafeAbsolutePath('C:/' + 'a'.repeat(5000))).toBe(false);
   });
+
+  it('rejects Windows device namespaces and NTFS alternate data streams', () => {
+    expect(isSafeAbsolutePath('\\\\?\\C:\\Users\\me\\AppData\\Onda\\bin\\yt-dlp.exe')).toBe(false);
+    expect(isSafeAbsolutePath('\\\\.\\pipe\\onda')).toBe(false);
+    expect(isSafeAbsolutePath('C:\\Users\\me\\file.exe:stream')).toBe(false);
+    expect(isSafeAbsolutePath('C:\\Users\\me\\file.mp3')).toBe(true);
+    // Dwukropek jest legalny w nazwie na POSIX; na Windows ta sama ścieżka jest
+    // drive-relative i dwukropek oznacza strumień NTFS.
+    if (process.platform === 'win32') {
+      expect(isSafeAbsolutePath('/tmp/song:live.mp3')).toBe(false);
+    } else {
+      expect(isSafeAbsolutePath('/tmp/song:live.mp3')).toBe(true);
+    }
+  });
 });
 
 describe('isSafeStringArray', () => {
