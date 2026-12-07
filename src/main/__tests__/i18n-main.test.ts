@@ -31,8 +31,10 @@ describe('main-process i18n', () => {
   it('parameterises the messages', () => {
     setMainLocale('en');
     expect(mainMessages().openExecMessage('/tmp/x.exe')).toContain('/tmp/x.exe');
+    expect(mainMessages().openFileMessage('/tmp/x.bin')).toContain('/tmp/x.bin');
     setMainLocale('pl');
     expect(mainMessages().loadFailedMessage(1, 'boom')).toContain('boom');
+    expect(mainMessages().openFileMessage('/tmp/x.bin')).toContain('/tmp/x.bin');
   });
 
   it('formats load failures and renderer crashes in both locales', () => {

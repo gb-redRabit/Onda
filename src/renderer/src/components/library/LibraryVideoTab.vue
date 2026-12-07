@@ -22,7 +22,8 @@ const videoListRef = ref<HTMLElement | null>(null);
 const videoListVirtualizer = useVirtualList({
   count: () => props.tracks.length,
   scrollEl: () => videoListRef.value,
-  estimateSize: () => 48,
+  estimateSize: () => 52,
+  measureElement: (el: Element) => el.getBoundingClientRect().height,
   overscan: 10
 });
 

@@ -96,7 +96,8 @@ const trackListRef = ref<HTMLElement | null>(null);
 const trackVirtualizer = useVirtualList({
   count: () => props.tracks.length,
   scrollEl: () => trackListRef.value,
-  estimateSize: () => 48,
+  estimateSize: () => 62,
+  measureElement: (el: Element) => el.getBoundingClientRect().height,
   overscan: 10
 });
 

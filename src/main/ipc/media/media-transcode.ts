@@ -24,7 +24,12 @@ function dedupeTranscode(key: string, run: () => Promise<string | null>): Promis
   if (existing) return existing;
   const job = run();
   transcodeInFlight.set(key, job);
-  void job.finally(() => transcodeInFlight.delete(key));
+  // `finally` creates a derived promise that rejects again when `job` fails;
+  // `void` would leave that rejection unhandled. Clear on both paths instead.
+  const cleanup = (): void => {
+    transcodeInFlight.delete(key);
+  };
+  job.then(cleanup, cleanup);
   return job;
 }
 
