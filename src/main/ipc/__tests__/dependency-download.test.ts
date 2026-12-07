@@ -71,6 +71,7 @@ const {
   newSignal,
   clearSignal,
   abortTool,
+  abortAllDependencies,
   downloadFile,
   fetchLatestYtdlpVersion,
   verifyFileSha256,
@@ -492,5 +493,11 @@ describe('release channel', () => {
     } finally {
       channel.value = 'nightly';
     }
+  });
+});
+
+describe('abortAllDependencies', () => {
+  it('aborts active transfers without throwing', () => {
+    expect(() => abortAllDependencies()).not.toThrow();
   });
 });
