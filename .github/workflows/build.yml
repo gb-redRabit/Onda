@@ -37,6 +37,7 @@ jobs:
           - os: macos-latest
             args: --mac --universal
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -162,6 +163,12 @@ jobs:
       - name: E2E (Electron)
         if: runner.os != 'Linux' && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/'))
         run: npm run e2e
+
+      # The unit-test artifact check runs before E2E; this one catches files
+      # Playwright leaves behind on PR/tag runs.
+      - name: Check E2E left no artifacts
+        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+        run: npm run check:artifacts
 
       # Pushes to main skip the full E2E suite (runner cost); the smoke test
       # verifies that the app boots and the IPC bridge works.
