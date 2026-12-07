@@ -483,6 +483,12 @@ describe('media:renameFile', () => {
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
   });
+
+  it('reports an unresolvable source path', async () => {
+    mocks.realpathThrows = true;
+    const result = await handler('media:renameFile')({}, join(root, 'missing.mp3'), 'x.mp3');
+    expect(result).toEqual({ success: false, error: 'File not found' });
+  });
 });
 
 describe('media:writeCover', () => {

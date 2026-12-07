@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   gridObserve: vi.fn(),
   gridDestroy: vi.fn(),
   measureElement: vi.fn(),
+  listOptions: null as any,
   listItems: [{ index: 0, key: 0, start: 0, size: 48 }] as any[],
   listTotal: 48,
   rowItems: [{ index: 0, key: 0, start: 0, size: 200 }] as any[],
@@ -29,13 +30,15 @@ vi.mock('@renderer/composables/useCountLabel', () => ({
 vi.mock('@renderer/composables/useVirtualList', () => ({
   useVirtualList: (options: any) => {
     if (options.estimateSize() === 62) {
+      state.listOptions = options;
       return {
         getVirtualItems: () => state.listItems,
         getTotalSize: () => {
           options.count();
           options.scrollEl();
           return state.listTotal;
-        }
+        },
+        measureElement: (el: Element | null) => (el ? options.measureElement(el) : 0)
       };
     }
     return ref({
@@ -204,6 +207,12 @@ describe('list mode', () => {
     expect(rows[0].props()).toMatchObject({ showPlaylist: true, selected: false, query: '' });
     expect(rows[1].props('selected')).toBe(true);
     expect(rows[0].props('track')).toMatchObject({ id: 't0' });
+  });
+
+  it('measures list rows with the real height', () => {
+    mountTab();
+    const el = { getBoundingClientRect: () => ({ height: 61 }) } as Element;
+    expect(state.listOptions.measureElement(el)).toBe(61);
   });
 
   it('forwards play and edit from rows', () => {

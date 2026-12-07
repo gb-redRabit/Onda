@@ -165,6 +165,12 @@ describe('list mode', () => {
     expect(options.overscan).toBe(10);
     expect(options.scrollEl()).toBeTruthy();
   });
+
+  it('measures list rows with the real height', () => {
+    setup();
+    const el = { getBoundingClientRect: () => ({ height: 55 }) } as Element;
+    expect(state.listCalls[0].measureElement(el)).toBe(55);
+  });
 });
 
 describe('grid mode', () => {
