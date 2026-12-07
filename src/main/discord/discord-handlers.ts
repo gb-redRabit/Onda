@@ -4,6 +4,7 @@ import { handleIpc } from '../ipc/typed-handle';
 import { configureDiscord, getDiscordStatus, updatePresence } from './rich-presence';
 import { normalizeCoverQuery, resolveCoverUrl } from './cover-lookup';
 import { resolveLocalCover } from './cover-upload';
+import { getStore } from '../ipc/cover/cover-cache';
 
 const KINDS = new Set<PresenceKind>(['audio', 'video', 'stream']);
 
@@ -54,7 +55,14 @@ export function registerDiscordHandlers(): void {
   });
   handleIpc(
     'discord:resolveLocalCover',
-    async (_event, filePath: unknown): Promise<string | null> => resolveLocalCover(filePath)
+    async (_event, filePath: unknown): Promise<string | null> => {
+      // Opt-in jest egzekwowany w main, nie tylko w rendererze: bez tego
+      // przejęty renderer wysyłał prywatne okładki/klatki do publicznego catbox.
+      const general = (await getStore()).get('general') as
+        { discordUploadLocalCovers?: boolean } | undefined;
+      if (general?.discordUploadLocalCovers !== true) return null;
+      return resolveLocalCover(filePath);
+    }
   );
   ipcMain.on('discord:update', (_event, state: unknown) => {
     updatePresence(sanitizePresence(state));

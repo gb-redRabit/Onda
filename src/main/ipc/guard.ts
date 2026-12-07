@@ -36,7 +36,10 @@ const RATE_LIMITED_CHANNELS = new Set<string>([
   'app:factoryReset',
   'providers:cred:login',
   'providers:subs:checkAll',
-  'sources:enqueue'
+  'sources:enqueue',
+  // Zapis ustawień serializuje cały store i może uruchomić PBKDF2; UI debounce'uje
+  // go do ~3/s, więc 20/s nikogo legalnego nie blokuje.
+  'settings:set'
 ]);
 
 // 20 wywołań/sekundę na nadawcę+kanał: znacznie powyżej każdego legalnego użycia, znacznie poniżej
