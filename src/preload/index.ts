@@ -107,6 +107,18 @@ const CORE_INVOKE_CHANNELS = new Set([
   'discord:resolveLocalCover'
 ]);
 
+// Kanały, które mogą być wywołane wyłącznie z głównego okna. Okna pomocnicze
+// (compact, image-viewer, tool) nie mogą zamykać aplikacji, resetować danych,
+// eksportować/importować ustawień (w tym sekretów) ani czytać schowka.
+const MAIN_WINDOW_ONLY_CHANNELS = new Set([
+  'app:quit',
+  'app:factoryReset',
+  'app:setAutoLaunch',
+  'app:readClipboard',
+  'settings:export',
+  'settings:import'
+]);
+
 // Compact to shell audio/wizualizacji, biblioteki i ustawień — nie potrzebuje
 // eksploratora, narzędzi, pobierania, pluginów ani mutacji fs/media.
 const COMPACT_INVOKE_PREFIXES = [
@@ -185,17 +197,20 @@ const TOOL_RECEIVE_CHANNELS = new Set([
 ]);
 
 function compactInvokeAllowed(channel: string): boolean {
+  if (MAIN_WINDOW_ONLY_CHANNELS.has(channel)) return false;
   if (channel.startsWith('media:')) return COMPACT_MEDIA_INVOKE_CHANNELS.has(channel);
   return COMPACT_INVOKE_PREFIXES.some((prefix) => channel.startsWith(prefix));
 }
 
 function imageViewerInvokeAllowed(channel: string): boolean {
+  if (MAIN_WINDOW_ONLY_CHANNELS.has(channel)) return false;
   if (channel === 'tools:openWindow') return true;
   if (channel.startsWith('media:')) return IMAGE_VIEWER_MEDIA_INVOKE_CHANNELS.has(channel);
   return IMAGE_VIEWER_INVOKE_PREFIXES.some((prefix) => channel.startsWith(prefix));
 }
 
 function toolInvokeAllowed(channel: string): boolean {
+  if (MAIN_WINDOW_ONLY_CHANNELS.has(channel)) return false;
   if (channel === 'shell:showItemInFolder') return true;
   return TOOL_INVOKE_PREFIXES.some((prefix) => channel.startsWith(prefix));
 }

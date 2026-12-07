@@ -29,6 +29,7 @@ import {
   cleanupOldTranscodes
 } from './media-transcode';
 import { isSafeAbsolutePath, isSafeStringArray } from '../../utils/validate';
+import { mapLimit } from '../../utils/map-limit';
 import { VIDEO_EXTS } from '../../../shared/constants';
 import {
   isProtectedPath,
@@ -260,10 +261,14 @@ export function registerMediaHandlers(): void {
     'media:batchThumbnails',
     async (_event, files: string[], maxSize: number = 320): Promise<Record<string, string>> => {
       if (!isSafeStringArray(files)) return {};
-      const allowed: string[] = [];
-      for (const file of files) {
-        if (isSafeAbsolutePath(file) && (await isThumbnailPathAllowed(file))) allowed.push(file);
-      }
+      // Bound both the work and the array: a compromised renderer could
+      // otherwise ask for tens of thousands of realpath+thumbnail operations.
+      const limited = files.slice(0, 2000);
+      const checked = await mapLimit(limited, 16, async (file) => {
+        if (!isSafeAbsolutePath(file)) return null;
+        return (await isThumbnailPathAllowed(file)) ? file : null;
+      });
+      const allowed = checked.filter((file): file is string => !!file);
       return batchThumbnails(allowed, maxSize);
     }
   );

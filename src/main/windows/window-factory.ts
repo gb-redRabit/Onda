@@ -42,12 +42,14 @@ export function createWindow(options: WindowFactoryOptions): BrowserWindow {
     icon: icon ?? windowIcon(),
     ...browserOptions,
     webPreferences: {
+      // Caller-specific options first; security flags last so no caller (or a
+      // future refactor) can weaken them by passing its own webPreferences.
+      ...webPreferences,
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: true,
-      ...webPreferences
+      webSecurity: true
     }
   });
 

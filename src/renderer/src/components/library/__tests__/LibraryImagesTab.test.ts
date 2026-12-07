@@ -23,7 +23,10 @@ vi.mock('@renderer/composables/useLibraryContextMenu', () => ({
   useLibraryContextMenu: () => ({ showImageMenu: state.showImageMenu })
 }));
 vi.mock('@renderer/composables/useThumbnails', () => ({
-  useThumbnails: () => ({ request: state.request, getThumb: state.getThumb })
+  useThumbnails: (size?: () => number) => {
+    size?.();
+    return { request: state.request, getThumb: state.getThumb };
+  }
 }));
 vi.mock('@renderer/composables/useCountLabel', () => ({
   useCountLabel: () => ({ fileCount: state.fileCount })
