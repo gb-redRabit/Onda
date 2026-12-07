@@ -301,3 +301,10 @@ describe('decoding', () => {
     expect(state.readFile).toHaveBeenCalledWith(expect.stringContaining('onda'), 'utf-8');
   });
 });
+
+describe('cancelAllWaveformDecodes', () => {
+  it('cancels active decodes without throwing', async () => {
+    const { cancelAllWaveformDecodes } = await load();
+    expect(() => cancelAllWaveformDecodes()).not.toThrow();
+  });
+});
