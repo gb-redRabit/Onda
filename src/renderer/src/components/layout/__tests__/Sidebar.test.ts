@@ -129,6 +129,12 @@ describe('navigation', () => {
     expect(tools.element.closest('nav')).toBeNull();
     expect(tools.element.parentElement?.className).toContain('border-t');
   });
+
+  it('navigates to tools from the utility group', async () => {
+    setup();
+    await buttonByLabel('nav.tools').trigger('click');
+    expect(state.router.push).toHaveBeenCalledWith('/tools');
+  });
 });
 
 describe('collapsing', () => {
