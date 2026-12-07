@@ -8,7 +8,13 @@ const h = vi.hoisted(() => ({
   updatePresence: vi.fn(),
   normalizeCoverQuery: vi.fn((query: unknown) => (query ? `normalized:${query}` : null)),
   resolveCoverUrl: vi.fn(async (query: string) => `cover:${query}`),
-  resolveLocalCover: vi.fn(async (path: unknown) => (path ? `local:${path}` : null))
+  resolveLocalCover: vi.fn(async (path: unknown) => (path ? `local:${path}` : null)),
+  getGeneral: vi.fn((): { discordUploadLocalCovers?: boolean } => ({
+    discordUploadLocalCovers: true
+  })),
+  getStore: vi.fn(async () => ({
+    get: (key: string) => (key === 'general' ? h.getGeneral() : undefined)
+  }))
 }));
 
 vi.mock('electron', () => ({
@@ -31,6 +37,7 @@ vi.mock('../cover-lookup', () => ({
   resolveCoverUrl: h.resolveCoverUrl
 }));
 vi.mock('../cover-upload', () => ({ resolveLocalCover: h.resolveLocalCover }));
+vi.mock('../../ipc/cover/cover-cache', () => ({ getStore: h.getStore }));
 
 import { registerDiscordHandlers, sanitizePresence } from '../discord-handlers';
 
@@ -51,6 +58,8 @@ beforeEach(() => {
   h.resolveCoverUrl.mockImplementation(async (query: string) => `cover:${query}`);
   h.resolveLocalCover.mockReset();
   h.resolveLocalCover.mockImplementation(async (path: unknown) => (path ? `local:${path}` : null));
+  h.getGeneral.mockReset();
+  h.getGeneral.mockReturnValue({ discordUploadLocalCovers: true });
   registerDiscordHandlers();
 });
 
@@ -150,6 +159,13 @@ describe('registration', () => {
       'local:D:/cover.jpg'
     );
     expect(h.resolveLocalCover).toHaveBeenCalledWith('D:/cover.jpg');
+  });
+
+  it('does not upload local covers without the main-process opt-in', async () => {
+    h.getGeneral.mockReturnValue({ discordUploadLocalCovers: false });
+
+    await expect(call('discord:resolveLocalCover', 'D:/private.mp3')).resolves.toBeNull();
+    expect(h.resolveLocalCover).not.toHaveBeenCalled();
   });
 
   it('sanitizes presence updates', () => {

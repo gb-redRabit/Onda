@@ -88,13 +88,20 @@ describe('window creation', () => {
     expect(state.installGuard).toHaveBeenCalledWith(win);
   });
 
-  it('honours icon and webPreferences overrides', () => {
-    createWindow({ icon: 'C:/custom.ico', webPreferences: { sandbox: false } });
+  it('honours icon but cannot override security flags', () => {
+    createWindow({
+      icon: 'C:/custom.ico',
+      webPreferences: { sandbox: false, backgroundThrottling: false }
+    });
 
     const options = last().options;
     expect(options.icon).toBe('C:/custom.ico');
-    expect(options.webPreferences.sandbox).toBe(false);
+    expect(options.webPreferences.sandbox).toBe(true);
     expect(options.webPreferences.contextIsolation).toBe(true);
+    expect(options.webPreferences.nodeIntegration).toBe(false);
+    expect(options.webPreferences.webSecurity).toBe(true);
+    // Non-security preferences remain overridable.
+    expect(options.webPreferences.backgroundThrottling).toBe(false);
   });
 
   it('shows and focuses on ready-to-show by default', () => {

@@ -10,6 +10,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 2 : 0,
+  // A stray `test.only` must fail CI instead of silently running one test.
+  forbidOnly: !!process.env.CI,
   // The github reporter turns failures into check-run annotations, which are
   // readable without repo auth — the raw Actions log is not. The JSON report
   // feeds `scripts/report-e2e-flakes.mjs`, which surfaces tests that passed
