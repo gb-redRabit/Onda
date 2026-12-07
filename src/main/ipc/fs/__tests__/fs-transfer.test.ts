@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   isProtectedDestructivePath: vi.fn(),
   isSensitivePath: vi.fn(),
   isPersistencePath: vi.fn(),
+  isSystemTempPath: vi.fn(),
   isProtectedAppDataPath: vi.fn(),
   parentOf: vi.fn(),
   warn: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('../../../path-policy', () => ({
   isProtectedDestructivePath: state.isProtectedDestructivePath,
   isSensitivePath: state.isSensitivePath,
   isPersistencePath: state.isPersistencePath,
+  isSystemTempPath: state.isSystemTempPath,
   parentOf: state.parentOf
 }));
 vi.mock('../../../utils/app-data', () => ({
@@ -90,6 +92,7 @@ beforeEach(() => {
     state.isProtectedDestructivePath,
     state.isSensitivePath,
     state.isPersistencePath,
+    state.isSystemTempPath,
     state.isProtectedAppDataPath,
     state.parentOf,
     state.warn,
