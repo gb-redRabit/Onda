@@ -162,4 +162,18 @@ describe('useVizConfig', () => {
 
     expect(api.quality.value).toBe('preset:medium');
   });
+
+  it('refreshes colours synchronously when requestAnimationFrame is unavailable', async () => {
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    try {
+      const { api } = mountViz();
+      expect(api.vizCfg.primaryColor).toBe('#8b7cf0');
+
+      document.documentElement.style.setProperty('--color-primary', '#00ff00');
+
+      await vi.waitFor(() => expect(api.vizCfg.primaryColor).toBe('#00ff00'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

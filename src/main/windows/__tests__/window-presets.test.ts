@@ -47,6 +47,18 @@ describe('GLASS_WINDOW_OPTS', () => {
     expect(mod.GLASS_WINDOW_OPTS).not.toHaveProperty('vibrancy');
     expect(mod.GLASS_WINDOW_OPTS).not.toHaveProperty('backgroundMaterial');
   });
+
+  it('adds acrylic material on win32', async () => {
+    setPlatform('win32');
+    vi.resetModules();
+    const mod = await import('../window-presets');
+
+    expect(mod.GLASS_WINDOW_OPTS).toMatchObject({
+      backgroundMaterial: 'acrylic',
+      accentColor: expect.any(String)
+    });
+    expect(mod.GLASS_WINDOW_OPTS).not.toHaveProperty('vibrancy');
+  });
 });
 
 describe('glass window options are shared, not copied', () => {

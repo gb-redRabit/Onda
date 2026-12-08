@@ -1,20 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { isCoreShell, isStandaloneWindowRoute, setCoreShellMode } from '../runtimeMode';
 
-describe('runtime mode', () => {
-  afterEach(() => {
-    setCoreShellMode(false);
-    window.location.hash = '';
-  });
+afterEach(() => {
+  setCoreShellMode(false);
+  window.location.hash = '';
+});
 
-  it('tracks the core shell flag', () => {
+describe('runtimeMode', () => {
+  it('toggles core-shell mode', () => {
     expect(isCoreShell()).toBe(false);
     setCoreShellMode(true);
     expect(isCoreShell()).toBe(true);
   });
 
-  it('recognizes standalone window hashes', () => {
-    for (const hash of ['#/tools/converter', '#/explorer/window', '#/image-viewer']) {
+  it('treats tool, explorer and image-viewer routes as standalone', () => {
+    for (const hash of ['#/tools/clip', '#/explorer/window', '#/image-viewer/1']) {
       window.location.hash = hash;
       expect(isStandaloneWindowRoute()).toBe(true);
     }

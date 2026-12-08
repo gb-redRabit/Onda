@@ -62,4 +62,32 @@ describe('spawnFirstAvailable', () => {
     const spawnFn = vi.fn(() => fakeChild('error'));
     expect(await spawnFirstAvailable([{ cmd: 'nope', args: [] }], spawnFn as never)).toBe(false);
   });
+
+  it('ignores a spawn event after an error', async () => {
+    const child = new EventEmitter() as unknown as ChildProcess;
+    const unref = vi.fn();
+    (child as unknown as { unref: () => void }).unref = unref;
+    const spawnFn = vi.fn(() => child);
+
+    const pending = spawnFirstAvailable([{ cmd: 'x', args: [] }], spawnFn as never);
+    child.emit('error');
+    child.emit('spawn');
+
+    await expect(pending).resolves.toBe(false);
+    expect(unref).not.toHaveBeenCalled();
+  });
+
+  it('ignores an error event after a successful spawn', async () => {
+    const child = new EventEmitter() as unknown as ChildProcess;
+    const unref = vi.fn();
+    (child as unknown as { unref: () => void }).unref = unref;
+    const spawnFn = vi.fn(() => child);
+
+    const pending = spawnFirstAvailable([{ cmd: 'x', args: [] }], spawnFn as never);
+    child.emit('spawn');
+    child.emit('error');
+
+    await expect(pending).resolves.toBe(true);
+    expect(unref).toHaveBeenCalledTimes(1);
+  });
 });

@@ -204,6 +204,15 @@ describe('reactivity', () => {
     wrapper = null;
     expect(state.disconnect).toHaveBeenCalled();
   });
+
+  it('ignores observer callbacks after unmount', () => {
+    setup();
+    const callback = state.observerCallback!;
+    wrapper!.unmount();
+    wrapper = null;
+
+    expect(() => callback()).not.toThrow();
+  });
 });
 
 describe('measurement', () => {
