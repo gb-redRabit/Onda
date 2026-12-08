@@ -90,4 +90,38 @@ describe('bindDownloadSourceAuth', () => {
     const input = source({ sourceId: 'src-1' });
     expect(bindDownloadSourceAuth(input, 'https://api.example.com/x', index)).toBe(input);
   });
+
+  it('skips malformed stored source urls and keeps sources without auth', async () => {
+    h.loadSources.mockResolvedValueOnce([
+      { id: 'bad', name: 'Bad', baseUrl: 'not a url' },
+      { id: 'noauth', name: 'No auth', baseUrl: 'https://api.example.com' },
+      {
+        id: 'ok',
+        name: 'OK',
+        baseUrl: 'https://api.example.com',
+        auth: { type: 'apikey', apiKeyId: 'key-1', headerName: 'X-Api-Key' }
+      }
+    ]);
+    const index = await loadSourceAuthIndex();
+
+    expect(index.has('bad')).toBe(false);
+    expect(index.get('noauth')).toEqual({
+      origin: 'https://api.example.com',
+      apiKeyId: undefined,
+      headerName: undefined
+    });
+    expect(index.get('ok')?.apiKeyId).toBe('key-1');
+  });
+
+  it('drops credentials when the target url is invalid', async () => {
+    const index = await loadSourceAuthIndex();
+    const bound = bindDownloadSourceAuth(
+      source({ sourceId: 'src-1', apiKeyId: 'key-1' }),
+      'not a url',
+      index
+    );
+
+    expect(bound?.apiKeyId).toBeUndefined();
+    expect(h.warn).toHaveBeenCalled();
+  });
 });

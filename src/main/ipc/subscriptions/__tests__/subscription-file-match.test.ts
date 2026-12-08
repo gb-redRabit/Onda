@@ -55,4 +55,26 @@ describe('matchDownloadedFiles', () => {
     expect(result.files).toEqual({});
     expect(result.unmatchedIds).toEqual(['v1', 'v2']);
   });
+
+  it('skips files whose names normalize to an empty key', () => {
+    const result = matchDownloadedFiles(
+      [{ id: 'v1', title: 'Track' }],
+      [file('!!!.mp3')],
+      'Channel'
+    );
+
+    expect(result.files).toEqual({});
+    expect(result.unmatchedIds).toEqual(['v1']);
+  });
+
+  it('falls back to the first candidate when the preferred extension is absent', () => {
+    const result = matchDownloadedFiles(
+      [{ id: 'v1', title: 'Track' }],
+      [file('Track - Channel.m4a')],
+      'Channel',
+      '.mp3'
+    );
+
+    expect(result.files.v1).toBe('D:/dl/Track - Channel.m4a');
+  });
 });

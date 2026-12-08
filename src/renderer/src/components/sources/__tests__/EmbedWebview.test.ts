@@ -69,6 +69,13 @@ describe('embed creation', () => {
     expect(webviews()).toHaveLength(0);
   });
 
+  it('refuses non-http sources', async () => {
+    mountEmbed({ src: 'javascript:alert(1)' });
+    await flushPromises();
+
+    expect(webviews()).toHaveLength(0);
+  });
+
   it('prepares the session only once', async () => {
     mountEmbed({ src: 'https://player.example/embed/4' });
     await flushPromises();
