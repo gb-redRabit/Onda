@@ -25,6 +25,14 @@ describe('Switch', () => {
     expect(wrapper.attributes('aria-checked')).toBe('true');
     expect(wrapper.classes()).toContain('bg-primary');
   });
+
+  it('uses compact classes in the small size', () => {
+    const wrapper = mount(Switch, { props: { modelValue: true, size: 'sm' } });
+    expect(wrapper.classes()).toContain('h-5');
+    expect(wrapper.classes()).toContain('w-9');
+    expect(wrapper.classes()).not.toContain('h-7');
+    expect(wrapper.get('span').classes()).toContain('translate-x-4');
+  });
 });
 
 describe('Input', () => {
@@ -84,6 +92,18 @@ describe('Select', () => {
     expect((select.element as HTMLSelectElement).value).toBe('b');
     await select.setValue('a');
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['a']);
+  });
+
+  it('supports the small and invalid variants', () => {
+    const wrapper = mount(Select, {
+      props: { modelValue: 'a', size: 'sm', invalid: true },
+      attrs: { class: 'w-40' }
+    });
+    const select = wrapper.get('select');
+    expect(select.classes()).toContain('h-8');
+    expect(select.classes()).toContain('border-error');
+    expect(select.classes()).toContain('w-40');
+    expect(select.attributes('aria-invalid')).toBe('true');
   });
 });
 
