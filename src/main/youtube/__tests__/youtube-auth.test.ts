@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   exportSessionCookies: vi.fn(async () => true),
   restorePartitionSession: vi.fn(async () => undefined),
   writeTempSessionCookies: vi.fn(async (): Promise<string | null> => null),
+  writeStoredCookiesTemp: vi.fn(async (): Promise<string | null> => null),
   cookieFileValid: vi.fn(async () => true),
   getAuthSettings: vi.fn(),
   setAuthSettings: vi.fn(async () => undefined),
@@ -41,6 +42,11 @@ vi.mock('../../utils/google-login-warning', () => ({
   confirmEmbeddedGoogleLogin: state.confirmGoogle
 }));
 vi.mock('fs/promises', () => ({ readFile: state.readFile, unlink: state.unlink }));
+vi.mock('../ipc/settings/settings-crypto', () => ({
+  encryptSecret: (value: string) => value,
+  decryptSecret: (value: string) => value,
+  SecretStorageUnavailableError: class extends Error {}
+}));
 vi.mock('../../utils/file-permissions', () => ({
   writeFileRestricted: state.writeFileRestricted
 }));
@@ -65,7 +71,8 @@ vi.mock('../youtube-auth-session', () => ({
   exportSessionCookies: state.exportSessionCookies,
   getSessionCookies: state.getSessionCookies,
   restorePartitionSession: state.restorePartitionSession,
-  writeTempSessionCookies: state.writeTempSessionCookies
+  writeTempSessionCookies: state.writeTempSessionCookies,
+  writeStoredCookiesTemp: state.writeStoredCookiesTemp
 }));
 
 const {
@@ -126,6 +133,8 @@ beforeEach(() => {
   state.restorePartitionSession.mockResolvedValue(undefined);
   state.writeTempSessionCookies.mockReset();
   state.writeTempSessionCookies.mockResolvedValue(null);
+  state.writeStoredCookiesTemp.mockReset();
+  state.writeStoredCookiesTemp.mockResolvedValue(null);
   state.cookieFileValid.mockReset();
   state.cookieFileValid.mockResolvedValue(true);
   state.getAuthSettings.mockReset();
@@ -445,6 +454,19 @@ describe('getYtAuthConfig', () => {
       cookiesPath: '/cookies.txt'
     });
     await expect(getYtAuthConfig()).resolves.toBeNull();
+  });
+
+  it('materializes the encrypted store for manual auth', async () => {
+    state.getAuthSettings.mockResolvedValue({ method: 'manual', cookiesPath: '/data/cookies.txt' });
+    state.isValidCookieFileAt.mockResolvedValue(true);
+    state.writeStoredCookiesTemp.mockResolvedValue('/tmp/stored.txt');
+
+    await expect(getYtAuthConfig()).resolves.toEqual({
+      method: 'manual',
+      cookiesPath: '/tmp/stored.txt',
+      temp: true
+    });
+    expect(state.writeStoredCookiesTemp).toHaveBeenCalled();
   });
 
   it('returns browser config only with a browser name', async () => {

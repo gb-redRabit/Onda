@@ -3,6 +3,7 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { readFile, unlink } from 'fs/promises';
 import { writeFileRestricted } from '../utils/file-permissions';
+import { decryptSecret, encryptSecret } from '../ipc/settings/settings-crypto';
 import {
   serializeCookies,
   parseNetscapeCookies,
@@ -23,6 +24,21 @@ const COOKIES_FILE = 'youtube-cookies.txt';
 
 export function cookiesFilePath(): string {
   return join(app.getPath('userData'), COOKIES_FILE);
+}
+
+// Trwały plik jest szyfrowany przez safeStorage. yt-dlp potrzebuje plaintextu,
+// więc dostaje osobny plik tymczasowy (writeTempSessionCookies/writeStoredCookiesTemp).
+async function readStoredCookies(): Promise<string | null> {
+  try {
+    const raw = await readFile(cookiesFilePath(), 'utf-8');
+    if (!raw) return null;
+    const plain = decryptSecret(raw);
+    // decryptSecret zwraca zapisany ciphertext, gdy odszyfrowanie się nie uda —
+    // nie podawaj go dalej jako cookies.
+    return plain.startsWith('onda-enc:v1:') ? null : plain;
+  } catch {
+    return null;
+  }
 }
 
 // Snapshot cookies partycji auth. Niefiltrowane `get({})` jest głównym źródłem;
@@ -90,7 +106,8 @@ export async function restorePartitionSession(): Promise<boolean> {
     const ses = session.fromPartition(AUTH_PARTITION);
     if (hasSessionCookies(await ses.cookies.get({}), YT_COOKIE_HOST).length > 0) return true;
     if (!(await cookieFileHasValidYouTubeSession())) return false;
-    const content = await readFile(cookiesFilePath(), 'utf-8');
+    const content = await readStoredCookies();
+    if (!content) return false;
     for (const cookie of parseNetscapeCookies(content)) {
       try {
         await ses.cookies.set({
@@ -137,7 +154,15 @@ export async function exportSessionCookies(): Promise<boolean> {
   try {
     const content = await serializedSessionCookies();
     if (content === null) return false;
-    await writeFileRestricted(cookiesFilePath(), content);
+    let stored = content;
+    try {
+      stored = encryptSecret(content);
+    } catch (e) {
+      // Brak keyringu: zachowaj dotychczasowe zachowanie (plik 0600/ACL), ale
+      // nie blokuj logowania.
+      logger.warn('ytauth', 'cookies stored without safeStorage encryption', e);
+    }
+    await writeFileRestricted(cookiesFilePath(), stored);
     logger.info('ytauth', 'cookies exported');
     return true;
   } catch (e) {
@@ -171,12 +196,31 @@ export async function cleanupYtAuthTemp(auth?: YtAuthConfig | null): Promise<voi
   });
 }
 
+/**
+ * Materializuje szyfrowany trwały plik do tymczasowego plaintextu dla trybu
+ * manualnego (yt-dlp nie czyta ciphertextu). Wywołujący usuwa plik przez
+ * cleanupYtAuthTemp({ temp: true, cookiesPath }).
+ */
+export async function writeStoredCookiesTemp(): Promise<string | null> {
+  try {
+    const content = await readStoredCookies();
+    if (!content) return null;
+    const tmpPath = join(app.getPath('temp'), `onda-yt-cookies-${randomUUID()}.txt`);
+    await writeFileRestricted(tmpPath, content);
+    return tmpPath;
+  } catch (e) {
+    logger.warn('ytauth', 'writeStoredCookiesTemp failed', e);
+    return null;
+  }
+}
+
 // Fallback dla metody "electron": jeśli magazyn cookies partycji nie jest jeszcze
 // czytelny (zimny start), zgłoś zapisany plik Netscape jako ważny, dopóki
 // nadal niesie niewygasłe cookie z rodziny SID dla .youtube.com.
 export async function cookieFileHasValidYouTubeSession(): Promise<boolean> {
   try {
-    const content = await readFile(cookiesFilePath(), 'utf-8');
+    const content = await readStoredCookies();
+    if (!content) return false;
     const now = Math.floor(Date.now() / 1000);
     return content.split(/\r?\n/).some((line) => {
       const parts = line.split('\t');

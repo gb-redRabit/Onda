@@ -8,6 +8,10 @@ const h = vi.hoisted(() => ({
 vi.mock('../ipc/youtube/youtube-utils', () => ({
   isValidCookieFile: h.isValidCookieFile
 }));
+vi.mock('../ipc/settings/settings-crypto', () => ({
+  decryptSecret: (value: string) => value,
+  encryptSecret: (value: string) => value
+}));
 vi.mock('fs/promises', () => ({ readFile: h.readFile }));
 
 import {
@@ -100,6 +104,14 @@ describe('isValidCookieFileAt', () => {
 
   it('returns false for invalid contents', async () => {
     await expect(isValidCookieFileAt('D:/cookies.txt')).resolves.toBe(false);
+  });
+
+  it('rejects ciphertext that could not be decrypted', async () => {
+    h.readFile.mockResolvedValue('onda-enc:v1:abc');
+    h.isValidCookieFile.mockReturnValue(true);
+
+    await expect(isValidCookieFileAt('D:/cookies.txt')).resolves.toBe(false);
+    expect(h.isValidCookieFile).not.toHaveBeenCalled();
   });
 
   it('swallows read failures', async () => {

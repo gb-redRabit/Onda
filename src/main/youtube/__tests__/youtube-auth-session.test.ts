@@ -44,6 +44,11 @@ vi.mock('../../ipc/youtube/youtube-utils', () => ({
   serializeCookies: state.serializeCookies,
   parseNetscapeCookies: state.parseCookies
 }));
+vi.mock('../../ipc/settings/settings-crypto', () => ({
+  encryptSecret: (value: string) => `enc:${value}`,
+  decryptSecret: (value: string) => (value.startsWith('enc:') ? value.slice(4) : value),
+  SecretStorageUnavailableError: class extends Error {}
+}));
 vi.mock('../../../shared/logger', () => ({
   logger: { warn: state.loggerWarn, info: state.loggerInfo, error: vi.fn() }
 }));
@@ -264,7 +269,7 @@ describe('exporting sessions', () => {
     );
     expect(state.writeRestricted).toHaveBeenCalledWith(
       'C:/userData/youtube-cookies.txt',
-      'payload'
+      'enc:payload'
     );
     expect(state.loggerInfo).toHaveBeenCalledWith('ytauth', 'cookies exported');
   });
@@ -302,6 +307,17 @@ describe('temporary session files', () => {
     expect(state.writeRestricted).toHaveBeenCalledWith(
       'C:/temp/onda-yt-cookies-uuid-1.txt',
       'payload'
+    );
+  });
+
+  it('materializes stored encrypted cookies as a temp plaintext file', async () => {
+    state.readFile.mockResolvedValue('stored-cookies');
+    const { writeStoredCookiesTemp } = await load();
+
+    expect(await writeStoredCookiesTemp()).toBe('C:/temp/onda-yt-cookies-uuid-1.txt');
+    expect(state.writeRestricted).toHaveBeenCalledWith(
+      'C:/temp/onda-yt-cookies-uuid-1.txt',
+      'stored-cookies'
     );
   });
 

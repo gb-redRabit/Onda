@@ -1,6 +1,7 @@
 import { BrowserWindow, session } from 'electron';
 import { readFile, unlink } from 'fs/promises';
 import { writeFileRestricted } from '../utils/file-permissions';
+import { decryptSecret, encryptSecret } from '../ipc/settings/settings-crypto';
 import { isValidCookieFile, type YtAuthConfig } from '../ipc/youtube/youtube-utils';
 import type { YoutubeAuthMethod } from '../../shared/types/settings';
 import { logger } from '../../shared/logger';
@@ -15,7 +16,8 @@ import {
   exportSessionCookies,
   getSessionCookies,
   restorePartitionSession,
-  writeTempSessionCookies
+  writeTempSessionCookies,
+  writeStoredCookiesTemp
 } from './youtube-auth-session';
 
 export { cleanupYtAuthTemp } from './youtube-auth-session';
@@ -187,7 +189,14 @@ export async function importCookiesFromFile(
       return { success: false, error: 'Invalid cookies file format (Netscape expected)' };
     }
     const eol = process.platform === 'win32' ? '\r\n' : '\n';
-    await writeFileRestricted(cookiesFilePath(), content.replace(/\r?\n/g, eol));
+    const normalized = content.replace(/\r?\n/g, eol);
+    let stored = normalized;
+    try {
+      stored = encryptSecret(normalized);
+    } catch (e) {
+      logger.warn('ytauth', 'imported cookies stored without safeStorage encryption', e);
+    }
+    await writeFileRestricted(cookiesFilePath(), stored);
     await setAuthSettings({
       method: 'manual',
       cookiesPath: cookiesFilePath(),
@@ -207,7 +216,11 @@ export async function exportCookiesToFile(
   try {
     // Zapis przez `writeFileRestricted` zamiast `copyFile`: eksport zawiera sesję
     // YouTube, więc plik od razu dostaje 0600/ACL i nie powstaje kopia z luźnymi uprawnieniami.
-    const content = await readFile(cookiesFilePath(), 'utf-8');
+    const raw = await readFile(cookiesFilePath(), 'utf-8');
+    const content = decryptSecret(raw);
+    if (content.startsWith('onda-enc:v1:')) {
+      throw new Error('Stored cookies cannot be decrypted');
+    }
     await writeFileRestricted(destPath, content);
     return { success: true };
   } catch (e) {
@@ -275,6 +288,10 @@ export async function getYtAuthConfig(): Promise<YtAuthConfig | null> {
   }
   if (settings.method === 'manual') {
     if (!(await isValidCookieFileAt(settings.cookiesPath))) return null;
+    if (!settings.cookiesPath || settings.cookiesPath === cookiesFilePath()) {
+      const tmpPath = await writeStoredCookiesTemp();
+      return tmpPath ? { method: 'manual', cookiesPath: tmpPath, temp: true } : null;
+    }
     return { method: 'manual', cookiesPath: settings.cookiesPath };
   }
   if (settings.method === 'browser' && settings.cookiesBrowser) {
