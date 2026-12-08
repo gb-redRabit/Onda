@@ -18,6 +18,10 @@ describe('network target validation', () => {
     '::1',
     'fc00::1',
     'fe80::1',
+    '::127.0.0.1',
+    '::7f00:1',
+    '::a9fe:a9fe',
+    'fec0::1',
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
     '::ffff:169.254.169.254',
@@ -26,12 +30,16 @@ describe('network target validation', () => {
     expect(isNonPublicAddress(address)).toBe(true);
   });
 
-  it.each(['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8', '::ffff:808:808'])(
-    'allows public address %s',
-    (address) => {
-      expect(isNonPublicAddress(address)).toBe(false);
-    }
-  );
+  it.each([
+    '8.8.8.8',
+    '1.1.1.1',
+    '2606:4700:4700::1111',
+    '::ffff:8.8.8.8',
+    '::ffff:808:808',
+    '::8.8.8.8'
+  ])('allows public address %s', (address) => {
+    expect(isNonPublicAddress(address)).toBe(false);
+  });
 
   it.each([
     '127.0.0.1',
@@ -41,6 +49,9 @@ describe('network target validation', () => {
     '::1',
     'fe80::1',
     'ff00::1',
+    '::127.0.0.1',
+    '::7f00:1',
+    '::a9fe:a9fe',
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
     '::ffff:169.254.169.254'
@@ -51,6 +62,7 @@ describe('network target validation', () => {
   it('does not treat an IPv4-mapped public address as never-public', () => {
     expect(isNeverPublicAddress('::ffff:8.8.8.8')).toBe(false);
     expect(isNeverPublicAddress('::ffff:808:808')).toBe(false);
+    expect(isNeverPublicAddress('::8.8.8.8')).toBe(false);
   });
 
   it.each([
@@ -58,6 +70,8 @@ describe('network target validation', () => {
     '[::1]',
     'localhost',
     'app.localhost',
+    '::127.0.0.1',
+    '::7f00:1',
     '::ffff:127.0.0.1',
     '::ffff:7f00:1'
   ])('recognizes loopback host %s', (host) => {

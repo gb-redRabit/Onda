@@ -45,6 +45,7 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ['::', 128],
   ['::1', 128],
+  ['::', 96],
   ['::ffff:0:0', 96],
   ['64:ff9b::', 96],
   ['64:ff9b:1::', 48],
@@ -53,6 +54,7 @@ for (const [network, prefix] of [
   ['2001:db8::', 32],
   ['2002::', 16],
   ['fc00::', 7],
+  ['fec0::', 10],
   ['fe80::', 10],
   ['ff00::', 8]
 ] as const) {
@@ -62,6 +64,7 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ['::', 128],
   ['::1', 128],
+  ['::', 96],
   ['fe80::', 10],
   ['ff00::', 8]
 ] as const) {
@@ -81,16 +84,26 @@ type LookupAllAddresses = (hostname: string) => Promise<LookupAddress[]>;
  * `isNeverPublicAddress`/`isLoopbackHost` widziały tylko `::ffff:0:0/96`
  * i przepuszczały loopback oraz endpoint metadanych chmury.
  */
-export function canonicalizeNetworkAddress(address: string): string {
-  const lower = address.trim().toLowerCase();
-  if (!lower.startsWith('::ffff:')) return lower;
-  const rest = lower.slice('::ffff:'.length);
+function mappedIpv4(rest: string): string | null {
   if (isIP(rest) === 4) return rest;
   const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(rest);
-  if (!hex) return lower;
+  if (!hex) return null;
   const high = parseInt(hex[1], 16);
   const low = parseInt(hex[2], 16);
   return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
+export function canonicalizeNetworkAddress(address: string): string {
+  const lower = address.trim().toLowerCase();
+  if (lower.startsWith('::ffff:')) {
+    return mappedIpv4(lower.slice('::ffff:'.length)) ?? lower;
+  }
+  // IPv4-compatible IPv6 (`::127.0.0.1`, `::7f00:1`) is deprecated but still
+  // routable on some stacks; normalize it so the IPv4 blocklists apply.
+  if (lower.startsWith('::')) {
+    return mappedIpv4(lower.slice(2)) ?? lower;
+  }
+  return lower;
 }
 
 export function isNonPublicAddress(address: string): boolean {

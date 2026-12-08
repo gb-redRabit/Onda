@@ -197,6 +197,15 @@ beforeEach(() => {
   state.listProvidersRequiringAuth.mockReturnValue([
     { id: 'pikpak', label: 'PikPak', icon: 'pikpak' }
   ]);
+  state.getProvider.mockReset();
+  state.getProvider.mockImplementation(
+    (id: string) =>
+      ({
+        id,
+        label: id === 'gdrive' ? 'Google Drive' : id,
+        icon: id
+      }) as never
+  );
   state.listLoginProviderIds.mockReturnValue(['gdrive']);
   state.hasProviderCookie.mockResolvedValue(true);
   state.setProviderCookie.mockResolvedValue(true);
@@ -380,8 +389,14 @@ describe('detect, list and credentials', () => {
     expect(await h['providers:cred:set']({}, { providerId: 'pikpak' })).toBe(false);
     expect(await h['providers:cred:set']({}, null)).toBe(false);
 
+    state.getProvider.mockReturnValueOnce(undefined);
+    expect(await h['providers:cred:set']({}, { providerId: 'nope', cookie: 'c' })).toBe(false);
+    expect(state.setProviderCookie).not.toHaveBeenCalledWith('nope', 'c');
+
     expect(await h['providers:cred:clear']({}, 'pikpak')).toBe(true);
     expect(await h['providers:cred:clear']({}, 5)).toBe(false);
+    state.getProvider.mockReturnValueOnce(undefined);
+    expect(await h['providers:cred:clear']({}, '__proto__')).toBe(false);
 
     expect(await h['providers:cred:login']({}, 'pikpak')).toEqual({ success: true });
     expect(await h['providers:cred:login']({}, 5)).toEqual({

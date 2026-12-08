@@ -256,11 +256,15 @@ export function registerProvidersHandlers(): void {
     'providers:cred:set',
     async (_event, input: { providerId?: string; cookie?: string }) => {
       if (typeof input?.providerId !== 'string' || typeof input?.cookie !== 'string') return false;
+      // Tylko znany provider; blokuje też klucze prototypu (`__proto__`).
+      if (!getProvider(input.providerId)) return false;
       return setProviderCookie(input.providerId, input.cookie);
     }
   );
   handleIpc('providers:cred:clear', async (_event, providerId: string) =>
-    typeof providerId === 'string' ? clearProviderCookie(providerId) : false
+    typeof providerId === 'string' && getProvider(providerId)
+      ? clearProviderCookie(providerId)
+      : false
   );
   handleIpc(
     'providers:cred:login',
