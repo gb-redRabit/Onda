@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { isReadableMediaPath } from '../read-access';
+import { clearReadAccessCache, isReadableMediaPath, readAccessCacheSize } from '../read-access';
 import { addAllowedRoot, setAllowedRoots } from '../media-server';
 
 describe('isReadableMediaPath', () => {
@@ -50,5 +50,22 @@ describe('isReadableMediaPath', () => {
 
     await setAllowedRoots([root]);
     expect(isReadableMediaPath(file)).toBe(true);
+  });
+
+  it('clears cached decisions on demand', () => {
+    clearReadAccessCache();
+    expect(isReadableMediaPath(join(root, 'inside.mp3'))).toBe(true);
+    expect(readAccessCacheSize()).toBeGreaterThan(0);
+
+    clearReadAccessCache();
+    expect(readAccessCacheSize()).toBe(0);
+  });
+
+  it('caps the cache and evicts the oldest decision', () => {
+    clearReadAccessCache();
+    for (let i = 0; i < 1100; i += 1) {
+      isReadableMediaPath(join(root, `missing-${i}.mp3`));
+    }
+    expect(readAccessCacheSize()).toBe(1024);
   });
 });

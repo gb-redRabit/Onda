@@ -39,3 +39,13 @@ export function isReadableMediaPath(filePath: string): boolean {
   }
   return allowed;
 }
+
+/** Test/diagnostic hook: forget every cached access decision. */
+export function clearReadAccessCache(): void {
+  cache.clear();
+}
+
+/** Test/diagnostic hook: number of cached access decisions. */
+export function readAccessCacheSize(): number {
+  return cache.size;
+}

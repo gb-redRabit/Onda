@@ -108,6 +108,12 @@ jobs:
         # blokują wydania). Próg high — moderate zostają widoczne w logu.
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Audit all dependencies (informational)
+        # Ujawnia luki w devDeps, które i tak trafiają do bundla renderera
+        # (vue/pinia/electron). Nie blokuje builda — ma być widoczne w logu.
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
       # A test that writes through a relative path leaves a file in the repo
       # root, and on Linux/macOS the next step fails on it with a confusing
       # prettier warning. Fail here instead, naming the file.
