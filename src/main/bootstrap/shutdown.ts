@@ -3,6 +3,7 @@ import { logger } from '../../shared/logger';
 import { getStore } from '../ipc/cover/cover-cache';
 import { getExtraRoots } from '../media/media-server';
 import { closeLoginWindow } from '../youtube/youtube-auth';
+import { cleanupAllYtAuthTemp } from '../youtube/youtube-auth-session';
 import { closeProviderLoginWindow } from '../ipc/providers/provider-login';
 import { stopSubscriptionChecker } from '../ipc/subscriptions/subscription-checker';
 import { stopLinkSubsChecker } from '../ipc/providers/remote-subs-checker';
@@ -100,6 +101,8 @@ export async function performShutdownTasks(deps: ShutdownDeps): Promise<void> {
       // Linie zapisane podczas zamykania są tymi, które warto mieć, gdy
       // doprowadziła nas tu awaria.
       flushLogWrites(),
+      // Plaintextowe pliki cookies dla yt-dlp nie mogą zostać w katalogu tymczasowym.
+      cleanupAllYtAuthTemp(),
       flushLibraryScanned(),
       // Statystyki odtwarzania są debounce'owane (400 ms); opróżnij je, inaczej ostatnie odtworzenia przepadną.
       flushStats(),

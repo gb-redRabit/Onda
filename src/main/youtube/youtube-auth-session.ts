@@ -26,6 +26,10 @@ export function cookiesFilePath(): string {
   return join(app.getPath('userData'), COOKIES_FILE);
 }
 
+// Ścieżki tymczasowych plików cookies utworzonych w tej sesji. Zamknięcie aplikacji
+// może przerwać yt-dlp przed blokiem `finally`, więc shutdown czyści je hurtowo.
+const tempCookieFiles = new Set<string>();
+
 // Trwały plik jest szyfrowany przez safeStorage. yt-dlp potrzebuje plaintextu,
 // więc dostaje osobny plik tymczasowy (writeTempSessionCookies/writeStoredCookiesTemp).
 async function readStoredCookies(): Promise<string | null> {
@@ -180,6 +184,7 @@ export async function writeTempSessionCookies(): Promise<string | null> {
     if (content === null) return null;
     const tmpPath = join(app.getPath('temp'), `onda-yt-cookies-${randomUUID()}.txt`);
     await writeFileRestricted(tmpPath, content);
+    tempCookieFiles.add(tmpPath);
     return tmpPath;
   } catch (e) {
     logger.warn('ytauth', 'writeTempSessionCookies failed', e);
@@ -191,9 +196,23 @@ export async function writeTempSessionCookies(): Promise<string | null> {
 // do wywołania z dowolną konfiguracją auth — usuwane są tylko pliki oznaczone jako tymczasowe.
 export async function cleanupYtAuthTemp(auth?: YtAuthConfig | null): Promise<void> {
   if (!auth || !auth.temp || !auth.cookiesPath) return;
+  tempCookieFiles.delete(auth.cookiesPath);
   await unlink(auth.cookiesPath).catch(() => {
     /* best-effort */
   });
+}
+
+/** Usuwa wszystkie tymczasowe pliki cookies utworzone w tej sesji (np. przy wyjściu). */
+export async function cleanupAllYtAuthTemp(): Promise<void> {
+  const paths = [...tempCookieFiles];
+  tempCookieFiles.clear();
+  await Promise.all(
+    paths.map((path) =>
+      unlink(path).catch(() => {
+        /* best-effort */
+      })
+    )
+  );
 }
 
 /**
@@ -207,6 +226,7 @@ export async function writeStoredCookiesTemp(): Promise<string | null> {
     if (!content) return null;
     const tmpPath = join(app.getPath('temp'), `onda-yt-cookies-${randomUUID()}.txt`);
     await writeFileRestricted(tmpPath, content);
+    tempCookieFiles.add(tmpPath);
     return tmpPath;
   } catch (e) {
     logger.warn('ytauth', 'writeStoredCookiesTemp failed', e);

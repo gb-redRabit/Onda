@@ -342,7 +342,6 @@ describe('temporary session files', () => {
     await cleanupYtAuthTemp({ temp: false, cookiesPath: 'C:/cookies.txt' } as never);
     await cleanupYtAuthTemp({ temp: true } as never);
     expect(state.unlink).not.toHaveBeenCalled();
-
     await cleanupYtAuthTemp({ temp: true, cookiesPath: 'C:/tmp.txt' } as never);
     expect(state.unlink).toHaveBeenCalledWith('C:/tmp.txt');
 
@@ -350,6 +349,26 @@ describe('temporary session files', () => {
     await expect(
       cleanupYtAuthTemp({ temp: true, cookiesPath: 'C:/tmp2.txt' } as never)
     ).resolves.toBeUndefined();
+  });
+
+  it('cleans every tracked temp file on demand and forgets removed paths', async () => {
+    state.hasSessionCookies.mockReturnValue([cookie('SID')]);
+    state.serializeCookies.mockReturnValue('payload');
+    const module = await load();
+    const path = await module.writeTempSessionCookies();
+
+    state.unlink.mockRejectedValueOnce(new Error('gone'));
+    await expect(module.cleanupAllYtAuthTemp()).resolves.toBeUndefined();
+
+    state.unlink.mockClear();
+    await module.cleanupAllYtAuthTemp();
+    expect(state.unlink).not.toHaveBeenCalled();
+
+    await module.writeTempSessionCookies();
+    await module.cleanupYtAuthTemp({ temp: true, cookiesPath: path } as never);
+    state.unlink.mockClear();
+    await module.cleanupAllYtAuthTemp();
+    expect(state.unlink).not.toHaveBeenCalled();
   });
 });
 
