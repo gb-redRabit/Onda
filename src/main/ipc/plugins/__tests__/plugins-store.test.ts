@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -489,6 +489,30 @@ describe('plugin data', () => {
       expect.any(Error)
     );
   });
+});
+
+describe('plugin entry containment', () => {
+  it.skipIf(process.platform === 'win32')(
+    'rejects an entry symlink pointing outside the plugin directory',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'onda-plugin-link-'));
+      const outside = join(tmpdir(), `onda-plugin-secret-${Date.now()}.txt`);
+      try {
+        await writeFile(outside, 'secret');
+        await symlink(outside, join(dir, 'index.js'));
+        const manifest = {
+          id: 'link',
+          name: 'Link',
+          version: '1.0.0',
+          entry: 'index.js'
+        } as never;
+        await expect(readPluginEntry(dir, 'link', manifest)).resolves.toBeNull();
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+        await rm(outside, { force: true });
+      }
+    }
+  );
 });
 
 async function readText(filePath: string): Promise<string> {

@@ -81,13 +81,13 @@ describe('proxy password handling', () => {
     expect(value.proxySoundcloud?.password).toBe('enc:old');
   });
 
-  it('keeps the password when secure storage is unavailable', () => {
+  it('drops the password when secure storage is unavailable', () => {
     mocks.encryptSecret.mockImplementationOnce(() => {
       throw new mocks.SecretStorageUnavailableError();
     });
     const value = network({ proxy: { password: 'plain' } });
     expect(() => encryptProxyPasswords(value)).not.toThrow();
-    expect(value.proxy?.password).toBe('plain');
+    expect(value.proxy?.password).toBe('');
   });
 });
 

@@ -55,7 +55,10 @@ export function encryptProxyPasswords(network: NetworkSettings | undefined): voi
       proxy.password = encryptSecret(proxy.password);
     } catch (e) {
       if (!(e instanceof SecretStorageUnavailableError)) throw e;
-      logger.warn('settings', 'proxy password kept in store: secure storage unavailable');
+      // Nie zostawiamy hasła w store, gdy keyring jest niedostępny: electron-store
+      // ma tylko lokalny klucz, a nie ochronę OS. Użytkownik musi je wpisać ponownie.
+      logger.warn('settings', 'proxy password dropped: secure storage unavailable');
+      proxy.password = '';
     }
   }
 }

@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { join, sep, resolve } from 'path';
-import { readdir, readFile, mkdir, stat } from 'fs/promises';
+import { readdir, readFile, mkdir, stat, realpath } from 'fs/promises';
 import type { PluginInfo, PluginManifest } from '../../../shared/types/ipc';
 import { logger } from '../../../shared/logger';
 import {
@@ -68,6 +68,13 @@ export async function readManifest(dir: string, folderId: string): Promise<Plugi
     const { manifest, error } = parseManifest(JSON.parse(raw), folderId);
     if (error || !manifest) return null;
     if (!isWithin(dir, resolve(dir, manifest.entry))) return null;
+    try {
+      const realDir = await realpath(dir);
+      const realEntry = await realpath(resolve(dir, manifest.entry));
+      if (!isWithin(realDir, realEntry)) return null;
+    } catch {
+      return null;
+    }
     return manifest;
   } catch {
     return null;
@@ -142,7 +149,11 @@ export async function readPluginEntry(
     const resolved = manifest ?? (await readManifest(dir, id));
     if (!resolved) return null;
     const entryPath = resolve(dir, resolved.entry);
-    const entry = await readFile(entryPath, 'utf-8');
+    if (!isWithin(dir, entryPath)) return null;
+    const realDir = await realpath(dir);
+    const realEntry = await realpath(entryPath);
+    if (!isWithin(realDir, realEntry)) return null;
+    const entry = await readFile(realEntry, 'utf-8');
     if (Buffer.byteLength(entry, 'utf-8') > MAX_ENTRY_BYTES) return null;
     return entry;
   } catch {
@@ -161,16 +172,19 @@ export async function readEntryDigest(
   const entryPath = resolve(dir, resolved.entry);
   if (!isWithin(dir, entryPath)) return null;
   try {
-    const info = await stat(entryPath);
-    const cached = entryDigestCache.get(entryPath);
+    const realDir = await realpath(dir);
+    const realEntry = await realpath(entryPath);
+    if (!isWithin(realDir, realEntry)) return null;
+    const info = await stat(realEntry);
+    const cached = entryDigestCache.get(realEntry);
     // Cache jest ważny tylko dla niezmienionego pliku (mtime + rozmiar).
     if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
       return cached.digest;
     }
-    const code = await readFile(entryPath, 'utf-8');
+    const code = await readFile(realEntry, 'utf-8');
     if (Buffer.byteLength(code, 'utf-8') > MAX_ENTRY_BYTES) return null;
     const digest = sha256Hex(code);
-    entryDigestCache.set(entryPath, { mtimeMs: info.mtimeMs, size: info.size, digest });
+    entryDigestCache.set(realEntry, { mtimeMs: info.mtimeMs, size: info.size, digest });
     if (entryDigestCache.size > 128) {
       const oldest = entryDigestCache.keys().next().value;
       if (oldest !== undefined) entryDigestCache.delete(oldest);

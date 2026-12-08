@@ -1,4 +1,5 @@
 import { cp, mkdir, readFile, readdir, rm, stat } from 'fs/promises';
+import { lstatSync } from 'fs';
 import { join, resolve, sep } from 'path';
 import type {
   IpcPluginInstallResult,
@@ -79,8 +80,18 @@ export async function installPluginFromDir(
   await rm(dest, { recursive: true, force: true });
   await cp(sourceDir, dest, {
     recursive: true,
-    filter: (src) =>
-      !src.includes(`${sep}node_modules${sep}`) && !src.endsWith(`${sep}node_modules`)
+    filter: (src) => {
+      if (src.includes(`${sep}node_modules${sep}`) || src.endsWith(`${sep}node_modules`)) {
+        return false;
+      }
+      // Nie kopiujemy symlinków: plugin nie może wynieść pliku poza swój katalog
+      // (ani wnieść do niego linku do danych użytkownika).
+      try {
+        return !lstatSync(src).isSymbolicLink();
+      } catch {
+        return false;
+      }
+    }
   });
   const installed = (await readManifest(dest, manifest.id))!;
   const info: PluginInfo = {
