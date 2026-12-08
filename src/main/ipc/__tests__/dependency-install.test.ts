@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   ytdlpShaUrl: vi.fn(() => 'https://example.com/SHA2-256SUMS'),
   ffmpegDownloadUrl: vi.fn((): string | null => null),
   ffmpegSha256: vi.fn((): string | null => null),
+  ffmpegKind: vi.fn((): string | null => 'zip'),
   ffmpegProbeUrl: vi.fn((): string | null => null),
   ffmpegProbeSha256: vi.fn((): string | null => null),
   detectPkgManagers: vi.fn(async (): Promise<string[]> => []),
@@ -87,6 +88,7 @@ vi.mock('../dependency/dependency-utils', () => ({
   ytdlpShaUrl: mocks.ytdlpShaUrl,
   ffmpegDownloadUrl: mocks.ffmpegDownloadUrl,
   ffmpegSha256: mocks.ffmpegSha256,
+  ffmpegKind: mocks.ffmpegKind,
   ffmpegProbeUrl: mocks.ffmpegProbeUrl,
   ffmpegProbeSha256: mocks.ffmpegProbeSha256,
   detectPkgManagers: mocks.detectPkgManagers,
@@ -118,6 +120,7 @@ beforeEach(() => {
   mocks.ytdlpShaUrl.mockReturnValue('https://example.com/SHA2-256SUMS');
   mocks.ffmpegDownloadUrl.mockReturnValue(null);
   mocks.ffmpegSha256.mockReturnValue(null);
+  mocks.ffmpegKind.mockReturnValue('zip');
   mocks.ffmpegProbeUrl.mockReturnValue(null);
   mocks.ffmpegProbeSha256.mockReturnValue(null);
   mocks.detectPkgManagers.mockResolvedValue([]);
@@ -299,6 +302,59 @@ describe('installFfmpegManaged', () => {
       expect(existsSync(join(binDir, 'ffmpeg-download.zip'))).toBe(false);
       expect(mocks.invalidateBinaries).toHaveBeenCalled();
       expect(mocks.emitProgress).toHaveBeenCalledWith(sender, 'ffmpeg', 'done', 100);
+    });
+
+    it('installs raw macOS ARM binaries without extraction', async () => {
+      mocks.ffmpegKind.mockReturnValue('binary');
+      mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');
+      mocks.ffmpegSha256.mockReturnValue('a'.repeat(64));
+      mocks.ffmpegProbeUrl.mockReturnValue('https://example.com/ffprobe-arm64');
+      mocks.ffmpegProbeSha256.mockReturnValue('b'.repeat(64));
+      mocks.downloadFile.mockImplementation(
+        async (_url: string, dest: string, _signal: unknown, onProgress?: () => void) => {
+          onProgress?.(50, 100);
+          writeFileSync(dest, 'binary');
+        }
+      );
+
+      const result = await installFfmpegManaged(sender);
+
+      expect(result).toEqual({
+        success: true,
+        path: join(binDir, `ffmpeg${exe}`),
+        managed: true
+      });
+      expect(readdirSync(binDir).sort()).toEqual([`ffmpeg${exe}`, `ffprobe${exe}`]);
+      expect(mocks.runCommand).not.toHaveBeenCalled();
+      expect(mocks.downloadFile).toHaveBeenCalledWith(
+        'https://example.com/ffmpeg-arm64',
+        join(binDir, 'ffmpeg-download.bin'),
+        expect.anything(),
+        expect.any(Function)
+      );
+      expect(mocks.verifyFileSha256).toHaveBeenCalledWith(
+        join(binDir, 'ffmpeg-download.bin'),
+        'a'.repeat(64),
+        expect.anything()
+      );
+    });
+
+    it('reports a missing pinned ffprobe for raw binaries', async () => {
+      mocks.ffmpegKind.mockReturnValue('binary');
+      mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');
+      mocks.ffmpegSha256.mockReturnValue('a'.repeat(64));
+      mocks.ffmpegProbeUrl.mockReturnValue(null);
+      mocks.downloadFile.mockImplementation(
+        async (_url: string, dest: string, _signal: unknown, onProgress?: () => void) => {
+          onProgress?.(50, 100);
+          writeFileSync(dest, 'binary');
+        }
+      );
+
+      await expect(installFfmpegManaged(sender)).resolves.toEqual({
+        success: false,
+        error: 'Brak przypiętego ffprobe dla tej platformy.'
+      });
     });
 
     it('downloads and verifies the separate macOS-style ffprobe archive', async () => {

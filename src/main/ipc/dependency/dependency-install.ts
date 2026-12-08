@@ -10,6 +10,7 @@ import {
   ytdlpShaUrl,
   ffmpegDownloadUrl,
   ffmpegSha256,
+  ffmpegKind,
   ffmpegProbeUrl,
   ffmpegProbeSha256,
   detectPkgManagers,
@@ -130,6 +131,80 @@ async function installBinary(src: string, dest: string): Promise<void> {
   }
 }
 
+/**
+ * Natywny, surowy plik wykonywalny (macOS ARM). Nie ma archiwum do rozpakowania:
+ * pobieramy ffmpeg i ffprobe bezpośrednio, weryfikujemy SHA-256 i instalujemy.
+ */
+async function installFfmpegBinary(
+  sender: WebContents,
+  signal: AbortSignal,
+  url: string,
+  sha256: string,
+  exe: string,
+  cleanup: string[]
+): Promise<InstallResult> {
+  const binDir = getBinDir();
+  await mkdir(binDir, { recursive: true });
+  const ffmpegTmp = join(binDir, 'ffmpeg-download.bin');
+  const ffprobeTmp = join(binDir, 'ffprobe-download.bin');
+  const ffmpegDest = join(binDir, `ffmpeg${exe}`);
+  const ffprobeDest = join(binDir, `ffprobe${exe}`);
+  cleanup.push(ffmpegTmp, ffprobeTmp);
+
+  const verify = async (file: string, expected: string): Promise<InstallResult | null> => {
+    emitProgress(sender, 'ffmpeg', 'verify', 82);
+    try {
+      await verifyFileSha256(file, expected, signal);
+      return null;
+    } catch (e) {
+      await rm(file, { force: true }).catch(() => {
+        /* best-effort */
+      });
+      const err = e as { message?: string };
+      if (err.message === 'cancelled' || signal.aborted) {
+        return { success: false, cancelled: true };
+      }
+      return {
+        success: false,
+        error: 'Weryfikacja sumy kontrolnej nie powiodła się — pobrany plik jest uszkodzony.'
+      };
+    }
+  };
+
+  emitProgress(sender, 'ffmpeg', 'download', 5);
+  await rm(ffmpegTmp, { force: true }).catch(() => {
+    /* best-effort */
+  });
+  await downloadFile(url, ffmpegTmp, signal, (received, total) => {
+    const pct = total > 0 ? 5 + Math.round((received / total) * 70) : 5;
+    emitProgress(sender, 'ffmpeg', 'download', pct);
+  });
+  const ffmpegFailure = await verify(ffmpegTmp, sha256);
+  if (ffmpegFailure) return ffmpegFailure;
+  await installBinary(ffmpegTmp, ffmpegDest);
+
+  const probeUrl = ffmpegProbeUrl();
+  const probeSha256 = ffmpegProbeSha256();
+  if (!probeUrl || !probeSha256) {
+    return { success: false, error: 'Brak przypiętego ffprobe dla tej platformy.' };
+  }
+  emitProgress(sender, 'ffmpeg', 'download', 85);
+  await rm(ffprobeTmp, { force: true }).catch(() => {
+    /* best-effort */
+  });
+  await downloadFile(probeUrl, ffprobeTmp, signal, (received, total) => {
+    const pct = total > 0 ? 85 + Math.round((received / total) * 12) : 85;
+    emitProgress(sender, 'ffmpeg', 'download', pct);
+  });
+  const probeFailure = await verify(ffprobeTmp, probeSha256);
+  if (probeFailure) return probeFailure;
+  await installBinary(ffprobeTmp, ffprobeDest);
+
+  invalidateBinaries();
+  emitProgress(sender, 'ffmpeg', 'done', 100);
+  return { success: true, path: ffmpegDest, managed: true };
+}
+
 // Pobiera przypięty zarządzany build FFmpeg do userData/bin i weryfikuje jego
 // SHA-256. Archiwa Windows/Linux zawierają oba narzędzia; macOS dostarcza ffmpeg i
 // ffprobe jako osobne archiwa (probe jest przypięty przez probeUrl/probeSha256).
@@ -142,6 +217,9 @@ export async function installFfmpegManaged(sender: WebContents): Promise<Install
     const sha256 = ffmpegSha256();
     if (!url || !sha256) {
       return { success: false, error: 'Brak przypiętego FFmpeg dla tej platformy.' };
+    }
+    if (ffmpegKind() === 'binary') {
+      return await installFfmpegBinary(sender, signal, url, sha256, exe, cleanup);
     }
 
     const binDir = getBinDir();

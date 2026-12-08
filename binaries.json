@@ -72,12 +72,12 @@
         "probeSha256": "fc289c963346d7dc0891cbaed02ba270e8abec54df9259e22d59559018b25709"
       },
       "darwin-arm64": {
-        "version": "7.1",
-        "url": "https://evermeet.cx/ffmpeg/ffmpeg-7.1.zip",
-        "sha256": "5a1303c7babaffff3c32c141ff49c7f44bd3b3b3e7dcea992fd7d04b6558ef43",
-        "kind": "zip",
-        "probeUrl": "https://evermeet.cx/ffmpeg/ffprobe-7.1.zip",
-        "probeSha256": "fc289c963346d7dc0891cbaed02ba270e8abec54df9259e22d59559018b25709"
+        "version": "6.1.1",
+        "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64",
+        "sha256": "a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584",
+        "kind": "binary",
+        "probeUrl": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-arm64",
+        "probeSha256": "bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64"
       },
       "linux-x64": {
         "version": "autobuild-2026-07-31-14-10",

@@ -134,6 +134,14 @@ export function ffmpegSha256(
   return MANAGED_FFMPEG[`${platform}-${arch}`]?.sha256 ?? null;
 }
 
+/** `zip`/`tar.xz` = archiwum; `binary` = surowy plik wykonywalny (np. macOS ARM). */
+export function ffmpegKind(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): string | null {
+  return MANAGED_FFMPEG[`${platform}-${arch}`]?.kind ?? null;
+}
+
 /** Osobne archiwum ffprobe (tylko macOS) — null, gdy główne archiwum je zawiera. */
 export function ffmpegProbeUrl(
   platform: NodeJS.Platform = process.platform,

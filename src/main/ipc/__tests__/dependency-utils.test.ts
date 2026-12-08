@@ -8,6 +8,7 @@ import {
   ytdlpShaUrl,
   ffmpegDownloadUrl,
   ffmpegSha256,
+  ffmpegKind,
   ffmpegProbeUrl,
   ffmpegProbeSha256,
   whichInPath,
@@ -107,7 +108,10 @@ describe('ffmpegDownloadUrl / ffmpegSha256', () => {
   it('serves a pinned build for every supported platform/arch', () => {
     expect(ffmpegDownloadUrl('win32', 'x64')).toBe(pinned);
     expect(ffmpegDownloadUrl('linux', 'x64')).toContain('linux64-lgpl');
-    expect(ffmpegDownloadUrl('darwin', 'arm64')).toContain('evermeet.cx');
+    expect(ffmpegDownloadUrl('darwin', 'x64')).toContain('evermeet.cx');
+    expect(ffmpegDownloadUrl('darwin', 'arm64')).toContain('eugeneware/ffmpeg-static');
+    expect(ffmpegKind('darwin', 'arm64')).toBe('binary');
+    expect(ffmpegKind('win32', 'x64')).toBe('zip');
     expect(ffmpegSha256('linux', 'x64')).toMatch(/^[0-9a-f]{64}$/);
     expect(ffmpegDownloadUrl('win32', 'mips')).toBeNull();
   });
