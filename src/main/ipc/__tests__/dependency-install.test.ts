@@ -312,7 +312,7 @@ describe('installFfmpegManaged', () => {
       mocks.ffmpegProbeSha256.mockReturnValue('b'.repeat(64));
       mocks.downloadFile.mockImplementation(
         async (_url: string, dest: string, _signal: unknown, onProgress?: () => void) => {
-          onProgress?.(50, 100);
+          onProgress?.();
           writeFileSync(dest, 'binary');
         }
       );
@@ -346,7 +346,7 @@ describe('installFfmpegManaged', () => {
       mocks.ffmpegProbeUrl.mockReturnValue(null);
       mocks.downloadFile.mockImplementation(
         async (_url: string, dest: string, _signal: unknown, onProgress?: () => void) => {
-          onProgress?.(50, 100);
+          onProgress?.();
           writeFileSync(dest, 'binary');
         }
       );
@@ -354,6 +354,40 @@ describe('installFfmpegManaged', () => {
       await expect(installFfmpegManaged(sender)).resolves.toEqual({
         success: false,
         error: 'Brak przypiętego ffprobe dla tej platformy.'
+      });
+    });
+
+    it('rejects a corrupted raw ffmpeg binary', async () => {
+      mocks.ffmpegKind.mockReturnValue('binary');
+      mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');
+      mocks.ffmpegSha256.mockReturnValue('a'.repeat(64));
+      mocks.downloadFile.mockImplementation(async (_url: string, dest: string) => {
+        writeFileSync(dest, 'bad');
+      });
+      mocks.verifyFileSha256.mockRejectedValueOnce(new Error('Checksum mismatch'));
+
+      await expect(installFfmpegManaged(sender)).resolves.toEqual({
+        success: false,
+        error: 'Weryfikacja sumy kontrolnej nie powiodła się — pobrany plik jest uszkodzony.'
+      });
+    });
+
+    it('rejects a corrupted raw ffprobe binary', async () => {
+      mocks.ffmpegKind.mockReturnValue('binary');
+      mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');
+      mocks.ffmpegSha256.mockReturnValue('a'.repeat(64));
+      mocks.ffmpegProbeUrl.mockReturnValue('https://example.com/ffprobe-arm64');
+      mocks.ffmpegProbeSha256.mockReturnValue('b'.repeat(64));
+      mocks.downloadFile.mockImplementation(async (_url: string, dest: string) => {
+        writeFileSync(dest, 'bad');
+      });
+      mocks.verifyFileSha256
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('Checksum mismatch'));
+
+      await expect(installFfmpegManaged(sender)).resolves.toEqual({
+        success: false,
+        error: 'Weryfikacja sumy kontrolnej nie powiodła się — pobrany plik jest uszkodzony.'
       });
     });
 
