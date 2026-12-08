@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({ spawn: vi.fn() }));
 
 vi.mock('child_process', () => ({ spawn: h.spawn }));
 
-import { runCommand, runCommandResult } from '../exec';
+import { activeChildCount, killActiveChildren, runCommand, runCommandResult } from '../exec';
 
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
@@ -173,6 +173,39 @@ describe('runCommandResult', () => {
     child.emit('close', 1, null);
 
     await expect(promise).rejects.toBe(failure);
+  });
+});
+
+describe('active child registry', () => {
+  it('tracks running children and removes them when they close', () => {
+    const first = spawnChild();
+    const second = spawnChild();
+    void runCommandResult('a', []).catch(() => undefined);
+    void runCommandResult('b', []).catch(() => undefined);
+
+    expect(activeChildCount()).toBe(2);
+    first.emit('close', 0, null);
+    expect(activeChildCount()).toBe(1);
+
+    second.emit('close', 0, null);
+    expect(activeChildCount()).toBe(0);
+  });
+
+  it('kills every running child on shutdown and survives kill failures', () => {
+    const first = spawnChild();
+    const second = spawnChild();
+    void runCommandResult('a', []).catch(() => undefined);
+    void runCommandResult('b', []).catch(() => undefined);
+    second.kill.mockImplementation(() => {
+      throw new Error('already gone');
+    });
+
+    killActiveChildren();
+
+    expect(first.kill).toHaveBeenCalled();
+    expect(second.kill).toHaveBeenCalled();
+    expect(activeChildCount()).toBe(0);
+    expect(() => killActiveChildren()).not.toThrow();
   });
 });
 

@@ -1,4 +1,26 @@
-import { spawn } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
+
+// Wszystkie procesy potomne uruchomione przez `runCommand*`. Bez tego rejestru
+// yt-dlp/ffmpeg spoza kolejki pobrań (analiza głośności, napisy, miniatury)
+// przeżywały zamknięcie aplikacji jako procesy-widma.
+const activeChildren = new Set<ChildProcess>();
+
+/** Ubija wszystkie trwające procesy potomne; wywoływane przy łagodnym zamknięciu. */
+export function killActiveChildren(): void {
+  for (const child of activeChildren) {
+    try {
+      child.kill();
+    } catch {
+      // proces już się zakończył
+    }
+  }
+  activeChildren.clear();
+}
+
+/** Liczba trwających procesów potomnych (diagnostyka/testy). */
+export function activeChildCount(): number {
+  return activeChildren.size;
+}
 
 interface RunCommandOptions {
   timeout?: number;
@@ -40,6 +62,10 @@ export function runCommandResult(
       timeout: options.timeout,
       cwd: options.cwd
     });
+    activeChildren.add(child);
+    const forget = (): void => {
+      activeChildren.delete(child);
+    };
     let stdout = '';
     let stderr = '';
     let size = 0;
@@ -52,6 +78,7 @@ export function runCommandResult(
     const fail = (err: Error): void => {
       settled = true;
       cleanup();
+      forget();
       child.kill();
       reject(err);
     };
@@ -83,12 +110,14 @@ export function runCommandResult(
     child.on('error', (err) => {
       if (settled) return;
       settled = true;
+      forget();
       cleanup();
       reject(err);
     });
     child.on('close', (code, signal) => {
       if (settled) return;
       settled = true;
+      forget();
       cleanup();
       if (signal) {
         reject(new Error(`Process killed by signal ${signal}`));

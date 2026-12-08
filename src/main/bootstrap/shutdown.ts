@@ -22,6 +22,7 @@ import { cancelAllWaveformDecodes } from '../ipc/media/waveform';
 import { abortAllDependencies } from '../ipc/dependency/dependency-download';
 import { jobs, jobAbortControllers } from '../downloads/download-state';
 import { killDownloadProcess } from '../downloads/kill-download-process';
+import { killActiveChildren } from '../utils/exec';
 import { shutdownDiscord } from '../discord/rich-presence';
 
 // Górny limit opróżniania persystencji przy wyjściu. Bez niego zawieszony flush
@@ -68,6 +69,9 @@ export async function performShutdownTasks(deps: ShutdownDeps): Promise<void> {
     cancelAllBatchImages();
     cancelAllWaveformDecodes();
     abortAllDependencies();
+    // Procesy spoza kolejki pobrań (analiza głośności, napisy, miniatury, ffprobe)
+    // też muszą zginąć przed opróżnianiem plików.
+    killActiveChildren();
     // Cache strumieni jest zapisywany synchronicznie; mapa okładek ma
     // debounce, więc trafia do `flushes` niżej.
     flushStreamCache();
