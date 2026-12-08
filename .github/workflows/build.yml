@@ -450,7 +450,7 @@ jobs:
             echo "No installer artifacts found in dist/" >&2
             exit 1
           fi
-          gh release upload "$GITHUB_REF_NAME" "${artifacts[@]}" --clobber
+          gh release upload "$GITHUB_REF_NAME" "${artifacts[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
           # Manifesty auto-update publikujemy na końcu: jeżeli upload
           # instalatora padnie, użytkownicy nie zobaczą nowego `latest.yml`.
@@ -459,5 +459,5 @@ jobs:
             if [ -f "dist/$name" ]; then manifests+=("dist/$name"); fi
           done
           if [ ${#manifests[@]} -gt 0 ]; then
-            gh release upload "$GITHUB_REF_NAME" "${manifests[@]}" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${manifests[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           fi
