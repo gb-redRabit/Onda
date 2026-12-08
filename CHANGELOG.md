@@ -8,6 +8,42 @@ na `main` wersję ostatnio opublikowanego release'a; wersję podnosi wyłącznie
 `chore(main): release X.Y.Z` z PR-a release-please. Ręczne `npm version` na `main`
 jest błędem — pilnują tego `npm run version:check` i `npm run check:artifacts` w CI.
 
+## [1.6.0](https://github.com/gb-redRabit/Onda/compare/v1.5.0...v1.6.0) (2026-12-08)
+
+
+### Features
+
+* **library:** open playlists in tabs ([e440f1a](https://github.com/gb-redRabit/Onda/commit/e440f1af2ee2a482e883a2bb5e3429814ad66c39))
+* **library:** open playlists in tabs ([37823b4](https://github.com/gb-redRabit/Onda/commit/37823b4663a8083776cdc686a21dc2a1bd8b0c80))
+* **online:** split subscription downloads into missing and new ([bb6a4fb](https://github.com/gb-redRabit/Onda/commit/bb6a4fb293657c1c2d5ef399b071bf4d7a781155))
+* **plugins:** add app:stop cleanup hook before termination ([b97e71f](https://github.com/gb-redRabit/Onda/commit/b97e71f639c11c7f0f54d9a00fdc3a6ce94ca702))
+* **plugins:** run app:stop on graceful quit ([fb2bdf8](https://github.com/gb-redRabit/Onda/commit/fb2bdf86ca9cf199fb63c8c25fdd194c3e8c510e))
+* **plugins:** run app:stop on graceful quit ([f296634](https://github.com/gb-redRabit/Onda/commit/f296634d576a42bfe857fb1b4db18b2b6cfd68c3))
+* **security:** deny main-window-only IPC in auxiliary windows ([76adce8](https://github.com/gb-redRabit/Onda/commit/76adce85f4f4a37e6c42239cbf3d1ebefc78a493))
+* **tools:** remember video clipper export settings ([c101692](https://github.com/gb-redRabit/Onda/commit/c101692f4a2f95b6bd08b7047f6101645f6ffd7f))
+* **tools:** remember video clipper export settings ([291798d](https://github.com/gb-redRabit/Onda/commit/291798d6f90f7316d838c2033858c87e0807bdbe))
+
+
+### Bug Fixes
+
+* bound thumbnail batches, rate-limit settings and measure list rows ([f54d6e0](https://github.com/gb-redRabit/Onda/commit/f54d6e028b55c52d852434af7b5cd2eee095d687))
+* **discord:** enforce local cover upload opt-in in main ([7ebcd82](https://github.com/gb-redRabit/Onda/commit/7ebcd82efbebda9f6d4c19eec8837c0ccba11c58))
+* **ffmpeg:** use native ARM64 binaries on Apple Silicon ([c98e437](https://github.com/gb-redRabit/Onda/commit/c98e437db738c07e3fabd89fa89a7b464e6b11f2))
+* **fs:** allow the system temp directory as a scratch destination ([c71a8db](https://github.com/gb-redRabit/Onda/commit/c71a8dbcf1ca61847e753aab8cdb070975eae59e))
+* harden store migration and library persistence ([6718963](https://github.com/gb-redRabit/Onda/commit/67189630a340d8086890770a02db29ee038d7a65))
+* kill spawned media processes on shutdown ([ba35d2c](https://github.com/gb-redRabit/Onda/commit/ba35d2c935afa50cea5c2654dcb32d3581a21094))
+* **library:** hide playlist tab strip when no valid tabs remain ([0c6c5ce](https://github.com/gb-redRabit/Onda/commit/0c6c5cedec3e8453e2c63fba0d541ae152306d54))
+* **main:** lock window security flags and clear transcode in-flight on rejection ([e4fe727](https://github.com/gb-redRabit/Onda/commit/e4fe72728332a8908f1412d4c2249f56aceb01a5))
+* **plugins:** repair bundled examples and add app:stop cleanup hook ([9a30877](https://github.com/gb-redRabit/Onda/commit/9a30877848fb528d34668a07c0e834657908bd6c))
+* **plugins:** repair bundled examples and report async failures ([610a2ca](https://github.com/gb-redRabit/Onda/commit/610a2cada1c1692fc506223e225e05d41cfa31cc))
+* **plugins:** restore faded volume after app restart ([9560e78](https://github.com/gb-redRabit/Onda/commit/9560e7849396e4523415c68a61eb517d7502e439))
+* remove temporary yt-dlp cookie files on quit ([d22ab34](https://github.com/gb-redRabit/Onda/commit/d22ab34c86dd1f020cb3683a9023821bb84fe9bf))
+* **security:** block IPv4-compatible IPv6 SSRF and validate provider ids ([d44ad59](https://github.com/gb-redRabit/Onda/commit/d44ad59cc009d76e75b125582c4c7763103385f9))
+* **security:** close renderer-to-main file and credential escalations ([67253b1](https://github.com/gb-redRabit/Onda/commit/67253b1f2a8ebe015566931b71b12a0562f914dd))
+* **security:** confirm opening unknown file types ([08f6a42](https://github.com/gb-redRabit/Onda/commit/08f6a422637200993a4671ac29e80948637eacad))
+* **security:** encrypt stored YouTube cookies at rest ([6c0c61a](https://github.com/gb-redRabit/Onda/commit/6c0c61a906081beb404479dce906d65f0c15c34d))
+* **security:** fail closed on proxy passwords and plugin symlinks ([23c23ee](https://github.com/gb-redRabit/Onda/commit/23c23eed9acbc3217e53312523e2fe6d554b1bfd))
+
 ## [1.5.0](https://github.com/gb-redRabit/Onda/compare/v1.4.0...v1.5.0) (2026-12-02)
 
 
