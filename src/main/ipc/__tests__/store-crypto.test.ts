@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import os, { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -134,5 +134,14 @@ describe('migrateLegacyStore', () => {
 
     expect(fresh).toBeTruthy();
     expect(decryptConf(await readFile(configPath()), fresh!)).toBe('{"legacy":true}');
+  });
+
+  it('leaves no temporary files behind after an atomic rewrite', async () => {
+    await mkdir(h.userData, { recursive: true });
+    await writeFile(configPath(), encryptConf('{"legacy":true}', legacyStoreKey()));
+
+    await migrateLegacyStore(keyPath());
+
+    expect((await readdir(h.userData)).sort()).toEqual(['config.json', 'store.key']);
   });
 });

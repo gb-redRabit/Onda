@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { replaceFileAtomic } from '../../utils/fs-atomic';
 import type { MediaFile } from '../../../shared/types/media';
@@ -78,17 +78,37 @@ function applyStats(data: LibraryScannedData): LibraryScannedData {
   return data;
 }
 
-async function readJson(): Promise<LibraryScannedData | null> {
+async function quarantineCorrupt(reason: unknown): Promise<void> {
+  logger.warn('library', 'library-scanned.json is corrupt — moving it aside', reason);
   try {
-    const raw = await readFile(filePath(), 'utf-8');
-    const parsed = JSON.parse(raw) as LibraryScannedData;
-    if (parsed && Array.isArray(parsed.files)) {
-      return { files: parsed.files, folderTypes: parsed.folderTypes ?? {} };
-    }
+    await rename(filePath(), `${filePath()}.corrupt-${Date.now()}`);
+  } catch {
+    // Brak pliku / zablokowany antywirusem — startujemy z pustą biblioteką.
+  }
+}
+
+async function readJson(): Promise<LibraryScannedData | null> {
+  let raw: string;
+  try {
+    raw = await readFile(filePath(), 'utf-8');
   } catch {
     // plik jeszcze nie utworzony (pierwsze uruchomienie)
+    return null;
   }
-  return null;
+  let parsed: LibraryScannedData;
+  try {
+    parsed = JSON.parse(raw) as LibraryScannedData;
+  } catch (e) {
+    // Uszkodzony JSON nie może być po cichu nadpisany pustą biblioteką:
+    // odkładamy go na bok, żeby dało się odzyskać ręcznie.
+    await quarantineCorrupt(e);
+    return null;
+  }
+  if (!parsed || !Array.isArray(parsed.files)) {
+    await quarantineCorrupt(new Error('unexpected library-scanned.json shape'));
+    return null;
+  }
+  return { files: parsed.files, folderTypes: parsed.folderTypes ?? {} };
 }
 
 // Jednorazowa migracja ze starego klucza szyfrowanego electron-store.

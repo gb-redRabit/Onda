@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import os from 'os';
 import { app } from 'electron';
+import { replaceFileAtomic } from '../utils/fs-atomic';
 
 const IV_LENGTH = 16;
 const PBKDF2_ITERATIONS = 10000;
@@ -75,7 +76,14 @@ export async function migrateLegacyStore(keyPath: string): Promise<string | null
   }
   const fresh = randomBytes(32).toString('hex');
   await mkdir(app.getPath('userData'), { recursive: true });
-  await writeFile(keyPath, fresh, { mode: 0o600 });
-  await writeFile(configPath, encryptConf(plain, fresh));
+  // Oba pliki najpierw lądują w `.tmp`, a dopiero potem są atomowo podmieniane.
+  // Klucz jedzie pierwszy: gdy proces padnie przed podmianą configu, następny
+  // start ma zapisany klucz, a stary config da się jeszcze odzyskać ręcznie.
+  const keyTmp = `${keyPath}.tmp`;
+  const configTmp = `${configPath}.tmp`;
+  await writeFile(keyTmp, fresh, { mode: 0o600 });
+  await writeFile(configTmp, encryptConf(plain, fresh));
+  await replaceFileAtomic(keyTmp, keyPath);
+  await replaceFileAtomic(configTmp, configPath);
   return fresh;
 }

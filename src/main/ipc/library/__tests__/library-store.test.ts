@@ -104,6 +104,37 @@ describe('loading', () => {
     expect(await store.loadLibraryScanned()).toEqual({ files: [], folderTypes: {} });
   });
 
+  it('quarantines a corrupt scanned file instead of silently emptying it', async () => {
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) return '{}';
+      return '{not json';
+    });
+    const store = await load();
+
+    expect(await store.loadLibraryScanned()).toEqual({ files: [], folderTypes: {} });
+    expect(state.rename).toHaveBeenCalledWith(
+      'C:/user/library-scanned.json',
+      expect.stringMatching(/^C:\/user\/library-scanned\.json\.corrupt-\d+$/)
+    );
+    expect(state.warn).toHaveBeenCalledWith(
+      'library',
+      expect.stringContaining('corrupt'),
+      expect.any(Error)
+    );
+  });
+
+  it('still starts when a corrupt file cannot be moved aside', async () => {
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) return '{}';
+      return '{"files": "nope"}';
+    });
+    state.rename.mockRejectedValue(new Error('EBUSY'));
+    const store = await load();
+
+    expect(await store.loadLibraryScanned()).toEqual({ files: [], folderTypes: {} });
+    expect(state.warn).toHaveBeenCalled();
+  });
+
   it('migrates a legacy electron-store value once', async () => {
     const deleteKey = vi.fn();
     state.getStore.mockResolvedValue({
