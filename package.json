@@ -20,6 +20,8 @@
     "check:dupes": "node scripts/check-duplicate-imports.mjs",
     "version:check": "node scripts/check-version.mjs",
     "check:artifacts": "node scripts/check-artifacts.mjs",
+    "check:coverage:critical": "node scripts/check-critical-coverage.mjs",
+    "smoke:installers": "node scripts/smoke-installers.mjs",
     "ipc:inventory": "node scripts/ipc-inventory.mjs",
     "ipc:gen": "node scripts/gen-ipc.mjs",
     "ipc:gen:check": "node scripts/gen-ipc.mjs --check",

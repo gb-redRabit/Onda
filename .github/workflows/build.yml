@@ -69,6 +69,10 @@ jobs:
           set -o pipefail
           npm run test:coverage 2>&1 | tee "$RUNNER_TEMP/vitest.log"
 
+      - name: Critical-file coverage gate
+        if: runner.os != 'macOS'
+        run: npm run check:coverage:critical
+
       # macOS runners have 3 cores / 7 GB. Coverage instrumentation plus jsdom
       # vmThreads runs the worker out of memory before Vitest can report a
       # result (the job ends with exit code 1 and no test annotations). Run the
@@ -280,6 +284,10 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Smoke test installers
+        if: github.event_name != 'pull_request'
+        run: node scripts/smoke-installers.mjs
 
       - name: Smoke test installer (Windows)
         if: matrix.os == 'windows-latest' && github.event_name != 'pull_request'
