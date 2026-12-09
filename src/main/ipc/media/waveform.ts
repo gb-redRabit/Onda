@@ -7,6 +7,7 @@ import { logger } from '../../../shared/logger';
 import { resolveBin } from '../../binaries';
 import { safeUserDataPath } from '../../utils/profile-state';
 import { createLimiter } from '../../utils/limiter';
+import type { MediaFile } from '../../../shared/types/media';
 
 // Wizualizacja fali: dekodujemy tylko pierwszy strumień audio do mono 8 kHz i
 // liczymy peak per kubełek. Cache trzyma gotowe 2000 punktów, więc kolejne
@@ -296,5 +297,35 @@ export async function getWaveform(
     return await promise;
   } finally {
     inFlight.delete(filePath);
+  }
+}
+
+/** Maksymalna liczba utworów dekodowanych w tle po skanie biblioteki. */
+export const MAX_PRECOMPUTED_WAVEFORMS = 100;
+
+export type WaveformLoader = (
+  filePath: string,
+  durationSec?: number,
+  signal?: AbortSignal
+) => Promise<number[]>;
+
+/**
+ * Dekoduje fale dla pierwszych utworów po skanie, aby pierwsze odtworzenie nie
+ * uruchamiało FFmpeg na ścieżce krytycznej. Sekwencyjnie, z limitem i tym samym
+ * cache/inFlight co żądanie z renderera. Błędy są ignorowane — to optymalizacja.
+ */
+export async function precomputeWaveforms(
+  files: readonly Pick<MediaFile, 'path' | 'type' | 'duration'>[],
+  signal?: AbortSignal,
+  load: WaveformLoader = getWaveform
+): Promise<void> {
+  const audio = files
+    .filter(
+      (file) => file.type === 'audio' && typeof file.duration === 'number' && file.duration > 0
+    )
+    .slice(0, MAX_PRECOMPUTED_WAVEFORMS);
+  for (const file of audio) {
+    if (signal?.aborted) return;
+    await load(file.path, file.duration ?? 0, signal).catch(() => []);
   }
 }

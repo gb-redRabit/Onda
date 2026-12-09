@@ -308,3 +308,47 @@ describe('cancelAllWaveformDecodes', () => {
     expect(() => cancelAllWaveformDecodes()).not.toThrow();
   });
 });
+
+describe('precomputeWaveforms', () => {
+  it('loads only audio files with a duration, capped at the limit', async () => {
+    const { precomputeWaveforms, MAX_PRECOMPUTED_WAVEFORMS } = await load();
+    const files = [
+      { path: 'a.mp3', type: 'audio', duration: 10 },
+      { path: 'b.mp4', type: 'video', duration: 10 },
+      { path: 'c.mp3', type: 'audio', duration: 0 },
+      ...Array.from({ length: MAX_PRECOMPUTED_WAVEFORMS + 5 }, (_, index) => ({
+        path: `track-${index}.mp3`,
+        type: 'audio',
+        duration: 5
+      }))
+    ];
+    const loader = vi.fn(async () => [1]);
+
+    await precomputeWaveforms(files as never, undefined, loader);
+
+    expect(loader).toHaveBeenCalledTimes(MAX_PRECOMPUTED_WAVEFORMS);
+    expect(loader).toHaveBeenNthCalledWith(1, 'a.mp3', 10, undefined);
+    expect(loader).not.toHaveBeenCalledWith('b.mp4', expect.anything(), expect.anything());
+    expect(loader).not.toHaveBeenCalledWith('c.mp3', expect.anything(), expect.anything());
+  });
+
+  it('stops before the next file when the scan is aborted', async () => {
+    const { precomputeWaveforms } = await load();
+    const controller = new AbortController();
+    const loader = vi.fn(async () => {
+      controller.abort();
+      return [1];
+    });
+
+    await precomputeWaveforms(
+      [
+        { path: 'a.mp3', type: 'audio', duration: 1 },
+        { path: 'b.mp3', type: 'audio', duration: 1 }
+      ] as never,
+      controller.signal,
+      loader
+    );
+
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+});

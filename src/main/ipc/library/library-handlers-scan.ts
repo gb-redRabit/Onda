@@ -10,6 +10,7 @@ import {
 } from './library-scan';
 import { loadLibraryScanned, setLibraryScanned } from './library-store';
 import { sanitizeFolderPaths } from './library-handlers-paths';
+import { precomputeWaveforms } from '../media/waveform';
 
 export const MAX_SCANNED_FILES = 50000;
 
@@ -89,6 +90,9 @@ export async function runLibraryScan(
   // w trakcie zapisałoby niekompletną listę i praktycznie wyczyściło bibliotekę.
   if (!signal.aborted) {
     setLibraryScanned({ files: allFiles, folderTypes });
+    // Pierwsze odtworzenie nie powinno czekać na ffmpeg: rozłóż dekodowanie fal
+    // w tle, z tym samym cache/inFlight co żądanie z renderera.
+    void precomputeWaveforms(allFiles, signal);
     if (broadcast) broadcastToAllWindows('library:updated', { reset: true });
   }
 
