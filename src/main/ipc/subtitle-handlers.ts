@@ -8,6 +8,7 @@ import { logger } from '../../shared/logger';
 import { runCommand } from '../utils/exec';
 import { isNonNegativeInt } from '../../shared/helpers';
 import { isSafeAbsolutePath } from '../utils/validate';
+import { isReadableMediaPath } from '../media/read-access';
 import {
   readTextFileWithinBounds,
   SUBTITLE_EXTS,
@@ -65,7 +66,7 @@ export function registerSubtitleHandlers(): void {
       _event,
       filePath: string
     ): Promise<Array<{ index: number; language: string; title: string; codec: string }>> => {
-      if (!isSafeAbsolutePath(filePath)) return [];
+      if (!isSafeAbsolutePath(filePath) || !isReadableMediaPath(filePath)) return [];
       try {
         const ffprobe = (await resolveBin('ffprobe')) || 'ffprobe';
         const stdout = await runCommand(
@@ -105,7 +106,7 @@ export function registerSubtitleHandlers(): void {
       filePath: string,
       streamIndex: number
     ): Promise<{ content: string; format: string } | null> => {
-      if (!isSafeAbsolutePath(filePath)) return null;
+      if (!isSafeAbsolutePath(filePath) || !isReadableMediaPath(filePath)) return null;
       try {
         if (!isNonNegativeInt(streamIndex)) return null;
         await mkdir(getTempDir(), { recursive: true });
@@ -223,7 +224,7 @@ export function registerSubtitleHandlers(): void {
       _event,
       videoPath: string
     ): Promise<Array<{ name: string; path: string; format: string }>> => {
-      if (!isSafeAbsolutePath(videoPath)) return [];
+      if (!isSafeAbsolutePath(videoPath) || !isReadableMediaPath(videoPath)) return [];
       try {
         const dir = dirname(videoPath);
         const videoName = basename(videoPath, extname(videoPath));
@@ -253,6 +254,7 @@ export function registerSubtitleHandlers(): void {
   // napisów i pułapu rozmiaru — inaczej ten kanał czytałby dowolny plik, jaki może
   // otworzyć proces main (cookies sesji, konfiguracja, klucze).
   handleIpc('subtitles:readFile', async (_event, filePath: string): Promise<string | null> => {
+    if (!isReadableMediaPath(filePath)) return null;
     const result = await readTextFileWithinBounds(
       filePath,
       SUBTITLE_EXTS,
@@ -268,7 +270,7 @@ export function registerSubtitleHandlers(): void {
       _event,
       filePath: string
     ): Promise<Array<{ name: string; ext: string; data: number[] }>> => {
-      if (!isSafeAbsolutePath(filePath)) return [];
+      if (!isSafeAbsolutePath(filePath) || !isReadableMediaPath(filePath)) return [];
       // Trafienie w trwały cache pomija ffprobe + mkvextract/ffmpeg.
       const cached = await readCachedFonts(filePath);
       if (cached) return cached;

@@ -6,6 +6,7 @@ import { httpRequest } from './http-request';
 import { getStore } from './cover/cover-cache';
 import { decryptApiKeys } from './settings/settings-crypto';
 import { isSafeAbsolutePath } from '../utils/validate';
+import { isReadableMediaPath } from '../media/read-access';
 import { logRequestOutcome } from '../utils/request-outcome';
 import { logger } from '../../shared/logger';
 import type {
@@ -158,7 +159,7 @@ export function registerOpenSubtitlesHandlers(): void {
         const format = (fileName.split('.').pop() as string).toLowerCase();
 
         const videoPath = typeof params.videoPath === 'string' ? params.videoPath : '';
-        if (videoPath && isSafeAbsolutePath(videoPath)) {
+        if (videoPath && isSafeAbsolutePath(videoPath) && isReadableMediaPath(videoPath)) {
           const outPath = subtitleSidecarPath(videoPath, params.language || '', format);
           await mkdir(dirname(outPath), { recursive: true });
           await writeFile(outPath, file.text, 'utf-8');

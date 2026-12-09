@@ -53,6 +53,7 @@ vi.mock('../../utils/exec', () => ({
     return '';
   }
 }));
+vi.mock('../../media/read-access', () => ({ isReadableMediaPath: () => true }));
 
 const { registerSubtitleHandlers } = await import('../subtitle-handlers');
 

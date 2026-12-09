@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   responses: [] as Array<{ status: number; text: string }>,
   requests: [] as Array<{ url: string; options?: Record<string, unknown> }>,
   nextError: null as Error | null,
+  isReadableMediaPath: vi.fn(),
   writeFile: { fn: vi.fn(), real: null as unknown as (...args: unknown[]) => Promise<void> }
 }));
 
@@ -42,6 +43,9 @@ vi.mock('fs/promises', async (importOriginal) => {
   state.writeFile.real = actual.writeFile as unknown as (...args: unknown[]) => Promise<void>;
   return { ...actual, writeFile: (...args: unknown[]) => state.writeFile.fn(...args) };
 });
+vi.mock('../../media/read-access', () => ({
+  isReadableMediaPath: state.isReadableMediaPath
+}));
 
 const { napiprojektHash, napiprojektSubhash, parseNapiSubtitles, registerNapiProjektHandlers } =
   await import('../napiprojekt');
@@ -55,6 +59,10 @@ function tempDir(): string {
 
 afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  state.isReadableMediaPath.mockReset().mockReturnValue(true);
 });
 
 describe('napiprojektSubhash', () => {
@@ -158,6 +166,22 @@ describe('napiprojekt:download', () => {
     await expect(download({}, { videoPath: 'relative.mkv' })).resolves.toEqual({
       success: false,
       error: 'missing-file'
+    });
+    expect(state.requests).toHaveLength(0);
+  });
+
+  it('rejects an absolute video path outside allowed roots', async () => {
+    const check = state.handlers.get('napiprojekt:check')!;
+    const download = state.handlers.get('napiprojekt:download')!;
+    state.isReadableMediaPath.mockReturnValue(false);
+
+    await expect(check({}, { videoPath: '/secret/movie.mkv' })).resolves.toEqual({
+      found: false,
+      error: 'video-not-allowed'
+    });
+    await expect(download({}, { videoPath: '/secret/movie.mkv' })).resolves.toEqual({
+      success: false,
+      error: 'video-not-allowed'
     });
     expect(state.requests).toHaveLength(0);
   });

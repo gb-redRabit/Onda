@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   requests: [] as Array<{ url: string; options?: Record<string, unknown> }>,
   responses: [] as Array<{ status: number; text: string }>,
   keys: [] as Array<{ id: string; service: string; key: string; isActive: boolean }>,
+  isReadableMediaPath: vi.fn(),
   appVersionThrows: false,
   storeThrows: false,
   nextError: null as unknown
@@ -55,6 +56,9 @@ vi.mock('../cover/cover-cache', () => ({
 vi.mock('../settings/settings-crypto', () => ({
   decryptApiKeys: (value: unknown) => value
 }));
+vi.mock('../../media/read-access', () => ({
+  isReadableMediaPath: state.isReadableMediaPath
+}));
 
 const { registerOpenSubtitlesHandlers, normalizeOsResults, subtitleSidecarPath } =
   await import('../opensubtitles');
@@ -70,6 +74,10 @@ function result(fileId: number, language = 'pl', fileName = 'movie.pl.srt') {
     }
   };
 }
+
+beforeEach(() => {
+  state.isReadableMediaPath.mockReset().mockReturnValue(true);
+});
 
 afterEach(() => {
   state.keys = [];
@@ -339,6 +347,20 @@ describe('opensubtitles handlers', () => {
       success: true,
       content: 'subtitle body'
     });
+  });
+
+  it('returns content instead of writing outside allowed roots', async () => {
+    state.keys = [{ id: 'k1', service: 'opensubtitles', key: 'secret', isActive: true }];
+    state.isReadableMediaPath.mockReturnValue(false);
+    state.responses = [
+      { status: 200, text: JSON.stringify({ link: 'https://dl/x', file_name: 'sub.pl.srt' }) },
+      { status: 200, text: 'subtitle body' }
+    ];
+    const download = state.handlers.get('opensubtitles:download')!;
+
+    await expect(
+      download({}, { fileId: 7, videoPath: '/media/Movie.mkv', language: 'pl' })
+    ).resolves.toEqual({ success: true, content: 'subtitle body', format: 'srt' });
   });
 
   it('reports a write failure for an unusable target path', async () => {

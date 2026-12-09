@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   stat: vi.fn(),
   realpath: vi.fn(),
   readTextFileWithinBounds: vi.fn(),
+  isReadableMediaPath: vi.fn(),
   readCachedFonts: vi.fn(),
   writeCachedFonts: vi.fn(),
   fontCacheStats: vi.fn(),
@@ -75,6 +76,9 @@ vi.mock('../../utils/read-text-file', () => ({
   SUBTITLE_EXTS: ['.srt', '.ass'],
   SUBTITLE_MAX_BYTES: 2 * 1024 * 1024
 }));
+vi.mock('../../media/read-access', () => ({
+  isReadableMediaPath: state.isReadableMediaPath
+}));
 vi.mock('../font-cache', () => ({
   readCachedFonts: state.readCachedFonts,
   writeCachedFonts: state.writeCachedFonts,
@@ -112,6 +116,7 @@ beforeEach(() => {
   state.stat.mockResolvedValue({ size: 10 });
   state.realpath.mockImplementation(async (p: string) => p);
   state.readTextFileWithinBounds.mockResolvedValue({ ok: true, text: 'subs' });
+  state.isReadableMediaPath.mockReturnValue(true);
   state.readCachedFonts.mockResolvedValue(null);
   state.writeCachedFonts.mockResolvedValue(undefined);
   state.fontCacheStats.mockResolvedValue({ files: 1, bytes: 2, videos: 3 });
@@ -139,6 +144,21 @@ describe('registration and listEmbedded', () => {
     const h = await load();
     expect(await h['subtitles:listEmbedded']({}, 'relative.mp4')).toEqual([]);
     expect(state.runCommand).not.toHaveBeenCalled();
+  });
+
+  it('rejects media outside allowed roots even with a safe absolute path', async () => {
+    state.isReadableMediaPath.mockReturnValue(false);
+    const h = await load();
+
+    expect(await h['subtitles:listEmbedded']({}, 'C:/secret/a.mkv')).toEqual([]);
+    expect(await h['subtitles:extractEmbedded']({}, 'C:/secret/a.mkv', 0)).toBeNull();
+    expect(await h['subtitles:findExternal']({}, 'C:/secret/a.mkv')).toEqual([]);
+    expect(await h['subtitles:readFile']({}, 'C:/secret/a.srt')).toBeNull();
+    expect(await h['subtitles:extractAttachments']({}, 'C:/secret/a.mkv')).toEqual([]);
+
+    expect(state.runCommand).not.toHaveBeenCalled();
+    expect(state.readTextFileWithinBounds).not.toHaveBeenCalled();
+    expect(state.readCachedFonts).not.toHaveBeenCalled();
   });
 
   it('maps ffprobe streams with defaults', async () => {

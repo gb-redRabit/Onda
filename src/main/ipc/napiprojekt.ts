@@ -4,6 +4,7 @@ import { mkdir, open, writeFile } from 'fs/promises';
 import { basename, dirname, extname, join } from 'path';
 import { httpRequest } from './http-request';
 import { isSafeAbsolutePath } from '../utils/validate';
+import { isReadableMediaPath } from '../media/read-access';
 import { logRequestOutcome, isRateLimited } from '../utils/request-outcome';
 import { logger } from '../../shared/logger';
 import type {
@@ -159,7 +160,14 @@ export function registerNapiProjektHandlers(): void {
   handleIpc(
     'napiprojekt:check',
     async (_event, params: NapiProjektDownloadParams): Promise<NapiProjektCheckResult> => {
-      return cachedNapiCheck(typeof params?.videoPath === 'string' ? params.videoPath : '');
+      const videoPath = typeof params?.videoPath === 'string' ? params.videoPath : '';
+      if (!isSafeAbsolutePath(videoPath)) {
+        return { found: false, error: 'missing-file' };
+      }
+      if (!isReadableMediaPath(videoPath)) {
+        return { found: false, error: 'video-not-allowed' };
+      }
+      return cachedNapiCheck(videoPath);
     }
   );
 
@@ -167,6 +175,12 @@ export function registerNapiProjektHandlers(): void {
     'napiprojekt:download',
     async (_event, params: NapiProjektDownloadParams): Promise<NapiProjektDownloadResult> => {
       const videoPath = typeof params?.videoPath === 'string' ? params.videoPath : '';
+      if (!isSafeAbsolutePath(videoPath)) {
+        return { success: false, error: 'missing-file' };
+      }
+      if (!isReadableMediaPath(videoPath)) {
+        return { success: false, error: 'video-not-allowed' };
+      }
       const result = await loadNapiSrt(videoPath);
       if (!('srt' in result)) return { success: false, error: result.error };
       try {
