@@ -4,6 +4,8 @@ import { join } from 'node:path';
 // Minimalne pokrycie dla plików, w których błąd oznacza obejście zabezpieczeń.
 // Globalny próg w vitest jest wspólny; ten gate pilnuje, żeby jeden krytyczny
 // plik nie został „utopiony” przez resztę projektu.
+/** @typedef {'statements'|'branches'|'functions'|'lines'} Metric */
+/** @type {Array<{ file: string, statements: number, branches: number, functions: number, lines: number }>} */
 const CRITICAL = [
   {
     file: 'src/main/ipc/subtitle-handlers.ts',
@@ -104,7 +106,7 @@ for (const item of CRITICAL) {
     continue;
   }
   const row = entry[1];
-  for (const metric of ['statements', 'branches', 'functions', 'lines']) {
+  for (const metric of /** @type {Metric[]} */ (['statements', 'branches', 'functions', 'lines'])) {
     const actual = row[metric]?.pct;
     const minimum = item[metric];
     if (typeof actual !== 'number' || actual < minimum) {

@@ -146,6 +146,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Typecheck critical scripts
+        run: npm run typecheck:scripts
+
       - name: Check bundle budget
         run: npm run check:bundle-size
 

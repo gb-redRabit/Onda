@@ -5,28 +5,37 @@ import { tmpdir } from 'node:os';
 
 const DIST = join(process.cwd(), 'dist');
 
+/** @param {string} message @returns {never} */
 function fail(message) {
   console.error(`installer smoke: ${message}`);
   process.exit(1);
 }
 
+/** @param {RegExp} pattern @returns {string | null} */
 function find(pattern) {
   if (!existsSync(DIST)) fail('dist/ does not exist');
   const name = readdirSync(DIST).find((entry) => pattern.test(entry));
   return name ? join(DIST, name) : null;
 }
 
+/** @param {RegExp} pattern @param {string} label @returns {string} */
 function requireInstaller(pattern, label) {
   const file = find(pattern);
   if (!file) fail(`missing ${label}`);
   return file;
 }
 
+/** @param {string} file @param {number} minimumMb @param {string} label */
 function checkSize(file, minimumMb, label) {
   const mb = statSync(file).size / (1024 * 1024);
   if (mb < minimumMb) fail(`${label} is suspiciously small (${mb.toFixed(1)} MB)`);
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {import('node:child_process').SpawnSyncOptions} [options]
+ */
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
@@ -37,6 +46,7 @@ function run(command, args, options = {}) {
   return result;
 }
 
+/** @param {number} ms @returns {Promise<void>} */
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function smokeWindows() {
@@ -83,7 +93,7 @@ async function smokeMac() {
     if (verify.status !== 0) fail('Onda.app in the DMG has an invalid signature');
     const archs = run('lipo', ['-archs', exe]);
     if (archs.status !== 0 || !archs.stdout.includes('x86_64') || !archs.stdout.includes('arm64')) {
-      fail(`Onda.app in the DMG is not universal: ${archs.stdout.trim()}`);
+      fail(`Onda.app in the DMG is not universal: ${String(archs.stdout).trim()}`);
     }
   } finally {
     run('hdiutil', ['detach', '-force', mount]);

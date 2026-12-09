@@ -27,6 +27,7 @@
     "ipc:gen:check": "node scripts/gen-ipc.mjs --check",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
