@@ -3,16 +3,20 @@ import { resolveBin } from '../../binaries';
 import { getYtAuthConfig, cleanupYtAuthTemp } from '../../youtube/youtube-auth';
 import { buildYtArgs, type YtDlpEntry } from './youtube-utils';
 import { readNetworkArgs } from '../proxy-utils';
+import { startPinnedProxy } from '../pinned-proxy';
 
 // Uruchamia yt-dlp z zastosowanym uwierzytelnianiem i sprząta ewentualny tymczasowy plik
 // cookie po zakończeniu. Scentralizowane, aby każdy wywołujący dostawał auth + cleanup spójnie.
 export async function runYtDlp(args: string[], timeout: number): Promise<string> {
   const bin = (await resolveBin('yt-dlp')) || 'yt-dlp';
   const auth = await getYtAuthConfig();
+  const proxy = args.includes('--proxy') ? null : await startPinnedProxy();
   try {
-    return await runCommand(bin, buildYtArgs(args, auth), { timeout });
+    const finalArgs = proxy ? [...args, '--proxy', proxy.url] : args;
+    return await runCommand(bin, buildYtArgs(finalArgs, auth), { timeout });
   } finally {
     await cleanupYtAuthTemp(auth);
+    await proxy?.close();
   }
 }
 

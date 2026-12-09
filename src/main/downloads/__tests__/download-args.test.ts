@@ -14,7 +14,8 @@ const state = vi.hoisted(() => ({
   readSpeed: vi.fn(),
   addRoot: vi.fn(),
   loggerInfo: vi.fn(),
-  resolveTarget: vi.fn()
+  resolveTarget: vi.fn(),
+  startProxy: vi.fn()
 }));
 
 vi.mock('fs/promises', () => ({ mkdir: state.mkdir }));
@@ -35,6 +36,7 @@ vi.mock('../../ipc/proxy-utils', () => ({
 }));
 vi.mock('../../media/media-server', () => ({ addAllowedRoot: state.addRoot }));
 vi.mock('../../ipc/network-target', () => ({ resolveNetworkTarget: state.resolveTarget }));
+vi.mock('../../ipc/pinned-proxy', () => ({ startPinnedProxy: state.startProxy }));
 vi.mock('../../../shared/logger', () => ({
   logger: { info: state.loggerInfo, warn: vi.fn(), error: vi.fn() }
 }));
@@ -72,6 +74,11 @@ beforeEach(() => {
   state.loggerInfo.mockReset();
   state.resolveTarget.mockReset();
   state.resolveTarget.mockResolvedValue({ url: new URL('https://example.com'), addresses: [] });
+  state.startProxy.mockReset();
+  state.startProxy.mockResolvedValue({
+    url: 'http://127.0.0.1:9999',
+    close: vi.fn(async () => undefined)
+  });
 });
 
 describe('base args', () => {
@@ -141,6 +148,33 @@ describe('base args', () => {
       'https://www.youtube.com/watch?v=x'
     ]);
     expect(state.readNetwork).toHaveBeenCalledWith('youtube');
+  });
+
+  it('routes yt-dlp through a pinned-DNS proxy when no user proxy is configured', async () => {
+    state.readNetwork.mockResolvedValue([]);
+    const target = job();
+
+    const args = await buildBaseArgs(target);
+
+    expect(state.startProxy).toHaveBeenCalledWith({
+      allowPrivateNetwork: false,
+      blockLoopback: false
+    });
+    expect(args).toContain('--proxy');
+    expect(args).toContain('http://127.0.0.1:9999');
+    expect((target as { pinnedProxy?: { url: string } }).pinnedProxy?.url).toBe(
+      'http://127.0.0.1:9999'
+    );
+  });
+
+  it('keeps a user-configured proxy instead of starting the pinned proxy', async () => {
+    state.readNetwork.mockResolvedValue(['--proxy', 'socks5://127.0.0.1:1080']);
+
+    const args = await buildBaseArgs(job());
+
+    expect(state.startProxy).not.toHaveBeenCalled();
+    expect(args).toContain('socks5://127.0.0.1:1080');
+    expect(args).not.toContain('http://127.0.0.1:9999');
   });
 
   it('rejects non-http URLs before touching the filesystem', async () => {

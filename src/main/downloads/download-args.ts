@@ -8,6 +8,7 @@ import { buildSubtitleArgs } from './subtitle-args';
 import { buildSponsorBlockArgs } from './sponsorblock';
 import { readNetworkArgs, readSpeedLimitArgs } from '../ipc/proxy-utils';
 import { resolveNetworkTarget } from '../ipc/network-target';
+import { startPinnedProxy } from '../ipc/pinned-proxy';
 import { addAllowedRoot } from '../media/media-server';
 
 // Bazowa lista argumentów yt-dlp dla zadania pobierania, wyodrębniona z
@@ -127,9 +128,21 @@ export async function buildBaseArgs(job: Job): Promise<string[]> {
     );
   }
   // Proxy/User-Agent per platforma wynikają ze źródła zadania (ytdlp = YouTube).
-  base.push(
-    ...(await readNetworkArgs(job.source?.mode === 'soundcloud' ? 'soundcloud' : 'youtube'))
+  const networkArgs = await readNetworkArgs(
+    job.source?.mode === 'soundcloud' ? 'soundcloud' : 'youtube'
   );
+  base.push(...networkArgs);
+  // yt-dlp sam rozwiązuje DNS. Gdy użytkownik nie ustawił własnego proxy,
+  // kierujemy go przez lokalny proxy przypinający adresy IP (ochrona przed
+  // DNS-rebindingiem). Własne proxy użytkownika zostaje bez zmian.
+  if (!networkArgs.includes('--proxy')) {
+    const proxy = await startPinnedProxy({
+      allowPrivateNetwork,
+      blockLoopback: allowPrivateNetwork
+    });
+    job.pinnedProxy = proxy;
+    base.push('--proxy', proxy.url);
+  }
   base.push(...(await readSpeedLimitArgs()));
   base.push('--', job.url);
   return base;

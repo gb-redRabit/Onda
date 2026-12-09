@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   getYtAuthConfig: vi.fn(async () => null),
   cleanupYtAuthTemp: vi.fn(async () => undefined),
   buildYtArgs: vi.fn((args: string[]) => args),
+  startProxy: vi.fn(),
   writeCover: vi.fn(
     async (_path?: string, _source?: string): Promise<{ success: boolean; error?: string }> => ({
       success: true
@@ -59,6 +60,7 @@ vi.mock('../../youtube/youtube-auth', () => ({
   cleanupYtAuthTemp: state.cleanupYtAuthTemp
 }));
 vi.mock('../../ipc/youtube/youtube-utils', () => ({ buildYtArgs: state.buildYtArgs }));
+vi.mock('../../ipc/pinned-proxy', () => ({ startPinnedProxy: state.startProxy }));
 vi.mock('../../ipc/media/media-handlers', () => ({
   writeCoverToAudioFile: state.writeCover
 }));
@@ -104,6 +106,10 @@ beforeEach(() => {
   state.getYtAuthConfig.mockResolvedValue(null);
   state.cleanupYtAuthTemp.mockClear();
   state.buildYtArgs.mockClear();
+  state.startProxy.mockReset().mockResolvedValue({
+    url: 'http://127.0.0.1:9999',
+    close: vi.fn(async () => undefined)
+  });
   state.writeCover.mockReset();
   state.writeCover.mockResolvedValue({ success: true });
   state.acceptable = true;

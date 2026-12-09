@@ -138,6 +138,8 @@ async function runJob(job: Job): Promise<void> {
     if (jobAbortControllers.get(job.id) === runAbort) jobAbortControllers.delete(job.id);
     persist(job);
     await cleanupYtAuthTemp(auth);
+    await job.pinnedProxy?.close();
+    job.pinnedProxy = undefined;
     void pump();
   }
 }

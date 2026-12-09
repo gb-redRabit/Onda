@@ -9,6 +9,7 @@ import { runCommand } from '../utils/exec';
 import { replaceFileAtomic, safeUnlink } from '../utils/fs-atomic';
 import { isProtectedPath, isSensitivePath } from '../path-policy';
 import { getYtAuthConfig, cleanupYtAuthTemp } from '../youtube/youtube-auth';
+import { startPinnedProxy } from '../ipc/pinned-proxy';
 import { buildYtArgs } from '../ipc/youtube/youtube-utils';
 import { writeCoverToAudioFile } from '../ipc/media/media-handlers';
 import {
@@ -134,10 +135,14 @@ async function downloadSource(
     ],
     auth
   );
+  const proxy = await startPinnedProxy();
+  const sep = args.indexOf('--');
+  args.splice(sep >= 0 ? sep : args.length, 0, '--proxy', proxy.url);
   try {
     await runCommand(bin, args, { timeout: 30 * 60 * 1000 });
   } finally {
     await cleanupYtAuthTemp(auth);
+    await proxy.close();
   }
 }
 

@@ -17,6 +17,8 @@ import {
 
 export interface Job extends IpcDownloadTask {
   child?: ChildProcess;
+  /** Lokalny proxy z przypiętym DNS, żyjący przez czas zadania. */
+  pinnedProxy?: { url: string; close: () => Promise<void> };
 }
 
 export function mapFilenameTemplate(template: string): string {

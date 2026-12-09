@@ -6,7 +6,8 @@ const h = vi.hoisted(() => ({
   getYtAuthConfig: vi.fn(),
   cleanupYtAuthTemp: vi.fn(),
   buildYtArgs: vi.fn((args: string[], auth: unknown) => (auth ? [...args, '--auth'] : [...args])),
-  readNetworkArgs: vi.fn(async () => ['--proxy', 'p'])
+  readNetworkArgs: vi.fn(async () => ['--proxy', 'p']),
+  startProxy: vi.fn()
 }));
 
 vi.mock('../../../utils/exec', () => ({ runCommand: h.runCommand }));
@@ -17,6 +18,7 @@ vi.mock('../../../youtube/youtube-auth', () => ({
 }));
 vi.mock('../youtube-utils', () => ({ buildYtArgs: h.buildYtArgs }));
 vi.mock('../../proxy-utils', () => ({ readNetworkArgs: h.readNetworkArgs }));
+vi.mock('../../pinned-proxy', () => ({ startPinnedProxy: h.startProxy }));
 
 import { fetchEntryJson, fetchRangeJson, runYtDlp } from '../youtube-fetch';
 
@@ -27,15 +29,21 @@ beforeEach(() => {
   h.cleanupYtAuthTemp.mockReset().mockResolvedValue(undefined);
   h.buildYtArgs.mockClear();
   h.readNetworkArgs.mockReset().mockResolvedValue(['--proxy', 'p']);
+  h.startProxy.mockReset().mockResolvedValue({
+    url: 'http://127.0.0.1:9999',
+    close: vi.fn(async () => undefined)
+  });
 });
 
 describe('runYtDlp', () => {
   it('resolves the binary, applies auth and cleans up', async () => {
-    const result = await runYtDlp(['url'], 5000);
+    const result = await runYtDlp(['url', '--proxy', 'p'], 5000);
 
     expect(h.resolveBin).toHaveBeenCalledWith('yt-dlp');
-    expect(h.buildYtArgs).toHaveBeenCalledWith(['url'], { cookies: 'c' });
-    expect(h.runCommand).toHaveBeenCalledWith('/bin/yt-dlp', ['url', '--auth'], { timeout: 5000 });
+    expect(h.buildYtArgs).toHaveBeenCalledWith(['url', '--proxy', 'p'], { cookies: 'c' });
+    expect(h.runCommand).toHaveBeenCalledWith('/bin/yt-dlp', ['url', '--proxy', 'p', '--auth'], {
+      timeout: 5000
+    });
     expect(h.cleanupYtAuthTemp).toHaveBeenCalledWith({ cookies: 'c' });
     expect(result).toBe('stdout');
   });
@@ -43,9 +51,11 @@ describe('runYtDlp', () => {
   it('falls back to the yt-dlp command name', async () => {
     h.resolveBin.mockResolvedValue(null);
 
-    await runYtDlp([], 1);
+    await runYtDlp(['--proxy', 'p'], 1);
 
-    expect(h.runCommand).toHaveBeenCalledWith('yt-dlp', ['--auth'], { timeout: 1 });
+    expect(h.runCommand).toHaveBeenCalledWith('yt-dlp', ['--proxy', 'p', '--auth'], {
+      timeout: 1
+    });
   });
 
   it('cleans up even when the command fails', async () => {
@@ -54,6 +64,18 @@ describe('runYtDlp', () => {
 
     await expect(runYtDlp(['url'], 10)).rejects.toBe(error);
     expect(h.cleanupYtAuthTemp).toHaveBeenCalledWith({ cookies: 'c' });
+  });
+
+  it('adds a pinned-DNS proxy when the caller has no proxy', async () => {
+    const close = vi.fn(async () => undefined);
+    h.startProxy.mockResolvedValue({ url: 'http://127.0.0.1:9999', close });
+
+    await runYtDlp(['url'], 10);
+
+    expect(h.buildYtArgs).toHaveBeenCalledWith(['url', '--proxy', 'http://127.0.0.1:9999'], {
+      cookies: 'c'
+    });
+    expect(close).toHaveBeenCalled();
   });
 });
 
