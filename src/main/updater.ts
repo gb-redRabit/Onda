@@ -53,7 +53,9 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
   }
   getMainWC = getWebContents;
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Niepodpisane buildy nie mogą instalować się po cichu przy wyjściu. Aktualizacja
+  // jest pobierana, ale instalację uruchamia dopiero jawne kliknięcie użytkownika.
+  autoUpdater.autoInstallOnAppQuit = false;
   // Weryfikacja podpisu jest sterowana przez wbudowaną konfigurację kompilacji
   // (win.verifyUpdateCodeSignature + win.publisherName w electron-builder.yml),
   // którą electron-updater odczytuje automatycznie w czasie działania. Nie trzeba

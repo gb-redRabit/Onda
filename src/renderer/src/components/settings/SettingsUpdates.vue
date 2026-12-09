@@ -146,18 +146,21 @@ function onInstall(): void {
       <span class="text-sm font-mono text-base-content/50">v{{ state.current }}</span>
     </div>
 
-    <div v-if="state.status === 'available'" class="flex items-center justify-between py-1">
-      <div class="text-sm text-primary-text">
-        {{ $t('settings.updateAvailable') }} v{{ state.version }}
+    <template v-if="state.status === 'available'">
+      <div class="flex items-center justify-between py-1">
+        <div class="text-sm text-primary-text">
+          {{ $t('settings.updateAvailable') }} v{{ state.version }}
+        </div>
+        <button
+          type="button"
+          class="fx-noise flex items-center gap-1.5 px-3 py-1.5 fx-depth rounded-field bg-primary text-primary-content text-xs font-medium hover:bg-primary/90 transition-colors"
+          @click="onDownload"
+        >
+          <Download :size="14" />{{ $t('settings.downloadUpdate') }}
+        </button>
       </div>
-      <button
-        type="button"
-        class="fx-noise flex items-center gap-1.5 px-3 py-1.5 fx-depth rounded-field bg-primary text-primary-content text-xs font-medium hover:bg-primary/90 transition-colors"
-        @click="onDownload"
-      >
-        <Download :size="14" />{{ $t('settings.downloadUpdate') }}
-      </button>
-    </div>
+      <div class="text-xs text-warning pb-1">{{ $t('settings.updateUnsignedWarning') }}</div>
+    </template>
 
     <div v-else-if="state.status === 'downloading'" class="my-2">
       <div class="flex justify-between text-xs text-base-content/50 mb-1">
@@ -172,16 +175,21 @@ function onInstall(): void {
       </div>
     </div>
 
-    <div v-else-if="state.status === 'downloaded'" class="flex items-center justify-between py-1">
-      <div class="text-sm text-success">{{ $t('settings.updateReady') }} v{{ state.version }}</div>
-      <button
-        type="button"
-        class="fx-noise flex items-center gap-1.5 px-3 py-1.5 fx-depth rounded-field bg-primary text-primary-content text-xs font-medium hover:bg-primary/90 transition-colors"
-        @click="onInstall"
-      >
-        <RotateCw :size="14" />{{ $t('settings.restartInstall') }}
-      </button>
-    </div>
+    <template v-else-if="state.status === 'downloaded'">
+      <div class="flex items-center justify-between py-1">
+        <div class="text-sm text-success">
+          {{ $t('settings.updateReady') }} v{{ state.version }}
+        </div>
+        <button
+          type="button"
+          class="fx-noise flex items-center gap-1.5 px-3 py-1.5 fx-depth rounded-field bg-primary text-primary-content text-xs font-medium hover:bg-primary/90 transition-colors"
+          @click="onInstall"
+        >
+          <RotateCw :size="14" />{{ $t('settings.restartInstall') }}
+        </button>
+      </div>
+      <div class="text-xs text-warning pb-1">{{ $t('settings.updateUnsignedWarning') }}</div>
+    </template>
 
     <div v-else-if="state.status === 'not-available'" class="text-sm text-success py-1">
       {{ $t('settings.updateUpToDate') }}

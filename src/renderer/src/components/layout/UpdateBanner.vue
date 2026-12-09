@@ -37,6 +37,13 @@ function openUpdates(): void {
         </template>
       </div>
       <div
+        v-if="status !== 'downloading'"
+        data-testid="update-unsigned-warning"
+        class="text-2xs text-warning"
+      >
+        {{ $t('settings.updateUnsignedWarning') }}
+      </div>
+      <div
         v-if="status === 'downloading'"
         class="mt-1 h-1.5 rounded-full bg-base-200/(--glass-alpha) overflow-hidden"
       >

@@ -13,6 +13,8 @@
 
 **[⬇ Download the latest release](https://github.com/gb-redRabit/Onda/releases)**
 
+> **Unsigned builds:** installers are not code-signed yet. Download only from the official GitHub Releases page; Windows SmartScreen and macOS Gatekeeper will warn.
+
 [English](#english-version) &nbsp;|&nbsp; [Polski](#wersja-polska)
 
 </div>
@@ -256,6 +258,8 @@ Onda is **source-available**, not open source: you may use, modify and share it 
 ---
 
 ## Wersja polska
+
+> **Buildy bez podpisu:** instalatory nie są jeszcze podpisane cyfrowo. Pobieraj tylko z oficjalnej strony GitHub Releases; Windows SmartScreen i macOS Gatekeeper pokażą ostrzeżenie.
 
 ### Onda — lokalny odtwarzacz i pobierak multimediów, który szanuje Twój komputer
 

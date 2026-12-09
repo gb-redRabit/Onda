@@ -226,7 +226,9 @@ export default {
     updateToastAvailableTitle: 'Update available',
     updateToastAvailableMessage: 'Version {version} is ready — download it in Settings → Updates.',
     updateToastReadyTitle: 'Update ready',
-    updateToastReadyMessage: 'Version {version} will install after restart — Settings → Updates.',
+    updateToastReadyMessage: 'Version {version} is downloaded — click “Restart & install”.',
+    updateUnsignedWarning:
+      'This build is not code-signed — install only from the official Onda release.',
     general: 'General',
     generalSection: 'General',
     autoLaunch: 'Launch Onda at system startup',

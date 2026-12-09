@@ -63,6 +63,9 @@ describe('UpdateBanner', () => {
     expect(wrapper.find('[data-testid="update-banner"]').exists()).toBe(true);
     expect(wrapper.text()).toContain('settings.updateToastAvailableTitle');
     expect(wrapper.text()).toContain('settings.updateToastAvailableMessage');
+    expect(wrapper.get('[data-testid="update-unsigned-warning"]').text()).toBe(
+      'settings.updateUnsignedWarning'
+    );
   });
 
   it('downloads an available update', async () => {

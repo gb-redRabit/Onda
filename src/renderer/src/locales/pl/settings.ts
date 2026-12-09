@@ -229,7 +229,9 @@ export default {
       'Wersja {version} jest gotowa — pobierz ją w Ustawienia → Aktualizacje.',
     updateToastReadyTitle: 'Aktualizacja gotowa',
     updateToastReadyMessage:
-      'Wersja {version} zainstaluje się po restarcie — Ustawienia → Aktualizacje.',
+      'Wersja {version} jest pobrana — kliknij „Uruchom ponownie i zainstaluj”.',
+    updateUnsignedWarning:
+      'Ta wersja nie jest podpisana cyfrowo — instaluj tylko z oficjalnego wydania Onda.',
     general: 'Ogólne',
     generalSection: 'Ogólne',
     autoLaunch: 'Uruchamiaj Onda przy starcie systemu',

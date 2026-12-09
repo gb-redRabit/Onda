@@ -54,6 +54,16 @@ describe('auto updater', () => {
     expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled();
   });
 
+  it('never installs an unsigned update silently on quit', async () => {
+    appState.packaged = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    const { initAutoUpdater } = await import('../updater');
+
+    initAutoUpdater(() => null);
+
+    expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
+  });
+
   it('maps updater events to state and renderer messages', async () => {
     appState.packaged = true;
     const { initAutoUpdater, getUpdaterState } = await import('../updater');
