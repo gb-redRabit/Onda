@@ -351,4 +351,23 @@ describe('precomputeWaveforms', () => {
 
     expect(loader).toHaveBeenCalledTimes(1);
   });
+
+  it('stops when shutdown cancels all waveform decodes', async () => {
+    const { precomputeWaveforms, cancelAllWaveformDecodes } = await load();
+    const loader = vi.fn(async () => {
+      cancelAllWaveformDecodes();
+      return [1];
+    });
+
+    await precomputeWaveforms(
+      [
+        { path: 'a.mp3', type: 'audio', duration: 1 },
+        { path: 'b.mp3', type: 'audio', duration: 1 }
+      ] as never,
+      undefined,
+      loader
+    );
+
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
 });

@@ -17,6 +17,7 @@ const WAVEFORM_POINTS = 2000;
 const CACHE_VERSION = 1;
 const MAX_DECODE_MS = 10 * 60 * 1000;
 const activeWaveformChildren = new Set<ReturnType<typeof spawn>>();
+let precomputeGeneration = 0;
 // Dekodowanie waveformu to proces ffmpeg + odczyt całego pliku; bez globalnego
 // limitu kilka równoległych okładek/utworów potrafiło uruchomić kilkanaście.
 const waveformLimit = createLimiter(2);
@@ -244,6 +245,7 @@ const inFlight = new Map<string, Promise<number[]>>();
 
 /** Ubija wszystkie dekodowania waveformów przy zamykaniu aplikacji. */
 export function cancelAllWaveformDecodes(): void {
+  precomputeGeneration++;
   for (const child of activeWaveformChildren) {
     try {
       child.kill();
@@ -319,13 +321,14 @@ export async function precomputeWaveforms(
   signal?: AbortSignal,
   load: WaveformLoader = getWaveform
 ): Promise<void> {
+  const generation = ++precomputeGeneration;
   const audio = files
     .filter(
       (file) => file.type === 'audio' && typeof file.duration === 'number' && file.duration > 0
     )
     .slice(0, MAX_PRECOMPUTED_WAVEFORMS);
   for (const file of audio) {
-    if (signal?.aborted) return;
+    if (signal?.aborted || generation !== precomputeGeneration) return;
     await load(file.path, file.duration ?? 0, signal).catch(() => []);
   }
 }
