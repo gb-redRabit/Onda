@@ -69,16 +69,11 @@ async function smokeMac() {
   checkSize(dmg, 20, 'DMG');
   const mount = join(tmpdir(), `onda-dmg-smoke-${process.pid}`);
   mkdirSync(mount, { recursive: true });
-  const attach = run('hdiutil', [
-    'attach',
-    '-nobrowse',
-    '-readonly',
-    '-noverify',
-    '-acceptlicense',
-    '-mountpoint',
-    mount,
-    dmg
-  ]);
+  const attach = run(
+    'hdiutil',
+    ['attach', '-nobrowse', '-readonly', '-noverify', '-mountpoint', mount, dmg],
+    { input: 'Y\n' }
+  );
   if (attach.status !== 0) fail(`hdiutil attach exited with ${attach.status}`);
   try {
     const app = join(mount, 'Onda.app');
