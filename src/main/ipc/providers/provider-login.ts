@@ -68,6 +68,29 @@ function hasSessionCookies(cookies: Electron.Cookie[], meta: LoginMeta): boolean
 const GOOGLE_LOGIN_PROVIDERS = new Set(['gdrive']);
 const GOOGLE_SESSION_COOKIES = ['SID', 'HSID', '__Secure-1PSID', '__Secure-3PSID', 'SAPISID'];
 
+// Domeny, na które może nawigować popup logowania. Provider-specific domains
+// dochodzą z `meta.domains`; tutaj trzymamy wspólne strony logowania OAuth.
+const LOGIN_POPUP_DOMAINS = [
+  'google.com',
+  'googleusercontent.com',
+  'gstatic.com',
+  'pikpak.com',
+  'mypikpak.com',
+  'mypikpak.net'
+];
+
+function isAllowedLoginUrl(raw: string | undefined, domains: readonly string[]): boolean {
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    const host = url.hostname.toLowerCase();
+    return [...domains, ...LOGIN_POPUP_DOMAINS].some((domain) => domainMatches(host, domain));
+  } catch {
+    return false;
+  }
+}
+
 function hasGoogleSession(cookies: Electron.Cookie[]): boolean {
   return cookies.some(
     (c) =>
@@ -128,9 +151,13 @@ async function seedGoogleSession(targetPartition: string): Promise<number> {
 // Czyta access_token z localStorage okna logowania (PikPak trzyma tam sesję, nie w cookies).
 async function readAuthToken(
   win: BrowserWindow,
-  key: string
+  key: string,
+  domains: readonly string[]
 ): Promise<{ accessToken: string; refreshToken: string }> {
   try {
+    if (!isAllowedLoginUrl(win.webContents.getURL(), domains)) {
+      return { accessToken: '', refreshToken: '' };
+    }
     const raw = (await win.webContents.executeJavaScript(
       `(() => { try { return localStorage.getItem(${JSON.stringify(key)}) || ''; } catch (e) { return ''; } })()`
     )) as string;
@@ -248,18 +275,24 @@ export async function startProviderLogin(providerId: string): Promise<{
     }
   };
   app.on('browser-window-created', onWindowCreated);
-  win.webContents.setWindowOpenHandler(() => ({
-    action: 'allow',
-    overrideBrowserWindowOptions: {
-      webPreferences: {
-        partition,
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        backgroundThrottling: false
-      }
+  win.webContents.setWindowOpenHandler((details) => {
+    if (!isAllowedLoginUrl(details.url, meta.domains)) {
+      logger.warn('providers', `blocked login popup to ${details.url}`);
+      return { action: 'deny' };
     }
-  }));
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        webPreferences: {
+          partition,
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          backgroundThrottling: false
+        }
+      }
+    };
+  });
 
   const cleanupWindowTracking = (): void => {
     app.removeListener('browser-window-created', onWindowCreated);
@@ -319,7 +352,11 @@ export async function startProviderLogin(providerId: string): Promise<{
 
     // PikPak i podobne: sesja w localStorage (access_token), nie w cookies.
     if (meta.authTokenKey) {
-      const { accessToken, refreshToken } = await readAuthToken(win, meta.authTokenKey);
+      const { accessToken, refreshToken } = await readAuthToken(
+        win,
+        meta.authTokenKey,
+        meta.domains
+      );
       if (accessToken) {
         await setProviderToken(providerId, accessToken);
         if (refreshToken) await setProviderRefresh(providerId, refreshToken);

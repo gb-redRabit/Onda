@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
       const session = h.sessionFromPartition(opts?.webPreferences?.partition ?? 'default');
       this.webContents = {
         session,
+        getURL: vi.fn(() => 'https://mypikpak.com/'),
         setWindowOpenHandler: vi.fn(),
         setUserAgent: vi.fn(),
         executeJavaScript: vi.fn(async () => {
@@ -488,7 +489,9 @@ describe('timeouts and popups', () => {
     const login = await load();
     const pending = login.startProviderLogin('pikpak');
     const window = win();
-    const options = window.webContents.setWindowOpenHandler.mock.calls[0][0]();
+    const options = window.webContents.setWindowOpenHandler.mock.calls[0][0]({
+      url: 'https://mypikpak.com/login'
+    });
 
     expect(options).toMatchObject({
       action: 'allow',
@@ -504,6 +507,37 @@ describe('timeouts and popups', () => {
 
     window.close();
     await pending;
+  });
+
+  it('denies popups outside the login allowlist', async () => {
+    const login = await load();
+    const pending = login.startProviderLogin('pikpak');
+    const window = win();
+    const handler = window.webContents.setWindowOpenHandler.mock.calls[0][0];
+
+    expect(handler({ url: 'https://evil.example/oauth' })).toEqual({ action: 'deny' });
+    expect(handler({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' });
+    expect(h.loggerWarn).toHaveBeenCalledWith(
+      'providers',
+      'blocked login popup to https://evil.example/oauth'
+    );
+
+    window.close();
+    await pending;
+  });
+
+  it('does not read the provider token from an untrusted page', async () => {
+    h.jsValue = JSON.stringify({ access_token: 'TOK' });
+    const login = await load();
+    const pending = login.startProviderLogin('pikpak');
+    const window = win();
+    window.webContents.getURL.mockReturnValue('https://evil.example/');
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(window.webContents.executeJavaScript).not.toHaveBeenCalled();
+    window.close();
+    await expect(pending).resolves.toMatchObject({ success: false });
   });
 });
 

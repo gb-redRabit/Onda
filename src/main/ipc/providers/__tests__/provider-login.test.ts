@@ -26,6 +26,7 @@ const h = vi.hoisted(() => {
       }
     });
     webContents = {
+      getURL: vi.fn(() => 'https://mypikpak.com/'),
       setWindowOpenHandler: vi.fn(),
       setUserAgent: vi.fn(),
       executeJavaScript: vi.fn(async () => '')
