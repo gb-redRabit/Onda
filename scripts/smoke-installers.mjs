@@ -79,7 +79,12 @@ async function smokeMac() {
     const app = join(mount, 'Onda.app');
     const exe = join(app, 'Contents', 'MacOS', 'Onda');
     if (!existsSync(exe)) fail('Onda.app executable is missing from the DMG');
-    checkSize(exe, 20, 'Onda.app executable');
+    const verify = run('codesign', ['--verify', '--deep', '--strict', app]);
+    if (verify.status !== 0) fail('Onda.app in the DMG has an invalid signature');
+    const archs = run('lipo', ['-archs', exe]);
+    if (archs.status !== 0 || !archs.stdout.includes('x86_64') || !archs.stdout.includes('arm64')) {
+      fail(`Onda.app in the DMG is not universal: ${archs.stdout.trim()}`);
+    }
   } finally {
     run('hdiutil', ['detach', '-force', mount]);
     rmSync(mount, { recursive: true, force: true });
