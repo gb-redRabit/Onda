@@ -121,9 +121,10 @@ describe('scanDir incremental refresh', () => {
     const exactTwin = f('Song.mp4', 'video');
     const revTwin = f('Song_rev.mp4', 'video');
     const standalone = f('Music Video.mp4', 'video');
+    const oddVideo = f('Cover.bin', 'video');
 
-    const kept = filterCoverSiblingVideos([audio, exactTwin, revTwin, standalone]);
-    expect(kept.map((x) => x.name)).toEqual(['Song.MP3', 'Music Video.mp4']);
+    const kept = filterCoverSiblingVideos([audio, exactTwin, revTwin, standalone, oddVideo]);
+    expect(kept.map((x) => x.name)).toEqual(['Song.MP3', 'Music Video.mp4', 'Cover.bin']);
   });
 
   it('markSiblingVideoCovers flags audio that has a cover video (twin or _rev)', () => {
@@ -144,7 +145,9 @@ describe('scanDir incremental refresh', () => {
     const plain = f('Plain.mp3', 'audio');
     markSiblingVideoCovers([twin, rev, plain, f('Song.mp4', 'video'), f('Other_rev.mp4', 'video')]);
     expect(twin.hasCover).toBe(true);
+    expect(twin.hasVideoCover).toBe(true);
     expect(rev.hasCover).toBe(true);
+    expect(rev.hasVideoCover).toBe(true);
     expect(plain.hasCover).toBeUndefined();
   });
 });

@@ -185,4 +185,12 @@ describe('CuratorReview', () => {
 
     expect(wrapper.text()).toContain('curator.deleteFailed');
   });
+
+  it('renders without a card when the queue is empty', () => {
+    h.store.current = null;
+    h.store.files = [];
+    const wrapper = setup();
+
+    expect(wrapper.find('[data-testid="card"]').exists()).toBe(false);
+  });
 });

@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   scanDir: vi.fn(),
   readable: vi.fn(() => true),
   hashFile: vi.fn(),
+  fakeSharp: null as any,
   flags: {
     sensitive: false,
     persistence: false,
@@ -47,10 +48,24 @@ vi.mock('../../library/library-scan', () => ({
 }));
 vi.mock('../../../utils/hash', () => ({ hashFile: state.hashFile }));
 vi.mock('../../../utils/lazy-sharp', () => ({
-  loadSharp: async () => (await import('sharp')).default
+  loadSharp: async () => state.fakeSharp ?? (await import('sharp')).default
 }));
 
 import { registerCuratorHandlers } from '../curator-handlers';
+
+function fakeSharpFor(width: number, height: number) {
+  const chain: any = {};
+  chain.metadata = async () => ({});
+  chain.rotate = () => chain;
+  chain.resize = () => chain;
+  chain.grayscale = () => chain;
+  chain.raw = () => chain;
+  chain.toBuffer = async () => ({
+    data: Buffer.alloc(width * height),
+    info: { width, height }
+  });
+  return () => chain;
+}
 
 function file(path: string, type: MediaFile['type'] = 'audio'): MediaFile {
   return {
@@ -75,6 +90,7 @@ beforeEach(async () => {
   state.scanDir.mockReset();
   state.readable.mockReset().mockReturnValue(true);
   state.hashFile.mockReset().mockResolvedValue('a'.repeat(64));
+  state.fakeSharp = null;
   state.flags.sensitive = false;
   state.flags.persistence = false;
   state.flags.appData = false;
@@ -129,6 +145,21 @@ describe('curator:delete', () => {
     expect(state.trashItem).toHaveBeenCalledWith(video);
   });
 
+  it('matches the _rev video cover variant', async () => {
+    const audio = join(root, 'Song.mp3');
+    const video = join(root, 'Song_rev.mp4');
+    await writeFile(audio, 'audio');
+    await writeFile(video, 'video');
+    const handler = state.handlers.get('curator:delete')!;
+
+    const result = await handler(
+      {},
+      { paths: [audio], roots: [root], category: 'music', permanent: false }
+    );
+
+    expect(result.deleted).toEqual(expect.arrayContaining([audio, video]));
+  });
+
   it('ignores non-file entries and audio without a companion', async () => {
     const audio = join(root, 'Solo.mp3');
     const folderCover = join(root, 'Solo.mp4');
@@ -180,6 +211,9 @@ describe('curator:delete', () => {
     ).resolves.toEqual({ deleted: [], failed: [] });
     await expect(
       handler({}, { paths: [image], roots: [], category: 'image', permanent: false })
+    ).resolves.toEqual({ deleted: [], failed: [] });
+    await expect(
+      handler({}, { paths: {}, roots: {}, category: 'image', permanent: false })
     ).resolves.toEqual({ deleted: [], failed: [] });
   });
 
@@ -332,6 +366,57 @@ describe('curator:analyze', () => {
     expect(gradientResult.dhash).not.toBe('0'.repeat(16));
     expect(gradientResult.sha256).toBe('');
     expect(tinyResult.blur).toBe(0);
+  });
+
+  it('returns zero blur for images narrower than three pixels in height', async () => {
+    const sharp = (await import('sharp')).default;
+    const wide = join(root, 'wide.png');
+    await sharp({ create: { width: 10, height: 2, channels: 3, background: '#ffffff' } })
+      .png()
+      .toFile(wide);
+    const handler = state.handlers.get('curator:analyze')!;
+
+    const [result] = await handler({}, [wide]);
+
+    expect(result.blur).toBe(0);
+  });
+
+  it('keeps the analysis when hashing fails', async () => {
+    const sharp = (await import('sharp')).default;
+    const image = join(root, 'hash-fail.png');
+    await sharp({ create: { width: 10, height: 10, channels: 3, background: '#ffffff' } })
+      .png()
+      .toFile(image);
+    state.hashFile.mockRejectedValue(new Error('io'));
+    const handler = state.handlers.get('curator:analyze')!;
+
+    const [result] = await handler({}, [image]);
+
+    expect(result.sha256).toBe('');
+    expect(result.dhash).toHaveLength(16);
+  });
+
+  it('falls back to zero dimensions when metadata is missing', async () => {
+    state.fakeSharp = fakeSharpFor(9, 8);
+    const handler = state.handlers.get('curator:analyze')!;
+
+    const [result] = await handler({}, [join(root, 'fake.png')]);
+
+    expect(result.width).toBe(0);
+    expect(result.height).toBe(0);
+    expect(result.blur).toBe(0);
+  });
+
+  it('returns zero blur for buffers below the laplacian minimum', async () => {
+    const handler = state.handlers.get('curator:analyze')!;
+
+    state.fakeSharp = fakeSharpFor(2, 2);
+    const [narrow] = await handler({}, [join(root, 'narrow.png')]);
+    expect(narrow.blur).toBe(0);
+
+    state.fakeSharp = fakeSharpFor(4, 2);
+    const [short] = await handler({}, [join(root, 'short.png')]);
+    expect(short.blur).toBe(0);
   });
 
   it('skips unsafe, non-image and corrupt files', async () => {

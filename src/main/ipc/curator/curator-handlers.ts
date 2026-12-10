@@ -102,7 +102,6 @@ function laplacianVariance(data: Buffer, width: number, height: number): number 
       count++;
     }
   }
-  if (count === 0) return 0;
   const mean = sum / count;
   return sumSq / count - mean * mean;
 }

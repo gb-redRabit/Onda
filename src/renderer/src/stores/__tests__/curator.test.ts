@@ -80,6 +80,15 @@ describe('curator setup', () => {
     store.removeExtraFolder('E:/extra');
     expect(store.extraFolders).toEqual([]);
   });
+
+  it('ignores an empty dialog response', async () => {
+    state.invoke.mockResolvedValueOnce(undefined);
+    const store = useCuratorStore();
+
+    await store.addFolder();
+
+    expect(store.extraFolders).toEqual([]);
+  });
 });
 
 describe('curator review', () => {
@@ -244,7 +253,11 @@ describe('curator review', () => {
     store.shuffle = false;
     store.selectedFolders = [];
     store.extraFolders = ['E:/extra'];
-    state.invoke.mockResolvedValueOnce([file('E:/extra/a.mp3'), file('C:/music/a.mp3')]);
+    state.invoke.mockResolvedValueOnce([
+      file('E:/extra/a.mp3'),
+      file('C:/music/a.mp3'),
+      file('E:/extra/a.mp3')
+    ]);
 
     await store.start();
 
@@ -313,6 +326,44 @@ describe('curator review', () => {
     expect(store.isDuplicate('D:/photos/a.jpg')).toBe(true);
   });
 
+  it('drops unique images when only the duplicate filter is active', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyDuplicates = true;
+    state.invoke.mockResolvedValueOnce([
+      { path: 'D:/photos/a.jpg', sha256: 'a', dhash: 'one', blur: 100, width: 1, height: 1 },
+      { path: 'D:/photos/b.jpg', sha256: 'b', dhash: 'two', blur: 100, width: 1, height: 1 }
+    ]);
+
+    await store.start();
+
+    expect(store.files).toEqual([]);
+    expect(store.phase).toBe('summary');
+    expect(store.error).toBe('empty');
+  });
+
+  it('keeps only blurred images when that filter is active', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    state.invoke.mockResolvedValueOnce([
+      { path: 'D:/photos/a.jpg', sha256: 'a', dhash: 'one', blur: 10, width: 1, height: 1 },
+      { path: 'D:/photos/b.jpg', sha256: 'b', dhash: 'two', blur: 200, width: 1, height: 1 }
+    ]);
+
+    await store.start();
+
+    expect(store.files.map((item) => item.path)).toEqual(['D:/photos/a.jpg']);
+    expect(store.isBlurred('D:/photos/a.jpg')).toBe(true);
+    expect(store.isBlurred('D:/photos/b.jpg')).toBe(false);
+  });
+
   it('exposes analysis helpers for missing paths', () => {
     const store = useCuratorStore();
 
@@ -335,6 +386,11 @@ describe('curator review', () => {
     expect(store.index).toBe(0);
 
     state.invoke.mockResolvedValueOnce({ deleted: [], failed: [] });
+    await store.remove();
+    expect(store.error).toBe('delete-failed');
+    expect(store.index).toBe(0);
+
+    state.invoke.mockResolvedValueOnce({ deleted: [], failed: [{}] });
     await store.remove();
     expect(store.error).toBe('delete-failed');
     expect(store.index).toBe(0);

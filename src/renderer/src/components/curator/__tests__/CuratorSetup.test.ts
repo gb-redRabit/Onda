@@ -120,6 +120,14 @@ describe('CuratorSetup', () => {
     expect(wrapper.get('[title="/"]').text()).toContain('/');
   });
 
+  it('shows the empty-library message', () => {
+    h.library.folders = [];
+    h.store.selectedFolders = [];
+    const wrapper = setup();
+
+    expect(wrapper.text()).toContain('curator.noFolders');
+  });
+
   it('adds and removes extra folders', async () => {
     h.store.extraFolders = ['E:/extra'];
     const wrapper = setup();
