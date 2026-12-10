@@ -52,7 +52,8 @@ beforeEach(() => {
       { id: 'p2', name: 'Empty', tracks: [] }
     ],
     addToPlaylist: vi.fn(),
-    removeFromPlaylist: vi.fn()
+    removeFromPlaylist: vi.fn(),
+    createPlaylistFromTracks: vi.fn()
   });
 });
 
@@ -171,6 +172,17 @@ describe('picking playlists', () => {
       ['p2', track('D:/b.mp3')]
     ]);
     expect(state.library.removeFromPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('creates a new playlist from all tracks when a name is provided', async () => {
+    const tracks = [track('D:/a.mp3'), track('D:/b.mp3')];
+    setup({ mode: 'add', createPlaylistName: 'Greatest Hits', tracks });
+    await trigger().trigger('click');
+
+    await popup().get('[data-testid="playlist-create"]').trigger('click');
+
+    expect(state.library.createPlaylistFromTracks).toHaveBeenCalledWith('Greatest Hits', tracks);
+    expect(popup().exists()).toBe(false);
   });
 });
 

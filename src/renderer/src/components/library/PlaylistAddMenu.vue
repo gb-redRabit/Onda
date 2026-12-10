@@ -11,6 +11,8 @@ const props = withDefaults(
     tracks: MediaFile[];
     /** `toggle` pokazuje ✓ i przełącza członkostwo; `add` po prostu dodaje każdy utwór. */
     mode?: 'toggle' | 'add';
+    /** Gdy ustawione, popup oferuje utworzenie nowej playlisty o tej nazwie. */
+    createPlaylistName?: string;
     iconSize?: number;
     buttonClass?: string;
   }>(),
@@ -65,6 +67,13 @@ function pick(playlistId: string) {
   }
   open.value = false;
 }
+
+function createFromTracks() {
+  const name = props.createPlaylistName?.trim();
+  if (!name || props.tracks.length === 0) return;
+  library.createPlaylistFromTracks(name, props.tracks);
+  open.value = false;
+}
 </script>
 
 <template>
@@ -86,6 +95,20 @@ function pick(playlistId: string) {
         @click.stop
       >
         <button
+          v-if="createPlaylistName && tracks.length"
+          type="button"
+          data-testid="playlist-create"
+          class="fx-noise w-full text-left px-3 py-1.5 text-xs fx-depth rounded-field hover:bg-base-content/10 transition-colors truncate flex items-center gap-2"
+          @click="createFromTracks"
+        >
+          <Plus :size="12" class="shrink-0" />
+          {{ $t('common.newPlaylistFromAlbum', { name: createPlaylistName }) }}
+        </button>
+        <div
+          v-if="createPlaylistName && tracks.length && library.playlists.length"
+          class="my-1 border-t border-hairline"
+        />
+        <button
           v-for="p in library.playlists"
           :key="p.id"
           type="button"
@@ -97,7 +120,7 @@ function pick(playlistId: string) {
           <template v-if="mode === 'toggle'">{{ isIn(p.id) ? '✓ ' : '+ ' }}</template>{{ p.name }}
         </button>
         <div
-          v-if="library.playlists.length === 0"
+          v-if="library.playlists.length === 0 && !createPlaylistName"
           class="px-3 py-1.5 text-xs text-base-content/50 italic"
         >
           {{ $t('common.noPlaylists') }}

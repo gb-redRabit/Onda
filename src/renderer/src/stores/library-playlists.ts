@@ -43,6 +43,20 @@ export function useLibraryPlaylists() {
     return playlist;
   }
 
+  /** Tworzy playlistę od razu z całego albumu/zestawu utworów (bez duplikatów). */
+  function createPlaylistFromTracks(name: string, tracks: readonly MediaFile[]): Playlist {
+    const playlist = createPlaylist(name);
+    const seen = new Set<string>();
+    playlist.tracks = tracks.filter((track) => {
+      if (!track.path || seen.has(track.path)) return false;
+      seen.add(track.path);
+      return true;
+    });
+    playlist.updatedAt = Date.now();
+    scheduleSave();
+    return playlist;
+  }
+
   function addToPlaylist(playlistId: string, track: MediaFile) {
     const playlist = playlists.value.find((p) => p.id === playlistId);
     if (playlist) {
@@ -95,6 +109,7 @@ export function useLibraryPlaylists() {
     playlists,
     savePlaylists,
     createPlaylist,
+    createPlaylistFromTracks,
     addToPlaylist,
     removeFromPlaylist,
     reorderPlaylistTrack,

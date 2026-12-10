@@ -72,6 +72,8 @@ export default {
     showInFolder: 'Pokaż w folderze',
     addToPlaylist: 'Dodaj do playlisty',
     addTrackToPlaylist: 'Dodaj utwór do playlisty',
+    createPlaylistFromAlbum: 'Utwórz playlistę z albumu',
+    newPlaylistFromAlbum: 'Nowa playlista: {name}',
     cancel: 'Anuluj',
     save: 'Zapisz',
     delete: 'Usuń',

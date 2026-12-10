@@ -45,6 +45,7 @@ function makeDeps(playlists: LibraryMenuDeps['library']['playlists'] = []) {
     },
     library: {
       playlists,
+      createPlaylistFromTracks: vi.fn(),
       addToPlaylist: vi.fn(),
       removeFromPlaylist: vi.fn(),
       deletePlaylist: vi.fn()

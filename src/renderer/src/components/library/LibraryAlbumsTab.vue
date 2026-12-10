@@ -8,8 +8,10 @@ import { useCountLabel } from '@renderer/composables/useCountLabel';
 import AlbumCard from '@renderer/components/library/AlbumCard.vue';
 import MediaCover from '@renderer/components/MediaCover.vue';
 import { groupLabel } from '@renderer/utils/libraryLabels';
+import { useLibraryContextMenu } from '@renderer/composables/useLibraryContextMenu';
 
 const { trackCount } = useCountLabel();
+const { showAlbumMenu } = useLibraryContextMenu();
 
 const props = defineProps<{
   albums: Array<[string, MediaFile[]]>;
@@ -151,6 +153,9 @@ onUnmounted(() => grid.destroy());
               v-activate
               class="flex items-center gap-3 px-4 py-2 hover:bg-base-100 border border-transparent hover:border-hairline hover:shadow-sm rounded-field transition cursor-pointer h-full mx-2"
               @click="emit('playTracks', sortedAlbums[v.index][1])"
+              @contextmenu.prevent="
+                showAlbumMenu($event, sortedAlbums[v.index][0], sortedAlbums[v.index][1])
+              "
             >
               <div
                 class="w-10 h-10 rounded-field overflow-hidden bg-base-200 border border-hairline shrink-0 flex items-center justify-center"

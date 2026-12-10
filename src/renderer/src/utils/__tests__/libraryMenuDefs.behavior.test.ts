@@ -79,6 +79,7 @@ beforeEach(() => {
   };
   state.library = {
     playlists: [playlist('p1', [track('a')]), playlist('p2', [])],
+    createPlaylistFromTracks: vi.fn(),
     addToPlaylist: vi.fn(),
     removeFromPlaylist: vi.fn(),
     deletePlaylist: vi.fn()
@@ -284,14 +285,19 @@ describe('album menu', () => {
     const menu = albumMenu('Album X', tracks);
     expect(menu.defs.map((d) => d.label)).toEqual([
       'common.playAlbum (2)',
+      'common.createPlaylistFromAlbum',
       'common.addAllToQueue',
       'ctx.musicBrainzAlbum',
       'ctx.showInExplorer',
       'explorer.copyPath'
     ]);
     expect(byLabel(menu.defs, 'explorer.copyPath')!.when?.(menu.ctx)).toBe(true);
+    expect(byLabel(menu.defs, 'common.createPlaylistFromAlbum')!.when?.(menu.ctx)).toBe(true);
+    byLabel(menu.defs, 'common.createPlaylistFromAlbum')!.action?.(menu.ctx);
+    expect(state.library.createPlaylistFromTracks).toHaveBeenCalledWith('Album X', tracks);
     const empty = albumMenu('Empty', []);
     expect(byLabel(empty.defs, 'explorer.copyPath')!.when?.(empty.ctx)).toBe(false);
+    expect(byLabel(empty.defs, 'common.createPlaylistFromAlbum')!.when?.(empty.ctx)).toBe(false);
   });
 
   it('plays, queues and searches the album', async () => {

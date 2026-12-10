@@ -54,6 +54,20 @@ describe('createPlaylist', () => {
   });
 });
 
+describe('createPlaylistFromTracks', () => {
+  it('creates a named playlist with unique tracks in order', () => {
+    const store = useLibraryPlaylists();
+    const a = track('/a.mp3');
+    const b = track('/b.mp3');
+
+    const playlist = store.createPlaylistFromTracks('Album', [a, b, a]);
+
+    expect(playlist.name).toBe('Album');
+    expect(playlist.tracks.map((t) => t.path)).toEqual(['/a.mp3', '/b.mp3']);
+    expect(store.playlists.value).toEqual([playlist]);
+  });
+});
+
 describe('playlist mutations', () => {
   it('adds unique tracks and bumps updatedAt', () => {
     const store = useLibraryPlaylists();

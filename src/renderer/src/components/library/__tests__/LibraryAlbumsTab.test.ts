@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
     return `label:${name}`;
   }),
   t: vi.fn((key: string) => key),
+  showAlbumMenu: vi.fn(),
   listOptions: null as any,
   rowOptions: null as any
 }));
@@ -29,6 +30,9 @@ vi.mock('@renderer/composables/useCountLabel', () => ({
   useCountLabel: () => ({ trackCount: state.trackCount })
 }));
 vi.mock('@renderer/utils/libraryLabels', () => ({ groupLabel: state.groupLabel }));
+vi.mock('@renderer/composables/useLibraryContextMenu', () => ({
+  useLibraryContextMenu: () => ({ showAlbumMenu: state.showAlbumMenu })
+}));
 vi.mock('@renderer/composables/useVirtualGrid', () => ({
   useVirtualGrid: () => ({
     cols: state.cols,
@@ -118,6 +122,7 @@ beforeEach(() => {
   state.trackCount.mockClear();
   state.groupLabel.mockClear();
   state.t.mockClear();
+  state.showAlbumMenu.mockClear();
   state.listOptions = null;
   state.rowOptions = null;
 });
@@ -243,6 +248,13 @@ describe('list mode', () => {
     await wrapper!.findAll('div[style*="translateY"]')[0].find('div').trigger('click');
     expect(wrapper!.emitted('playTracks')?.[0]?.[0]).toHaveLength(1);
     expect(state.groupLabel).toHaveBeenCalledWith('Alpha', expect.any(Function));
+  });
+
+  it('opens the album context menu from a row', async () => {
+    mountTab();
+    await wrapper!.findAll('div[style*="translateY"]')[0].find('div').trigger('contextmenu');
+
+    expect(state.showAlbumMenu).toHaveBeenCalledWith(expect.any(Event), 'Alpha', expect.any(Array));
   });
 
   it('falls back to the unknown artist label', () => {

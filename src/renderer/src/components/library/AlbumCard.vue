@@ -76,6 +76,7 @@ function onDragStart(e: DragEvent) {
       >
         <PlaylistAddMenu
           :tracks="tracks"
+          :create-playlist-name="name"
           mode="add"
           button-class="w-7 h-7 rounded-full bg-neutral/60 backdrop-blur-sm text-neutral-content hover:bg-neutral/80 flex items-center justify-center fx-depth"
         />

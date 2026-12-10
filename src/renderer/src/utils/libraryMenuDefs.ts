@@ -162,10 +162,19 @@ export function createLibraryMenuDefs(deps: LibraryMenuDeps) {
   }
 
   function albumMenu(name: string, tracks: MediaFile[]) {
+    const audioTracks = tracks.filter((track) => track.type === 'audio');
     const defs: ContextMenuAction<AlbumCtx>[] = [
       {
         label: t('common.playAlbum') + ` (${tracks.length})`,
         action: (c) => playFirst(c.tracks)
+      },
+      {
+        label: t('common.createPlaylistFromAlbum'),
+        when: () => audioTracks.length > 0,
+        action: (c) => {
+          const list = c.tracks.filter((track) => track.type === 'audio');
+          if (list.length) library.createPlaylistFromTracks(c.name, list);
+        }
       },
       {
         label: t('common.addAllToQueue'),

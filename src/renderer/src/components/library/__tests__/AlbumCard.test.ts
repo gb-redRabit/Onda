@@ -26,7 +26,7 @@ const CoverStub = {
 };
 const PlaylistStub = {
   name: 'PlaylistAddMenu',
-  props: ['tracks', 'mode', 'buttonClass'],
+  props: ['tracks', 'mode', 'createPlaylistName', 'buttonClass'],
   template: '<div data-testid="playlist-add" />'
 };
 
@@ -167,6 +167,7 @@ describe('interactions', () => {
     const menu = wrapper!.findComponent(PlaylistStub);
     expect(menu.props('tracks')).toEqual(tracks);
     expect(menu.props('mode')).toBe('add');
+    expect(menu.props('createPlaylistName')).toBe('Greatest Hits');
   });
 });
 
