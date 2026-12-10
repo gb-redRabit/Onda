@@ -38,7 +38,9 @@ const USER_AGENT = `Onda v${appVersion}`;
 async function resolveKey(): Promise<string | undefined> {
   try {
     const store = await getStore();
-    const decrypted = decryptApiKeys(store.get('apiKeys') as Parameters<typeof decryptApiKeys>[0]);
+    const decrypted = await decryptApiKeys(
+      store.get('apiKeys') as Parameters<typeof decryptApiKeys>[0]
+    );
     const entry = decrypted?.keys?.find(
       (k) => k.service === 'opensubtitles' && k.isActive && k.key
     );

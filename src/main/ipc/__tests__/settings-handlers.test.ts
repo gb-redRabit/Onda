@@ -15,10 +15,10 @@ const state = vi.hoisted(() => {
     dropped: [] as string[],
     getStore: vi.fn(),
     sanitize: vi.fn(),
-    encryptionStatus: vi.fn(() => ({ available: true })),
-    encryptApiKeys: vi.fn((keys: unknown) => ({ encrypted: keys })),
-    decryptApiKeys: vi.fn((keys: unknown) => ({ decrypted: keys })),
-    maskApiKeys: vi.fn((keys: unknown) => ({ masked: keys })),
+    encryptionStatus: vi.fn(async () => ({ available: true })),
+    encryptApiKeys: vi.fn(async (keys: unknown) => ({ encrypted: keys })),
+    decryptApiKeys: vi.fn(async (keys: unknown) => ({ decrypted: keys })),
+    maskApiKeys: vi.fn(async (keys: unknown) => ({ masked: keys })),
     mergeApiKeys: vi.fn((incoming: unknown, stored: unknown) => ({ incoming, stored })),
     encryptProxy: vi.fn(),
     maskProxy: vi.fn(),
@@ -162,8 +162,8 @@ beforeEach(() => {
 });
 
 describe('secret storage and get', () => {
-  it('reports encryption status', () => {
-    expect(handler('settings:secretStorageStatus')({})).toEqual({ available: true });
+  it('reports encryption status', async () => {
+    await expect(handler('settings:secretStorageStatus')({})).resolves.toEqual({ available: true });
   });
 
   it('returns sanitized settings with masked secrets', async () => {

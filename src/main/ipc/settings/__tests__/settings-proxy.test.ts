@@ -5,7 +5,9 @@ const mocks = vi.hoisted(() => {
   class SecretStorageUnavailableError extends Error {}
   return {
     SecretStorageUnavailableError,
-    encryptSecret: vi.fn((value: string) => (value.startsWith('enc:') ? value : `enc:${value}`))
+    encryptSecret: vi.fn(async (value: string) =>
+      value.startsWith('enc:') ? value : `enc:${value}`
+    )
   };
 });
 
@@ -69,38 +71,38 @@ describe('proxy password handling', () => {
     expect(value.proxySoundcloud?.password).toBeUndefined();
   });
 
-  it('encrypts plain passwords, leaves masks and already encrypted values', () => {
+  it('encrypts plain passwords, leaves masks and already encrypted values', async () => {
     const value = network({
       proxy: { password: 'new' },
       proxyYoutube: { password: PROXY_PASSWORD_MASK },
       proxySoundcloud: { password: 'enc:old' }
     });
-    encryptProxyPasswords(value);
+    await encryptProxyPasswords(value);
     expect(value.proxy?.password).toBe('enc:new');
     expect(value.proxyYoutube?.password).toBe(PROXY_PASSWORD_MASK);
     expect(value.proxySoundcloud?.password).toBe('enc:old');
   });
 
-  it('drops the password when secure storage is unavailable', () => {
-    mocks.encryptSecret.mockImplementationOnce(() => {
+  it('drops the password when secure storage is unavailable', async () => {
+    mocks.encryptSecret.mockImplementationOnce(async () => {
       throw new mocks.SecretStorageUnavailableError();
     });
     const value = network({ proxy: { password: 'plain' } });
-    expect(() => encryptProxyPasswords(value)).not.toThrow();
+    await expect(encryptProxyPasswords(value)).resolves.toBeUndefined();
     expect(value.proxy?.password).toBe('');
   });
 });
 
 describe('proxy password edge branches', () => {
-  it('does nothing without a network object', () => {
+  it('does nothing without a network object', async () => {
     expect(() => maskProxyPasswords(undefined)).not.toThrow();
     expect(() => restoreProxyPasswords(undefined, network())).not.toThrow();
     expect(() => stripProxyPasswords(undefined)).not.toThrow();
-    expect(() => encryptProxyPasswords(undefined)).not.toThrow();
+    await expect(encryptProxyPasswords(undefined)).resolves.toBeUndefined();
     expect(mocks.encryptSecret).not.toHaveBeenCalled();
   });
 
-  it('skips missing, empty and non-string passwords', () => {
+  it('skips missing, empty and non-string passwords', async () => {
     const value = {
       proxy: {},
       proxyYoutube: { password: '' },
@@ -108,7 +110,7 @@ describe('proxy password edge branches', () => {
     } as unknown as NetworkSettings;
     maskProxyPasswords(value);
     expect(value.proxyYoutube?.password).toBe('');
-    encryptProxyPasswords(value);
+    await encryptProxyPasswords(value);
     expect(mocks.encryptSecret).not.toHaveBeenCalled();
   });
 
@@ -122,11 +124,11 @@ describe('proxy password edge branches', () => {
     expect(incoming.proxyYoutube?.password).toBeUndefined();
   });
 
-  it('rethrows unexpected encryption failures', () => {
-    mocks.encryptSecret.mockImplementationOnce(() => {
+  it('rethrows unexpected encryption failures', async () => {
+    mocks.encryptSecret.mockImplementationOnce(async () => {
       throw new Error('boom');
     });
     const value = network({ proxy: { password: 'plain' } });
-    expect(() => encryptProxyPasswords(value)).toThrow('boom');
+    await expect(encryptProxyPasswords(value)).rejects.toThrow('boom');
   });
 });

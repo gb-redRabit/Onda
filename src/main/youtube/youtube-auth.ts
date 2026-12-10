@@ -192,7 +192,7 @@ export async function importCookiesFromFile(
     const normalized = content.replace(/\r?\n/g, eol);
     let stored = normalized;
     try {
-      stored = encryptSecret(normalized);
+      stored = await encryptSecret(normalized);
     } catch (e) {
       logger.warn('ytauth', 'imported cookies stored without safeStorage encryption', e);
     }
@@ -217,7 +217,7 @@ export async function exportCookiesToFile(
     // Zapis przez `writeFileRestricted` zamiast `copyFile`: eksport zawiera sesję
     // YouTube, więc plik od razu dostaje 0600/ACL i nie powstaje kopia z luźnymi uprawnieniami.
     const raw = await readFile(cookiesFilePath(), 'utf-8');
-    const content = decryptSecret(raw);
+    const content = await decryptSecret(raw);
     if (content.startsWith('onda-enc:v1:')) {
       throw new Error('Stored cookies cannot be decrypted');
     }

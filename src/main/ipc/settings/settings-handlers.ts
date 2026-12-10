@@ -42,10 +42,10 @@ const MAX_SETTINGS_IMPORT_BYTES = 5 * 1024 * 1024;
  *
  * Zwraca, czy klucze zostały zapisane.
  */
-function encryptKeysOrDrop(payload: Partial<AppSettings>): boolean {
+async function encryptKeysOrDrop(payload: Partial<AppSettings>): Promise<boolean> {
   if (!payload.apiKeys) return true;
   try {
-    payload.apiKeys = encryptApiKeys(payload.apiKeys);
+    payload.apiKeys = await encryptApiKeys(payload.apiKeys);
     return true;
   } catch (e) {
     if (!(e instanceof SecretStorageUnavailableError)) throw e;
@@ -57,14 +57,14 @@ function encryptKeysOrDrop(payload: Partial<AppSettings>): boolean {
 export function registerSettingsHandlers(): void {
   // Raportowane do panelu kluczy API, aby użytkownik dowiedział się, że platforma nie może
   // chronić sekretu, zanim go wklei, a nie po zaufaniu, że został zapisany.
-  handleIpc('settings:secretStorageStatus', () => encryptionStatus());
+  handleIpc('settings:secretStorageStatus', async () => encryptionStatus());
 
   handleIpc('settings:get', async (): Promise<Partial<AppSettings>> => {
     try {
       const store = await getStore();
       const { sanitized } = sanitizeSettings(store.store || {});
       // Sekrety nie opuszczają procesu main — renderer dostaje tylko podgląd.
-      if (sanitized.apiKeys) sanitized.apiKeys = maskApiKeys(sanitized.apiKeys);
+      if (sanitized.apiKeys) sanitized.apiKeys = await maskApiKeys(sanitized.apiKeys);
       maskProxyPasswords(sanitized.network);
       return sanitized;
     } catch (e) {
@@ -87,15 +87,15 @@ export function registerSettingsHandlers(): void {
       // oznacza „nie zmieniaj" — przywróć zapisaną wartość po `id` zamiast zapisywać ''.
       if (sanitized.apiKeys) {
         const storedKeys = sanitizeSettings(store.store || {}).sanitized.apiKeys;
-        const decryptedStored = storedKeys ? decryptApiKeys(storedKeys) : undefined;
+        const decryptedStored = storedKeys ? await decryptApiKeys(storedKeys) : undefined;
         sanitized.apiKeys = mergeApiKeys(sanitized.apiKeys, decryptedStored);
       }
       // Hasła proxy również nie wróciły z renderera (maska) — przywróć zapisane.
       const storedNetwork = sanitizeSettings(store.store || {}).sanitized.network;
       restoreProxyPasswords(sanitized.network, storedNetwork);
-      encryptProxyPasswords(sanitized.network);
+      await encryptProxyPasswords(sanitized.network);
       const previousAppearance = sanitizeSettings(store.store || {}).sanitized.appearance;
-      const secretSaved = encryptKeysOrDrop(sanitized);
+      const secretSaved = await encryptKeysOrDrop(sanitized);
       // Jeden zapis zamiast N osobnych `store.set` — każde `set` re-szyfrowało cały
       // config (pbkdf2Sync) i synchronicznie przepisywało plik na wątku głównym.
       store.store = { ...(store.store || {}), ...sanitized };
@@ -201,7 +201,7 @@ export function registerSettingsHandlers(): void {
         const toPersist: Partial<AppSettings> = { ...sanitized };
         // Import nie może wnieść haseł proxy jawnym tekstem (eksport ich nie zawiera).
         stripProxyPasswords(toPersist.network);
-        const keysStored = encryptKeysOrDrop(toPersist);
+        const keysStored = await encryptKeysOrDrop(toPersist);
         const store = await getStore();
         // Jeden zapis zamiast N `store.set`: każde pojedyncze `set` re-szyfrowało
         // cały config (pbkdf2Sync) i synchronicznie przepisywało plik.
@@ -219,7 +219,7 @@ export function registerSettingsHandlers(): void {
         // Zwróć klucze zamaskowane (bez sekretów) — renderer nigdy ich nie potrzebuje;
         // przy kolejnym zapisie puste `key` zachowa zapisaną wartość (mergeApiKeys).
         const data: Partial<AppSettings> = { ...toPersist };
-        if (data.apiKeys) data.apiKeys = maskApiKeys(data.apiKeys);
+        if (data.apiKeys) data.apiKeys = await maskApiKeys(data.apiKeys);
         if (!keysStored) {
           return {
             success: false,

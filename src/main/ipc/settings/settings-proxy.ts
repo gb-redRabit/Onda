@@ -45,14 +45,14 @@ export function stripProxyPasswords(network: NetworkSettings | undefined): void 
  * Szyfruje hasła proxy przed zapisem. Gdy keyring jest niedostępny, zostaje
  * dotychczasowe zachowanie (electron-store) zamiast blokowania całego zapisu.
  */
-export function encryptProxyPasswords(network: NetworkSettings | undefined): void {
+export async function encryptProxyPasswords(network: NetworkSettings | undefined): Promise<void> {
   if (!network) return;
   for (const key of PROXY_KEYS) {
     const proxy = network[key];
     if (!proxy || typeof proxy.password !== 'string' || !proxy.password) continue;
     if (proxy.password === PROXY_PASSWORD_MASK) continue;
     try {
-      proxy.password = encryptSecret(proxy.password);
+      proxy.password = await encryptSecret(proxy.password);
     } catch (e) {
       if (!(e instanceof SecretStorageUnavailableError)) throw e;
       // Nie zostawiamy hasła w store, gdy keyring jest niedostępny: electron-store

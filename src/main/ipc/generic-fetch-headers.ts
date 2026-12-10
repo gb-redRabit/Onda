@@ -40,7 +40,9 @@ export function maskHeaders(
 async function resolveApiKey(apiKeyId: string): Promise<string | undefined> {
   try {
     const store = await getStore();
-    const decrypted = decryptApiKeys(store.get('apiKeys') as Parameters<typeof decryptApiKeys>[0]);
+    const decrypted = await decryptApiKeys(
+      store.get('apiKeys') as Parameters<typeof decryptApiKeys>[0]
+    );
     const entry = decrypted?.keys?.find((k) => k.id === apiKeyId && k.isActive);
     return entry?.key || undefined;
   } catch (e) {

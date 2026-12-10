@@ -36,7 +36,7 @@ async function readStoredCookies(): Promise<string | null> {
   try {
     const raw = await readFile(cookiesFilePath(), 'utf-8');
     if (!raw) return null;
-    const plain = decryptSecret(raw);
+    const plain = await decryptSecret(raw);
     // decryptSecret zwraca zapisany ciphertext, gdy odszyfrowanie się nie uda —
     // nie podawaj go dalej jako cookies.
     return plain.startsWith('onda-enc:v1:') ? null : plain;
@@ -160,7 +160,7 @@ export async function exportSessionCookies(): Promise<boolean> {
     if (content === null) return false;
     let stored = content;
     try {
-      stored = encryptSecret(content);
+      stored = await encryptSecret(content);
     } catch (e) {
       // Brak keyringu: zachowaj dotychczasowe zachowanie (plik 0600/ACL), ale
       // nie blokuj logowania.

@@ -39,7 +39,10 @@ async function readKeys(): Promise<Map<string, StoredKey>> {
   const entries = (sanitized.apiKeys?.keys || []) as StoredKey[];
   const map = new Map<string, StoredKey>();
   for (const entry of entries) {
-    map.set(entry.id, { ...entry, key: entry.key ? decryptSecret(entry.key) : '' });
+    map.set(entry.id, {
+      ...entry,
+      key: entry.key ? await decryptSecret(entry.key) : ''
+    });
   }
   return map;
 }

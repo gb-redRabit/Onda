@@ -14,7 +14,7 @@ async function decrypt(value: string): Promise<string> {
   if (!value) return '';
   try {
     const { decryptSecret } = await import('../settings/settings-crypto');
-    return decryptSecret(value);
+    return await decryptSecret(value);
   } catch {
     return value;
   }
@@ -43,7 +43,7 @@ async function writeField(
   try {
     const { getStore } = await import('../cover/cover-cache');
     const { encryptSecret } = await import('../settings/settings-crypto');
-    const encrypted = encryptSecret(typeof value === 'string' ? value.slice(0, 8192) : '');
+    const encrypted = await encryptSecret(typeof value === 'string' ? value.slice(0, 8192) : '');
     const store = await getStore();
     const all = (store.get('providerCredentials') as CredMap | undefined) || {};
     all[providerId] = { ...all[providerId], [field]: encrypted };

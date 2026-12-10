@@ -30,9 +30,9 @@ export class SecretStorageUnavailableError extends Error {
   }
 }
 
-export function encryptionStatus(): SecretStorageStatus {
+export async function encryptionStatus(): Promise<SecretStorageStatus> {
   if (cached) return cached;
-  cached = resolveStatus();
+  cached = await resolveStatus();
   return cached;
 }
 
@@ -41,12 +41,12 @@ export function __resetEncryptionStatusCache(): void {
   cached = null;
 }
 
-function resolveStatus(): SecretStorageStatus {
+async function resolveStatus(): Promise<SecretStorageStatus> {
   let available: boolean;
   try {
-    available = safeStorage.isEncryptionAvailable();
+    available = await safeStorage.isAsyncEncryptionAvailable();
   } catch (e) {
-    logger.warn('settings', 'safeStorage.isEncryptionAvailable threw', e);
+    logger.warn('settings', 'safeStorage.isAsyncEncryptionAvailable threw', e);
     return 'unavailable';
   }
   if (!available) return 'unavailable';
@@ -72,10 +72,10 @@ function warnOnce(text: string): void {
   recordWarning(text);
 }
 
-export function encryptSecret(plain: string): string {
+export async function encryptSecret(plain: string): Promise<string> {
   if (plain.startsWith(PREFIX)) return plain;
 
-  const status = encryptionStatus();
+  const status = await encryptionStatus();
   if (status === 'unavailable') {
     // Zapisanie wartości jako oznaczonego plaintextu umieściłoby klucz w pliku
     // ustawień jawnie. Odmowa to jedyny sposób, by użytkownik dowiedział się, że jego klucz
@@ -94,19 +94,23 @@ export function encryptSecret(plain: string): string {
   }
 
   try {
-    return PREFIX + safeStorage.encryptString(plain).toString('base64');
+    return PREFIX + (await safeStorage.encryptStringAsync(plain)).toString('base64');
   } catch (e) {
     // Szyfrowania, które rzuca wyjątek, nie da się naprawić przez zapisanie wartości.
-    logger.warn('settings', 'safeStorage.encryptString failed', e);
+    logger.warn('settings', 'safeStorage.encryptStringAsync failed', e);
     warnOnce('Encrypting the API key failed, so it was not saved.');
     throw new SecretStorageUnavailableError();
   }
 }
 
-export function decryptSecret(stored: string): string {
+export async function decryptSecret(stored: string): Promise<string> {
   if (stored.startsWith(PREFIX)) {
     try {
-      return safeStorage.decryptString(Buffer.from(stored.slice(PREFIX.length), 'base64'));
+      const encrypted = Buffer.from(stored.slice(PREFIX.length), 'base64');
+      let decrypted = await safeStorage.decryptStringAsync(encrypted);
+      // Keychain mógł zostać obrócony; drugie wywołanie zwraca już nowy tekst.
+      if (decrypted.shouldReEncrypt) decrypted = await safeStorage.decryptStringAsync(encrypted);
+      return decrypted.result;
     } catch (e) {
       // Wartości zapisanej przez inny keychain systemowy lub po zresetowaniu keyringu
       // nie da się odczytać. Zwrócenie szyfrogramu powstrzymuje użytkownika przed
@@ -122,18 +126,24 @@ export function decryptSecret(stored: string): string {
   return stored;
 }
 
-export function encryptApiKeys(apiKeys: ApiKeySettings | undefined): ApiKeySettings | undefined {
+export async function encryptApiKeys(
+  apiKeys: ApiKeySettings | undefined
+): Promise<ApiKeySettings | undefined> {
   if (!apiKeys) return apiKeys;
-  return {
-    keys: (apiKeys.keys || []).map((k) => ({ ...k, key: encryptSecret(k.key) }))
-  };
+  const keys = await Promise.all(
+    (apiKeys.keys || []).map(async (k) => ({ ...k, key: await encryptSecret(k.key) }))
+  );
+  return { keys };
 }
 
-export function decryptApiKeys(apiKeys: ApiKeySettings | undefined): ApiKeySettings | undefined {
+export async function decryptApiKeys(
+  apiKeys: ApiKeySettings | undefined
+): Promise<ApiKeySettings | undefined> {
   if (!apiKeys) return apiKeys;
-  return {
-    keys: (apiKeys.keys || []).map((k) => ({ ...k, key: decryptSecret(k.key) }))
-  };
+  const keys = await Promise.all(
+    (apiKeys.keys || []).map(async (k) => ({ ...k, key: await decryptSecret(k.key) }))
+  );
+  return { keys };
 }
 
 /**
@@ -141,18 +151,21 @@ export function decryptApiKeys(apiKeys: ApiKeySettings | undefined): ApiKeySetti
  * wartości zwracamy tylko `preview` (pierwsze znaki) do celów UI; pole `key`
  * jest puste, więc kompromitacja renderera nie daje surowych sekretów.
  */
-export function maskApiKeys(apiKeys: ApiKeySettings | undefined): ApiKeySettings | undefined {
+export async function maskApiKeys(
+  apiKeys: ApiKeySettings | undefined
+): Promise<ApiKeySettings | undefined> {
   if (!apiKeys) return apiKeys;
-  return {
-    keys: (apiKeys.keys || []).map((k) => {
-      const plain = decryptSecret(k.key);
+  const keys = await Promise.all(
+    (apiKeys.keys || []).map(async (k) => {
+      const plain = await decryptSecret(k.key);
       return {
         ...k,
         key: '',
         preview: plain ? `${plain.slice(0, 4)}…` : ''
       };
     })
-  };
+  );
+  return { keys };
 }
 
 /**

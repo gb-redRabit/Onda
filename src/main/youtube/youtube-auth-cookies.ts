@@ -33,7 +33,7 @@ export function hasSessionCookies(cookies: Electron.Cookie[], host?: string): El
 export async function isValidCookieFileAt(path?: string): Promise<boolean> {
   if (!path) return false;
   try {
-    const content = decryptSecret(await readFile(path, 'utf-8'));
+    const content = await decryptSecret(await readFile(path, 'utf-8'));
     if (content.startsWith('onda-enc:v1:')) return false;
     return isValidCookieFile(content);
   } catch {

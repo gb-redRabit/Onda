@@ -23,10 +23,10 @@ interface NetworkSettingsLike {
 export type ProxyScope = 'youtube' | 'soundcloud' | 'generic';
 
 // Buduje argumenty `--proxy` yt-dlp z zapisanych ustawień sieci.
-function proxyToArgs(proxy: ProxyConfig | undefined | null): string[] {
+async function proxyToArgs(proxy: ProxyConfig | undefined | null): Promise<string[]> {
   if (!proxy || !proxy.enabled || !proxy.host) return [];
   const scheme = proxy.type === 'socks5' ? 'socks5' : 'http';
-  const password = proxy.password ? decryptSecret(proxy.password) : undefined;
+  const password = proxy.password ? await decryptSecret(proxy.password) : undefined;
   const auth = proxy.username ? `${proxy.username}${password ? `:${password}` : ''}@` : '';
   const port = proxy.port && proxy.port > 0 ? `:${proxy.port}` : '';
   return ['--proxy', `${scheme}://${auth}${proxy.host}${port}`];

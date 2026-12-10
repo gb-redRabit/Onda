@@ -10,23 +10,23 @@ import type { ApiKeySettings } from '../../../shared/types/settings';
 const plain = (v: string) => `onda-plain:v1:${v}`;
 
 describe('maskApiKeys', () => {
-  it('strips the secret and exposes only a short preview', () => {
+  it('strips the secret and exposes only a short preview', async () => {
     const stored: ApiKeySettings = {
       keys: [
         { id: 'a', name: 'A', service: 'generic', key: plain('sk-abcdef123456'), isActive: true }
       ]
     };
-    const masked = maskApiKeys(stored)!;
+    const masked = (await maskApiKeys(stored))!;
     expect(masked.keys[0].key).toBe('');
     expect(masked.keys[0].preview).toBe('sk-a…');
     expect(JSON.stringify(masked)).not.toContain('abcdef123456');
   });
 
-  it('handles an empty key', () => {
+  it('handles an empty key', async () => {
     const stored: ApiKeySettings = {
       keys: [{ id: 'a', name: 'A', service: 'generic', key: '', isActive: true }]
     };
-    expect(maskApiKeys(stored)!.keys[0].preview).toBe('');
+    expect((await maskApiKeys(stored))!.keys[0].preview).toBe('');
   });
 });
 
