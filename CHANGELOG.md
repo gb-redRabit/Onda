@@ -8,6 +8,34 @@ na `main` wersję ostatnio opublikowanego release'a; wersję podnosi wyłącznie
 `chore(main): release X.Y.Z` z PR-a release-please. Ręczne `npm version` na `main`
 jest błędem — pilnują tego `npm run version:check` i `npm run check:artifacts` w CI.
 
+## [1.7.0](https://github.com/gb-redRabit/Onda/compare/v1.6.0...v1.7.0) (2026-12-10)
+
+
+### Features
+
+* **curator:** add escape exit and defer action ([3e2531d](https://github.com/gb-redRabit/Onda/commit/3e2531d093aea0b32ee4d6a75b9e0fc69ee0b0be))
+* **curator:** add folder tree and music playback ([7d3ebdd](https://github.com/gb-redRabit/Onda/commit/7d3ebddb189e501e26acfa06d2b4b45675fa892b))
+* **curator:** add swipe-based library review page ([d6743b8](https://github.com/gb-redRabit/Onda/commit/d6743b8e29f874afe5a0707d96d0c4c552aac156))
+* **library:** create playlists from whole albums ([54b734c](https://github.com/gb-redRabit/Onda/commit/54b734c9b3dd8f7aa9d702aa7ef8435e020c9c84))
+* **security:** pin yt-dlp DNS through a local proxy ([8cc48a7](https://github.com/gb-redRabit/Onda/commit/8cc48a75757b817b43c1217386a3b2dfa6a9a6f8))
+* **updater:** require explicit install for unsigned builds ([0d47da6](https://github.com/gb-redRabit/Onda/commit/0d47da6ed684b13ca0d1db5409a12c403ba739d8))
+
+
+### Bug Fixes
+
+* **ci:** accept DMG license prompt in installer smoke ([ff5a237](https://github.com/gb-redRabit/Onda/commit/ff5a237f1f7cc3f3f59617977130d5229bb9aa87))
+* **ci:** verify DMG app signature and architecture ([3f5cb32](https://github.com/gb-redRabit/Onda/commit/3f5cb32869d0ef6797535e094a56ef63380370c1))
+* **security:** allowlist provider login popups ([651608d](https://github.com/gb-redRabit/Onda/commit/651608da88f6bab149ac2141526ebcc092f42dd1))
+* **security:** drop meta-only frame-ancestors directive ([f7384e1](https://github.com/gb-redRabit/Onda/commit/f7384e170aea685f46598507283c315dffbe3d4b))
+* **security:** narrow frame-src to YouTube embeds ([f15ce73](https://github.com/gb-redRabit/Onda/commit/f15ce7336008e011d1fd52ac40011e27bee4b612))
+* **security:** restrict subtitle I/O to allowed media roots ([6f2fbc3](https://github.com/gb-redRabit/Onda/commit/6f2fbc3cef413219fc6ef6ed7f42352f0e6dd21d))
+* stop waveform precompute on shutdown ([925b3d0](https://github.com/gb-redRabit/Onda/commit/925b3d0d758cba8f16fbd67af7fa60ec37eb10ce))
+
+
+### Performance Improvements
+
+* precompute waveforms after library scan ([b9d00b9](https://github.com/gb-redRabit/Onda/commit/b9d00b931e7ee795c5af6c27fcbc0245292cc755))
+
 ## [1.6.0](https://github.com/gb-redRabit/Onda/compare/v1.5.0...v1.6.0) (2026-12-08)
 
 
