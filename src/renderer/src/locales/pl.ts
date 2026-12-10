@@ -7,6 +7,7 @@ import tools from './pl/tools';
 import settings from './pl/settings';
 import plugins from './pl/plugins';
 import compact from './pl/compact';
+import curator from './pl/curator';
 
 export default {
   ...common,
@@ -17,5 +18,6 @@ export default {
   ...tools,
   ...settings,
   ...plugins,
-  ...compact
+  ...compact,
+  ...curator
 };

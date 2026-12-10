@@ -93,6 +93,7 @@ describe('navigation', () => {
       'nav.sources',
       'nav.webcast',
       'nav.downloads',
+      'nav.curator',
       'nav.tools',
       'nav.settings',
       'nav.collapse'

@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Check, Trash2 } from '@lucide/vue';
+import { useI18n } from 'vue-i18n';
+import { useCuratorStore } from '@renderer/stores/curator';
+import CuratorCard from './CuratorCard.vue';
+
+const { t } = useI18n();
+const store = useCuratorStore();
+
+const dragX = ref(0);
+const dragging = ref(false);
+let startX = 0;
+let permanentConfirmed = false;
+
+const threshold = 120;
+
+const cardStyle = computed(() => ({
+  transform: `translateX(${dragX.value}px) rotate(${dragX.value / 24}deg)`,
+  transition: dragging.value ? 'none' : 'transform 180ms ease-out'
+}));
+
+const current = computed(() => store.current);
+const analysis = computed(() => store.analysisFor(current.value?.path));
+const duplicate = computed(() => store.isDuplicate(current.value?.path));
+const blurred = computed(() => store.isBlurred(current.value?.path));
+const progressLabel = computed(() =>
+  t('curator.progress', {
+    current: Math.min(store.index + 1, store.files.length),
+    total: store.files.length
+  })
+);
+const deleteLabel = computed(() =>
+  store.permanent ? t('curator.deletePermanent') : t('curator.deleteTrash')
+);
+
+function onPointerDown(e: PointerEvent): void {
+  if (e.button !== 0) return;
+  dragging.value = true;
+  startX = e.clientX;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+
+function onPointerMove(e: PointerEvent): void {
+  if (!dragging.value) return;
+  dragX.value = e.clientX - startX;
+}
+
+async function removeCurrent(): Promise<void> {
+  if (store.permanent && !permanentConfirmed) {
+    if (!window.confirm(t('curator.deleteConfirmPermanent'))) return;
+    permanentConfirmed = true;
+  }
+  await store.remove();
+  dragX.value = 0;
+}
+
+function keepCurrent(): void {
+  store.keep();
+  dragX.value = 0;
+}
+
+async function onPointerUp(): Promise<void> {
+  if (!dragging.value) return;
+  dragging.value = false;
+  const distance = dragX.value;
+  if (distance <= -threshold) await removeCurrent();
+  else if (distance >= threshold) keepCurrent();
+  dragX.value = 0;
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  const target = e.target instanceof HTMLElement ? e.target : null;
+  if (target?.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+  if (e.key === 'ArrowLeft' || e.key === 'Delete') {
+    e.preventDefault();
+    void removeCurrent();
+  } else if (e.key === 'ArrowRight' || e.key === ' ') {
+    e.preventDefault();
+    keepCurrent();
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <div class="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 p-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="min-w-0 flex-1">
+        <div class="mb-1 flex items-center justify-between text-xs text-base-content/55">
+          <span>{{ progressLabel }}</span>
+          <span>
+            {{ t('curator.kept') }}: {{ store.keptCount }} · {{ t('curator.deleted') }}:
+            {{ store.deleted.length }}
+          </span>
+        </div>
+        <div class="h-1.5 overflow-hidden rounded-full bg-base-200">
+          <div
+            class="h-full rounded-full bg-primary transition-[width] duration-200"
+            :style="{ width: `${store.progress}%` }"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="current"
+      class="min-h-0 flex-1 select-none touch-none"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+    >
+      <div class="mx-auto h-full max-h-[70vh] w-full max-w-2xl" :style="cardStyle">
+        <CuratorCard
+          :file="current"
+          :analysis="analysis"
+          :duplicate="duplicate"
+          :blurred="blurred"
+        />
+      </div>
+    </div>
+
+    <div v-if="store.error" class="text-center text-xs text-error">
+      {{ t('curator.deleteFailed') }}
+    </div>
+
+    <div class="flex flex-wrap items-center justify-center gap-3">
+      <button
+        type="button"
+        class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-error/40 bg-error/10 px-5 py-2.5 text-sm font-semibold text-error transition-colors hover:bg-error/20"
+        @click="removeCurrent"
+      >
+        <Trash2 :size="16" />
+        {{ deleteLabel }}
+      </button>
+      <button
+        type="button"
+        class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-success/40 bg-success/10 px-5 py-2.5 text-sm font-semibold text-success transition-colors hover:bg-success/20"
+        @click="keepCurrent"
+      >
+        <Check :size="16" />
+        {{ t('curator.keep') }}
+      </button>
+    </div>
+
+    <p class="text-center text-2xs text-base-content/45">
+      {{ t('curator.deleteHint') }} · {{ t('curator.keyboardHint') }}
+    </p>
+  </div>
+</template>

@@ -35,6 +35,7 @@ import { registerFactoryResetHandler } from './factory-reset';
 import { registerScrobblingHandlers } from './scrobbling/scrobbling-handlers';
 import { registerToolsHandlers } from '../tools/tools-handlers';
 import { registerDiscordHandlers } from '../discord/discord-handlers';
+import { registerCuratorHandlers } from './curator/curator-handlers';
 
 export interface IpcHandlerContext {
   getMainWindow: () => BrowserWindow | null;
@@ -77,4 +78,5 @@ export function registerIPC(context: IpcHandlerContext): void {
   registerScrobblingHandlers();
   registerToolsHandlers(context);
   registerDiscordHandlers();
+  registerCuratorHandlers();
 }

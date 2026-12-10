@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Rss,
   Tv,
+  Sparkles,
   Wrench,
   ChevronDown,
   ChevronRight as ChevronRightSmall
@@ -84,7 +85,8 @@ const navItems = computed<NavEntry[]>(() => [
   { label: t('nav.online'), icon: Globe2, route: '/online' },
   { label: t('nav.sources'), icon: Rss, route: '/sources' },
   { label: t('nav.webcast'), icon: Tv, route: '/webcast' },
-  { label: t('nav.downloads'), icon: Download, route: '/downloads', blink: downloadBlink.value }
+  { label: t('nav.downloads'), icon: Download, route: '/downloads', blink: downloadBlink.value },
+  { label: t('nav.curator'), icon: Sparkles, route: '/curator' }
 ]);
 
 function onResizeStart(e: MouseEvent) {

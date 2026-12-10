@@ -1,0 +1,205 @@
+import { shell } from 'electron';
+import { lstat, readdir, unlink } from 'fs/promises';
+import { basename, dirname, extname, join } from 'path';
+import { handleIpc } from '../typed-handle';
+import { logger } from '../../../shared/logger';
+import { IMAGE_EXTS, VIDEO_EXTS } from '../../../shared/constants';
+import { isSafeAbsolutePath } from '../../utils/validate';
+import { isReadableMediaPath } from '../../media/read-access';
+import {
+  isProtectedDestructivePath,
+  isPersistencePath,
+  isSensitivePath,
+  isWithinRoot
+} from '../../path-policy';
+import { isProtectedAppDataPath } from '../../utils/app-data';
+import { createScanBudget, scanDir } from '../library/library-scan';
+import { hashFile } from '../../utils/hash';
+import { mapLimit } from '../../utils/map-limit';
+import { loadSharp } from '../../utils/lazy-sharp';
+import type {
+  CuratorCategory,
+  CuratorDeleteRequest,
+  CuratorDeleteResult,
+  CuratorImageAnalysis
+} from '../../../shared/types/curator';
+
+const IMAGE_EXT_SET = new Set(IMAGE_EXTS);
+const VIDEO_EXT_SET = new Set(VIDEO_EXTS);
+const MAX_ANALYZE_PATHS = 5000;
+
+function isAllowedCategory(value: unknown): value is CuratorCategory {
+  return value === 'music' || value === 'image';
+}
+
+function isWithinSelectedRoots(filePath: string, roots: readonly string[]): boolean {
+  return roots.some((root) => isWithinRoot(filePath, root));
+}
+
+async function isBlockedDestructive(filePath: string): Promise<boolean> {
+  if (isSensitivePath(filePath) || isPersistencePath(filePath)) return true;
+  if (isProtectedAppDataPath(filePath)) return true;
+  return isProtectedDestructivePath(filePath);
+}
+
+async function findCompanionVideo(audioPath: string): Promise<string | null> {
+  const dir = dirname(audioPath);
+  const stem = basename(audioPath, extname(audioPath)).toLowerCase();
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const ext = extname(entry.name).toLowerCase();
+    if (!VIDEO_EXT_SET.has(ext)) continue;
+    const candidateStem = basename(entry.name, extname(entry.name)).toLowerCase();
+    if (candidateStem === stem || candidateStem === `${stem}_rev`) {
+      return join(dir, entry.name);
+    }
+  }
+  return null;
+}
+
+async function deleteOne(filePath: string, permanent: boolean): Promise<void> {
+  const info = await lstat(filePath);
+  if (info.isDirectory()) throw new Error('not a file');
+  if (permanent) {
+    await unlink(filePath);
+  } else {
+    await shell.trashItem(filePath);
+  }
+}
+
+function dhash(data: Buffer, width: number, height: number): string {
+  let bits = '';
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      bits += data[y * width + x] < data[y * width + x + 1] ? '1' : '0';
+    }
+  }
+  return BigInt(`0b${bits}`).toString(16).padStart(16, '0');
+}
+
+function laplacianVariance(data: Buffer, width: number, height: number): number {
+  if (width < 3 || height < 3) return 0;
+  let sum = 0;
+  let sumSq = 0;
+  let count = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const center = data[y * width + x];
+      const value =
+        -4 * center +
+        data[(y - 1) * width + x] +
+        data[(y + 1) * width + x] +
+        data[y * width + x - 1] +
+        data[y * width + x + 1];
+      sum += value;
+      sumSq += value * value;
+      count++;
+    }
+  }
+  if (count === 0) return 0;
+  const mean = sum / count;
+  return sumSq / count - mean * mean;
+}
+
+async function analyzeImage(filePath: string): Promise<CuratorImageAnalysis | null> {
+  if (!isSafeAbsolutePath(filePath) || !isReadableMediaPath(filePath)) return null;
+  if (!IMAGE_EXT_SET.has(extname(filePath).toLowerCase())) return null;
+  try {
+    const sharp = await loadSharp();
+    const meta = await sharp(filePath).metadata();
+    const [hash, hashData, blurData] = await Promise.all([
+      hashFile(filePath, 64 * 1024 * 1024).catch(() => null),
+      sharp(filePath).rotate().resize(9, 8, { fit: 'fill' }).grayscale().raw().toBuffer({
+        resolveWithObject: true
+      }),
+      sharp(filePath).rotate().resize(256, 256, { fit: 'inside' }).grayscale().raw().toBuffer({
+        resolveWithObject: true
+      })
+    ]);
+    return {
+      path: filePath,
+      sha256: hash ?? '',
+      dhash: dhash(hashData.data, hashData.info.width, hashData.info.height),
+      blur: laplacianVariance(blurData.data, blurData.info.width, blurData.info.height),
+      width: meta.width ?? 0,
+      height: meta.height ?? 0
+    };
+  } catch (e) {
+    logger.warn('curator', `image analysis failed for ${filePath}`, e);
+    return null;
+  }
+}
+
+export function registerCuratorHandlers(): void {
+  handleIpc('curator:scanFolder', async (_event, folder: string, category: CuratorCategory) => {
+    if (!isAllowedCategory(category) || !isSafeAbsolutePath(folder)) return [];
+    if (!isReadableMediaPath(folder)) return [];
+    const result = await scanDir(folder, 8, 0, undefined, undefined, createScanBudget(50000), true);
+    return result.files.filter((file) =>
+      category === 'music' ? file.type === 'audio' : file.type === 'image'
+    );
+  });
+
+  handleIpc(
+    'curator:delete',
+    async (_event, request: CuratorDeleteRequest): Promise<CuratorDeleteResult> => {
+      const deleted: string[] = [];
+      const failed: Array<{ path: string; error: string }> = [];
+      if (!request || !isAllowedCategory(request.category)) return { deleted, failed };
+      const paths = Array.isArray(request.paths) ? request.paths : [];
+      const roots = Array.isArray(request.roots) ? request.roots : [];
+      const permanent = request.permanent === true;
+      if (paths.length === 0 || roots.length === 0) return { deleted, failed };
+
+      const targets = new Set<string>();
+      for (const path of paths) {
+        if (!isSafeAbsolutePath(path) || !isReadableMediaPath(path)) {
+          failed.push({ path: String(path), error: 'not-readable' });
+          continue;
+        }
+        if (!isWithinSelectedRoots(path, roots)) {
+          failed.push({ path, error: 'outside-selected-roots' });
+          continue;
+        }
+        if (await isBlockedDestructive(path)) {
+          failed.push({ path, error: 'protected' });
+          continue;
+        }
+        targets.add(path);
+        if (request.category === 'music') {
+          const companion = await findCompanionVideo(path);
+          if (
+            companion &&
+            isWithinSelectedRoots(companion, roots) &&
+            !(await isBlockedDestructive(companion))
+          ) {
+            targets.add(companion);
+          }
+        }
+      }
+
+      for (const path of targets) {
+        try {
+          await deleteOne(path, permanent);
+          deleted.push(path);
+        } catch (e) {
+          failed.push({ path, error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      return { deleted, failed };
+    }
+  );
+
+  handleIpc('curator:analyze', async (_event, paths: string[]): Promise<CuratorImageAnalysis[]> => {
+    if (!Array.isArray(paths) || paths.length === 0) return [];
+    const unique = [...new Set(paths)].slice(0, MAX_ANALYZE_PATHS);
+    const results = await mapLimit(unique, 4, (path) => analyzeImage(path));
+    return results.filter((result): result is CuratorImageAnalysis => result !== null);
+  });
+}

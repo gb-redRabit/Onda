@@ -42,7 +42,8 @@ const modules: Array<[string, string]> = [
   ['../factory-reset', 'registerFactoryResetHandler'],
   ['../scrobbling/scrobbling-handlers', 'registerScrobblingHandlers'],
   ['../../tools/tools-handlers', 'registerToolsHandlers'],
-  ['../../discord/discord-handlers', 'registerDiscordHandlers']
+  ['../../discord/discord-handlers', 'registerDiscordHandlers'],
+  ['../curator/curator-handlers', 'registerCuratorHandlers']
 ];
 
 async function load() {

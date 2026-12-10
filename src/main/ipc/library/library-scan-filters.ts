@@ -81,6 +81,9 @@ export function markSiblingVideoCovers(files: MediaFile[]): void {
     const audio =
       audioByStem.get(stem) ??
       (stem.endsWith('_rev') ? audioByStem.get(stem.slice(0, -4)) : undefined);
-    if (audio) audio.hasCover = true;
+    if (audio) {
+      audio.hasCover = true;
+      audio.hasVideoCover = true;
+    }
   }
 }

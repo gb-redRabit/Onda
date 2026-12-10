@@ -12,7 +12,8 @@ const ROUTE_MODULE_MAP: Record<string, string> = {
   downloads: 'online',
   sources: 'sources',
   settings: 'settings',
-  tools: 'tools'
+  tools: 'tools',
+  curator: 'library'
 };
 
 let _isSwitching = false;
@@ -70,6 +71,12 @@ const router = createRouter({
       name: 'downloads',
       component: () => import('@renderer/views/DownloadsView.vue'),
       meta: { title: 'Downloads', icon: 'download' }
+    },
+    {
+      path: '/curator',
+      name: 'curator',
+      component: () => import('@renderer/views/CuratorView.vue'),
+      meta: { title: 'Curator', icon: 'sparkles' }
     },
     {
       path: '/sources',

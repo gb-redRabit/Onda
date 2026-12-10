@@ -14,6 +14,8 @@ export interface MediaFile {
   thumbnail?: string;
   /** Czy aplikacja potrafi pokazać okładkę (osadzony obraz w tagach ALBO towarzyszące wideo). */
   hasCover?: boolean;
+  /** Czy okładka pochodzi z towarzyszącego pliku wideo (a nie z tagów). */
+  hasVideoCover?: boolean;
   addedAt: number;
   lastPlayed?: number;
   playCount: number;

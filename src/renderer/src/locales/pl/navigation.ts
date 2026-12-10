@@ -6,6 +6,7 @@ export default {
     online: 'Online',
     webcast: 'Webcast',
     downloads: 'Pobrane',
+    curator: 'Selekcja',
     sources: 'Źródła',
     tools: 'Narzędzia',
     settings: 'Ustawienia',

@@ -1,0 +1,393 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import type { MediaFile } from '@renderer/types/media';
+
+const state = vi.hoisted(() => ({
+  library: null as any,
+  player: null as any,
+  invoke: vi.fn()
+}));
+
+vi.mock('../library', () => ({ useLibraryStore: () => state.library }));
+vi.mock('../player', () => ({ usePlayerStore: () => state.player }));
+
+import { useCuratorStore } from '../curator';
+
+function file(path: string, overrides: Partial<MediaFile> = {}): MediaFile {
+  return {
+    id: path,
+    name: path.split('/').pop() ?? path,
+    path,
+    extension: 'mp3',
+    mimeType: 'audio/mpeg',
+    size: 1,
+    type: 'audio',
+    addedAt: 0,
+    playCount: 0,
+    ...overrides
+  };
+}
+
+function image(path: string): MediaFile {
+  return file(path, { extension: 'jpg', mimeType: 'image/jpeg', type: 'image' });
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  state.invoke.mockReset().mockResolvedValue(undefined);
+  (window as unknown as { api: unknown }).api = { invoke: state.invoke };
+  state.library = {
+    folders: ['C:/music', 'D:/photos'],
+    audioTracks: [
+      file('C:/music/a.mp3'),
+      file('C:/music/b.mp3', { hasCover: true }),
+      file('C:/other/c.mp3')
+    ],
+    imageTracks: [image('D:/photos/a.jpg'), image('D:/photos/b.jpg')],
+    playlists: [{ id: 'p1' }, { id: 'p2' }],
+    removeTrack: vi.fn(),
+    removeFromPlaylist: vi.fn()
+  };
+  state.player = {
+    currentTrack: null,
+    pause: vi.fn(),
+    clearTrack: vi.fn()
+  };
+});
+
+describe('curator setup', () => {
+  it('selects all library roots and can toggle folders', () => {
+    const store = useCuratorStore();
+    store.init();
+
+    expect(store.selectedFolders).toEqual(['C:/music', 'D:/photos']);
+    store.toggleFolder('C:/music');
+    expect(store.selectedFolders).toEqual(['D:/photos']);
+    store.toggleFolder('C:/music');
+    expect(store.selectedFolders).toEqual(['D:/photos', 'C:/music']);
+    store.selectAllFolders();
+    expect(store.selectedFolders).toEqual(['C:/music', 'D:/photos']);
+  });
+
+  it('adds and removes extra folders through the dialog', async () => {
+    state.invoke.mockResolvedValueOnce(['E:/extra']);
+    const store = useCuratorStore();
+
+    await store.addFolder();
+    expect(state.invoke).toHaveBeenCalledWith('dialog:openFolder');
+    expect(store.extraFolders).toEqual(['E:/extra']);
+
+    store.removeExtraFolder('E:/extra');
+    expect(store.extraFolders).toEqual([]);
+  });
+});
+
+describe('curator review', () => {
+  it('builds a queue from selected roots and deduplicates paths', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    store.extraFolders = ['E:/extra'];
+    state.invoke.mockResolvedValueOnce([file('E:/extra/new.mp3')]);
+
+    await store.start();
+
+    expect(state.invoke).toHaveBeenCalledWith('curator:scanFolder', 'E:/extra', 'music');
+    expect(store.files.map((item) => item.path)).toEqual([
+      'C:/music/a.mp3',
+      'C:/music/b.mp3',
+      'E:/extra/new.mp3'
+    ]);
+    expect(store.phase).toBe('review');
+  });
+
+  it('keeps and advances', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+
+    store.keep();
+    expect(store.keptCount).toBe(1);
+    expect(store.index).toBe(1);
+  });
+
+  it('deletes the current file, cleans library and playlists, and advances', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    const current = store.current!;
+    state.invoke.mockResolvedValueOnce({ deleted: [current.path], failed: [] });
+
+    await store.remove();
+
+    expect(state.invoke).toHaveBeenCalledWith('curator:delete', {
+      paths: [current.path],
+      roots: ['C:/music'],
+      category: 'music',
+      permanent: false
+    });
+    expect(state.library.removeTrack).toHaveBeenCalledWith(current.path);
+    expect(state.library.removeFromPlaylist).toHaveBeenCalledWith('p1', current.path);
+    expect(state.library.removeFromPlaylist).toHaveBeenCalledWith('p2', current.path);
+    expect(store.deleted).toEqual([current.path]);
+    expect(store.index).toBe(1);
+  });
+
+  it('does not advance when deletion fails', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    state.invoke.mockResolvedValueOnce({
+      deleted: [],
+      failed: [{ path: store.current!.path, error: 'locked' }]
+    });
+
+    await store.remove();
+
+    expect(store.index).toBe(0);
+    expect(store.error).toBe('locked');
+  });
+
+  it('filters blurred and duplicate images with classic analysis', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    store.onlyDuplicates = true;
+    state.invoke.mockResolvedValueOnce([
+      { path: 'D:/photos/a.jpg', sha256: 'a', dhash: 'same', blur: 10, width: 1, height: 1 },
+      { path: 'D:/photos/b.jpg', sha256: 'b', dhash: 'same', blur: 100, width: 1, height: 1 }
+    ]);
+
+    await store.start();
+
+    expect(store.files.map((item) => item.path)).toEqual(['D:/photos/a.jpg']);
+    expect(store.phase).toBe('review');
+    expect(store.error).toBeNull();
+  });
+
+  it('reports an empty selection before starting', async () => {
+    const store = useCuratorStore();
+    store.selectedFolders = [];
+    store.extraFolders = [];
+
+    await store.start();
+
+    expect(store.error).toBe('no-folders');
+    expect(store.phase).toBe('setup');
+  });
+
+  it('shuffles, reports progress and finishes the queue', async () => {
+    const store = useCuratorStore();
+    expect(store.progress).toBe(0);
+    expect(store.current).toBeNull();
+    expect(store.finished).toBe(false);
+
+    store.init();
+    store.selectedFolders = ['C:/music'];
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    await store.start();
+
+    expect(store.files).toHaveLength(2);
+    expect(store.progress).toBe(0);
+    store.keep();
+    expect(store.progress).toBe(50);
+    store.keep();
+    expect(store.phase).toBe('summary');
+    expect(store.finished).toBe(true);
+    random.mockRestore();
+  });
+
+  it('ignores decisions outside the review phase', async () => {
+    const store = useCuratorStore();
+
+    store.keep();
+    await store.remove();
+
+    expect(store.keptCount).toBe(0);
+    expect(state.invoke).not.toHaveBeenCalled();
+  });
+
+  it('returns no current file when the queue is empty during review', async () => {
+    const store = useCuratorStore();
+    store.phase = 'review';
+
+    await store.remove();
+
+    expect(state.invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps only tracks without a cover', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    store.onlyMissingCover = true;
+
+    await store.start();
+
+    expect(store.files.map((item) => item.path)).toEqual(['C:/music/a.mp3']);
+  });
+
+  it('scans extra folders even without selected library roots', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = [];
+    store.extraFolders = ['E:/extra'];
+    state.invoke.mockResolvedValueOnce([file('E:/extra/a.mp3'), file('C:/music/a.mp3')]);
+
+    await store.start();
+
+    expect(store.files.map((item) => item.path)).toEqual(['E:/extra/a.mp3', 'C:/music/a.mp3']);
+  });
+
+  it('continues when an extra folder cannot be scanned', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.selectedFolders = [];
+    store.extraFolders = ['E:/gone'];
+    state.invoke.mockRejectedValueOnce(new Error('offline'));
+
+    await store.start();
+
+    expect(store.phase).toBe('summary');
+    expect(store.error).toBe('empty');
+  });
+
+  it('reports an empty pool', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.selectedFolders = ['C:/empty'];
+
+    await store.start();
+
+    expect(store.phase).toBe('summary');
+    expect(store.error).toBe('empty');
+  });
+
+  it('returns to setup when starting fails', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    state.invoke.mockRejectedValueOnce(new Error('analysis failed'));
+
+    await store.start();
+
+    expect(store.phase).toBe('setup');
+    expect(store.error).toBe('analysis failed');
+
+    state.invoke.mockRejectedValueOnce('string failure');
+    await store.start();
+
+    expect(store.phase).toBe('setup');
+    expect(store.error).toBe('string failure');
+  });
+
+  it('keeps duplicate images when only the duplicate filter is active', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyDuplicates = true;
+    state.invoke.mockResolvedValueOnce([
+      { path: 'D:/photos/a.jpg', sha256: 'a', dhash: 'same', blur: 100, width: 1, height: 1 },
+      { path: 'D:/photos/b.jpg', sha256: 'b', dhash: 'same', blur: 100, width: 1, height: 1 }
+    ]);
+
+    await store.start();
+
+    expect(store.files.map((item) => item.path)).toEqual(['D:/photos/a.jpg', 'D:/photos/b.jpg']);
+    expect(store.isDuplicate('D:/photos/a.jpg')).toBe(true);
+  });
+
+  it('exposes analysis helpers for missing paths', () => {
+    const store = useCuratorStore();
+
+    expect(store.analysisFor(undefined)).toBeUndefined();
+    expect(store.isDuplicate(undefined)).toBe(false);
+    expect(store.isDuplicate('missing')).toBe(false);
+    expect(store.isBlurred(undefined)).toBe(false);
+  });
+
+  it('reports missing and empty delete responses', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    state.invoke.mockResolvedValueOnce(undefined);
+
+    await store.remove();
+    expect(store.error).toBe('delete-failed');
+    expect(store.index).toBe(0);
+
+    state.invoke.mockResolvedValueOnce({ deleted: [], failed: [] });
+    await store.remove();
+    expect(store.error).toBe('delete-failed');
+    expect(store.index).toBe(0);
+  });
+
+  it('reports rejected delete calls', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    state.invoke.mockRejectedValueOnce(new Error('ipc down'));
+
+    await store.remove();
+
+    expect(store.error).toBe('ipc down');
+    expect(store.index).toBe(0);
+    expect(store.deleted).toEqual([]);
+  });
+
+  it('stops playback when the deleted track is playing', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    state.player.currentTrack = { path: store.current!.path };
+    state.invoke.mockResolvedValueOnce({ deleted: [store.current!.path], failed: [] });
+
+    await store.remove();
+
+    expect(state.player.pause).toHaveBeenCalled();
+    expect(state.player.clearTrack).toHaveBeenCalled();
+  });
+
+  it('resets the session state', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    store.analysis = {
+      'C:/music/a.mp3': { path: 'x', sha256: '', dhash: '', blur: 0, width: 0, height: 0 }
+    };
+
+    store.reset();
+
+    expect(store.phase).toBe('setup');
+    expect(store.files).toEqual([]);
+    expect(store.index).toBe(0);
+    expect(store.keptCount).toBe(0);
+    expect(store.deleted).toEqual([]);
+    expect(store.analysis).toEqual({});
+    expect(store.error).toBeNull();
+  });
+});

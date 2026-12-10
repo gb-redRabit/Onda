@@ -6,6 +6,7 @@ export default {
     online: 'Online',
     webcast: 'Webcast',
     downloads: 'Downloads',
+    curator: 'Curator',
     sources: 'Sources',
     tools: 'Tools',
     settings: 'Settings',
