@@ -1,46 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import {
-  AlertTriangle,
-  Check,
-  FolderPlus,
-  Image as ImageIcon,
-  Music2,
-  Play,
-  Shuffle,
-  X
-} from '@lucide/vue';
+import { AlertTriangle, FolderPlus, Image as ImageIcon, Music2, Play, Shuffle } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useLibraryStore } from '@renderer/stores/library';
 import { useCuratorStore } from '@renderer/stores/curator';
+import CuratorFolderNode from './CuratorFolderNode.vue';
 
 const { t } = useI18n();
 const library = useLibraryStore();
 const store = useCuratorStore();
 
-function isUnder(filePath: string, root: string): boolean {
-  const file = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
-  return file === base || file.startsWith(`${base}/`);
-}
-
-const source = computed(() =>
-  store.category === 'music' ? library.audioTracks : library.imageTracks
-);
-
-function countIn(folder: string): number {
-  return source.value.filter((file) => isUnder(file.path, folder)).length;
-}
-
-function folderLabel(folder: string): string {
-  return folder.split(/[\\/]/).filter(Boolean).pop() || folder;
-}
-
-const allSelected = computed(
-  () =>
-    library.folders.length > 0 &&
-    library.folders.every((folder) => store.selectedFolders.includes(folder))
-);
+const allSelected = computed(() => {
+  const roots = [...library.folders, ...store.extraRoots];
+  return roots.length > 0 && roots.every((folder) => store.selectedFolders.includes(folder));
+});
 
 const errorText = computed(() => {
   if (!store.error) return '';
@@ -111,80 +84,6 @@ async function onAddFolder(): Promise<void> {
     </section>
 
     <section class="rounded-box border border-hairline bg-base-100 p-4">
-      <div class="mb-3 flex items-center justify-between gap-3">
-        <h2 class="text-sm font-semibold">{{ t('curator.folders') }}</h2>
-        <button
-          type="button"
-          class="rounded-field px-3 py-1.5 text-xs font-medium text-primary-text hover:bg-primary/10 transition-colors"
-          @click="toggleAll"
-        >
-          {{ t('curator.wholeLibrary') }}
-        </button>
-      </div>
-
-      <div v-if="library.folders.length === 0" class="text-xs text-base-content/50">
-        {{ t('curator.noFolders') }}
-      </div>
-      <div v-else class="grid gap-1.5 sm:grid-cols-2">
-        <button
-          v-for="folder in library.folders"
-          :key="folder"
-          type="button"
-          class="flex items-center gap-2 rounded-field border px-3 py-2 text-left text-xs transition-colors"
-          :class="
-            store.selectedFolders.includes(folder)
-              ? 'border-primary/50 bg-primary/10 text-base-content'
-              : 'border-hairline text-base-content/65 hover:border-primary/30'
-          "
-          @click="store.toggleFolder(folder)"
-        >
-          <span
-            class="grid h-4 w-4 shrink-0 place-items-center rounded border"
-            :class="
-              store.selectedFolders.includes(folder)
-                ? 'border-primary bg-primary text-primary-content'
-                : 'border-base-content/30'
-            "
-          >
-            <Check v-if="store.selectedFolders.includes(folder)" :size="11" />
-          </span>
-          <span class="min-w-0 flex-1 truncate" :title="folder">{{ folderLabel(folder) }}</span>
-          <span class="shrink-0 text-2xs text-base-content/45">{{ countIn(folder) }}</span>
-        </button>
-      </div>
-
-      <div v-if="store.extraFolders.length" class="mt-3 space-y-1.5">
-        <div class="text-2xs font-medium uppercase tracking-wider text-base-content/45">
-          {{ t('curator.extraFolders') }}
-        </div>
-        <div
-          v-for="folder in store.extraFolders"
-          :key="folder"
-          class="flex items-center gap-2 rounded-field border border-hairline px-3 py-2 text-xs"
-        >
-          <span class="min-w-0 flex-1 truncate" :title="folder">{{ folder }}</span>
-          <button
-            type="button"
-            class="shrink-0 rounded p-1 text-base-content/45 hover:bg-base-content/10 hover:text-base-content"
-            :aria-label="t('curator.removeFolder')"
-            @click="store.removeExtraFolder(folder)"
-          >
-            <X :size="13" />
-          </button>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        class="mt-3 flex items-center gap-2 rounded-field border border-dashed border-hairline px-3 py-2 text-xs text-base-content/65 transition-colors hover:border-primary/40 hover:text-base-content"
-        @click="onAddFolder"
-      >
-        <FolderPlus :size="14" />
-        {{ t('curator.addFolder') }}
-      </button>
-    </section>
-
-    <section class="rounded-box border border-hairline bg-base-100 p-4">
       <h2 class="mb-3 text-sm font-semibold">{{ t('curator.options') }}</h2>
       <div class="space-y-2 text-sm">
         <label class="flex cursor-pointer items-center gap-2">
@@ -221,6 +120,65 @@ async function onAddFolder(): Promise<void> {
       </div>
     </section>
 
+    <section class="rounded-box border border-hairline bg-base-100 p-4">
+      <div class="mb-3 flex items-center justify-between gap-3">
+        <h2 class="text-sm font-semibold">{{ t('curator.folders') }}</h2>
+        <button
+          type="button"
+          class="rounded-field px-3 py-1.5 text-xs font-medium text-primary-text hover:bg-primary/10 transition-colors"
+          @click="toggleAll"
+        >
+          {{ t('curator.wholeLibrary') }}
+        </button>
+      </div>
+
+      <div
+        v-if="library.folders.length === 0 && store.extraRoots.length === 0"
+        class="text-xs text-base-content/50"
+      >
+        {{ t('curator.noFolders') }}
+      </div>
+      <div v-else class="space-y-3">
+        <div v-if="library.folders.length">
+          <div class="mb-1 px-1 text-2xs font-medium uppercase tracking-wider text-base-content/45">
+            {{ t('curator.libraryRoots') }}
+          </div>
+          <ul class="space-y-0.5">
+            <CuratorFolderNode
+              v-for="folder in library.folders"
+              :key="folder"
+              :folder="folder"
+              :depth="0"
+            />
+          </ul>
+        </div>
+
+        <div v-if="store.extraRoots.length">
+          <div class="mb-1 px-1 text-2xs font-medium uppercase tracking-wider text-base-content/45">
+            {{ t('curator.extraFolders') }}
+          </div>
+          <ul class="space-y-0.5">
+            <CuratorFolderNode
+              v-for="folder in store.extraRoots"
+              :key="folder"
+              :folder="folder"
+              :depth="0"
+              removable
+            />
+          </ul>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="mt-3 flex items-center gap-2 rounded-field border border-dashed border-hairline px-3 py-2 text-xs text-base-content/65 transition-colors hover:border-primary/40 hover:text-base-content"
+        @click="onAddFolder"
+      >
+        <FolderPlus :size="14" />
+        {{ t('curator.addFolder') }}
+      </button>
+    </section>
+
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p v-if="errorText" class="text-xs text-error">
         {{ errorText }}
@@ -229,7 +187,7 @@ async function onAddFolder(): Promise<void> {
       <button
         type="button"
         class="fx-noise fx-depth flex items-center gap-2 rounded-field bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content transition-colors hover:bg-primary/90"
-        :disabled="store.selectedFolders.length === 0 && store.extraFolders.length === 0"
+        :disabled="store.selectedFolders.length === 0"
         @click="store.start()"
       >
         <Play :size="16" />

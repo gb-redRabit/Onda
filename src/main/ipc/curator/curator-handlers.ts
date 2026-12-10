@@ -27,6 +27,7 @@ import type {
 const IMAGE_EXT_SET = new Set(IMAGE_EXTS);
 const VIDEO_EXT_SET = new Set(VIDEO_EXTS);
 const MAX_ANALYZE_PATHS = 5000;
+const MAX_SUBFOLDERS = 500;
 
 function isAllowedCategory(value: unknown): value is CuratorCategory {
   return value === 'music' || value === 'image';
@@ -143,6 +144,21 @@ export function registerCuratorHandlers(): void {
     return result.files.filter((file) =>
       category === 'music' ? file.type === 'audio' : file.type === 'image'
     );
+  });
+
+  handleIpc('curator:listFolders', async (_event, folder: string): Promise<string[]> => {
+    if (!isSafeAbsolutePath(folder) || !isReadableMediaPath(folder)) return [];
+    try {
+      const entries = await readdir(folder, { withFileTypes: true });
+      return entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(folder, entry.name))
+        .filter((path) => isReadableMediaPath(path))
+        .sort((a, b) => a.localeCompare(b))
+        .slice(0, MAX_SUBFOLDERS);
+    } catch {
+      return [];
+    }
   });
 
   handleIpc(

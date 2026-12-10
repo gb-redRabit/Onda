@@ -2,18 +2,13 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { MediaFile } from '@renderer/types/media';
 import type { CuratorCategory, CuratorImageAnalysis } from '@shared/types/curator';
+import { isStrictUnder, isUnder, isUnderAny } from '@renderer/utils/curatorPaths';
 import { useLibraryStore } from './library';
 import { usePlayerStore } from './player';
 
 export type CuratorPhase = 'setup' | 'loading' | 'review' | 'summary';
 
 const BLUR_THRESHOLD = 80;
-
-function isUnder(filePath: string, root: string): boolean {
-  const file = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
-  return file === base || file.startsWith(`${base}/`);
-}
 
 function shuffled<T>(items: readonly T[]): T[] {
   const result = [...items];
@@ -30,8 +25,13 @@ export const useCuratorStore = defineStore('curator', () => {
 
   const phase = ref<CuratorPhase>('setup');
   const category = ref<CuratorCategory>('music');
+  /** Wszystkie zaznaczone ścieżki: korzenie biblioteki, podfoldery i foldery zewnętrzne. */
   const selectedFolders = ref<string[]>([]);
-  const extraFolders = ref<string[]>([]);
+  /** Korzenie dodane ręcznie przez użytkownika (do drzewa folderów). */
+  const extraRoots = ref<string[]>([]);
+  const expandedFolders = ref<Record<string, boolean>>({});
+  const subfolders = ref<Record<string, string[]>>({});
+  const loadingFolders = ref<Record<string, boolean>>({});
   const files = ref<MediaFile[]>([]);
   const index = ref(0);
   const keptCount = ref(0);
@@ -74,9 +74,16 @@ export const useCuratorStore = defineStore('curator', () => {
     return !!item && item.blur < BLUR_THRESHOLD;
   }
 
+  function clearFolderCache(): void {
+    expandedFolders.value = {};
+    subfolders.value = {};
+    loadingFolders.value = {};
+  }
+
   function init(): void {
     selectedFolders.value = [...library.folders];
-    extraFolders.value = [];
+    extraRoots.value = [];
+    clearFolderCache();
     phase.value = 'setup';
     error.value = null;
   }
@@ -90,29 +97,70 @@ export const useCuratorStore = defineStore('curator', () => {
   }
 
   function selectAllFolders(): void {
-    selectedFolders.value = [...library.folders];
+    selectedFolders.value = [...new Set([...library.folders, ...extraRoots.value])];
   }
 
   async function addFolder(): Promise<void> {
     const paths = (await window.api?.invoke('dialog:openFolder')) ?? [];
     for (const path of paths) {
-      if (!extraFolders.value.includes(path)) extraFolders.value.push(path);
+      if (library.folders.includes(path)) {
+        if (!selectedFolders.value.includes(path)) selectedFolders.value.push(path);
+        continue;
+      }
+      if (!extraRoots.value.includes(path)) extraRoots.value.push(path);
+      if (!selectedFolders.value.includes(path)) selectedFolders.value.push(path);
     }
   }
 
-  function removeExtraFolder(folder: string): void {
-    extraFolders.value = extraFolders.value.filter((item) => item !== folder);
+  function removeExtraRoot(folder: string): void {
+    extraRoots.value = extraRoots.value.filter((item) => item !== folder);
+    selectedFolders.value = selectedFolders.value.filter((item) => !isUnder(item, folder));
+    expandedFolders.value = Object.fromEntries(
+      Object.entries(expandedFolders.value).filter(([key]) => !isUnder(key, folder))
+    );
+    subfolders.value = Object.fromEntries(
+      Object.entries(subfolders.value).filter(([key]) => !isUnder(key, folder))
+    );
+    loadingFolders.value = Object.fromEntries(
+      Object.entries(loadingFolders.value).filter(([key]) => !isUnder(key, folder))
+    );
+  }
+
+  function toggleExpand(folder: string): void {
+    const open = !expandedFolders.value[folder];
+    expandedFolders.value = { ...expandedFolders.value, [folder]: open };
+    if (open && subfolders.value[folder] === undefined) void loadSubfolders(folder);
+  }
+
+  async function loadSubfolders(folder: string): Promise<void> {
+    if (loadingFolders.value[folder]) return;
+    loadingFolders.value = { ...loadingFolders.value, [folder]: true };
+    try {
+      const found = (await window.api?.invoke('curator:listFolders', folder)) ?? [];
+      subfolders.value = { ...subfolders.value, [folder]: found };
+    } catch {
+      subfolders.value = { ...subfolders.value, [folder]: [] };
+    } finally {
+      loadingFolders.value = { ...loadingFolders.value, [folder]: false };
+    }
   }
 
   function collectLibraryFiles(): MediaFile[] {
     const source = category.value === 'music' ? library.audioTracks : library.imageTracks;
-    if (selectedFolders.value.length === 0) return [];
     return source.filter((file) => selectedFolders.value.some((root) => isUnder(file.path, root)));
+  }
+
+  /** Wybrane foldery spoza biblioteki, bez tych, których rodzic też jest wybrany. */
+  function selectedExtraFolders(): string[] {
+    const extra = selectedFolders.value.filter((folder) => !isUnderAny(folder, library.folders));
+    return extra.filter(
+      (folder) => !extra.some((other) => other !== folder && isStrictUnder(folder, other))
+    );
   }
 
   async function collectExtraFiles(): Promise<MediaFile[]> {
     const result: MediaFile[] = [];
-    for (const folder of extraFolders.value) {
+    for (const folder of selectedExtraFolders()) {
       try {
         const found = await window.api?.invoke('curator:scanFolder', folder, category.value);
         if (found?.length) result.push(...found);
@@ -149,7 +197,7 @@ export const useCuratorStore = defineStore('curator', () => {
 
   async function start(): Promise<void> {
     error.value = null;
-    if (selectedFolders.value.length === 0 && extraFolders.value.length === 0) {
+    if (selectedFolders.value.length === 0) {
       error.value = 'no-folders';
       return;
     }
@@ -193,7 +241,7 @@ export const useCuratorStore = defineStore('curator', () => {
     if (phase.value !== 'review') return;
     const file = current.value;
     if (!file) return;
-    const roots = [...selectedFolders.value, ...extraFolders.value];
+    const roots = [...selectedFolders.value];
     let result;
     try {
       result = await window.api?.invoke('curator:delete', {
@@ -240,7 +288,10 @@ export const useCuratorStore = defineStore('curator', () => {
     phase,
     category,
     selectedFolders,
-    extraFolders,
+    extraRoots,
+    expandedFolders,
+    subfolders,
+    loadingFolders,
     files,
     index,
     keptCount,
@@ -261,7 +312,9 @@ export const useCuratorStore = defineStore('curator', () => {
     toggleFolder,
     selectAllFolders,
     addFolder,
-    removeExtraFolder,
+    removeExtraRoot,
+    toggleExpand,
+    loadSubfolders,
     start,
     keep,
     remove,

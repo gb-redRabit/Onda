@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue';
-import { Image as ImageIcon, Music2, Video } from '@lucide/vue';
+import { Image as ImageIcon, Music2 } from '@lucide/vue';
 import type { MediaFile } from '@renderer/types/media';
 import type { CuratorImageAnalysis } from '@shared/types/curator';
 import MediaCover from '@renderer/components/MediaCover.vue';
@@ -67,13 +67,6 @@ const folder = computed(() => props.file.path.replace(/[\\/][^\\/]+$/, ''));
         >
           <Music2 :size="11" class="mr-1 inline" />
           {{ $t('curator.music') }}
-        </span>
-        <span
-          v-if="file.hasVideoCover"
-          class="rounded-full bg-primary/80 px-2 py-1 text-2xs font-medium text-primary-content backdrop-blur"
-        >
-          <Video :size="11" class="mr-1 inline" />
-          {{ $t('curator.videoCover') }}
         </span>
         <span
           v-if="duplicate"

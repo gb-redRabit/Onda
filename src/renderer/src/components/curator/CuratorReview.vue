@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Check, Trash2 } from '@lucide/vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Check, Pause, Play, Trash2 } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useCuratorStore } from '@renderer/stores/curator';
+import { usePlayerStore } from '@renderer/stores/player';
 import CuratorCard from './CuratorCard.vue';
 
 const { t } = useI18n();
 const store = useCuratorStore();
+const player = usePlayerStore();
 
 const dragX = ref(0);
 const dragging = ref(false);
@@ -32,6 +34,17 @@ const progressLabel = computed(() =>
 );
 const deleteLabel = computed(() =>
   store.permanent ? t('curator.deletePermanent') : t('curator.deleteTrash')
+);
+
+watch(
+  () => [store.phase, current.value?.path, current.value?.type] as const,
+  ([phase]) => {
+    const file = current.value;
+    if (phase !== 'review' || file?.type !== 'audio') return;
+    player.setTrack(file);
+    player.play();
+  },
+  { immediate: true }
 );
 
 function onPointerDown(e: PointerEvent): void {
@@ -82,11 +95,14 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 onMounted(() => window.addEventListener('keydown', onKeydown));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown);
+  if (player.currentTrack?.path === current.value?.path) player.pause();
+});
 </script>
 
 <template>
-  <div class="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 p-4">
+  <div class="mx-auto flex h-full w-full max-w-6xl flex-col gap-4 p-4">
     <div class="flex flex-wrap items-center gap-3">
       <div class="min-w-0 flex-1">
         <div class="mb-1 flex items-center justify-between text-xs text-base-content/55">
@@ -113,7 +129,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
     >
-      <div class="mx-auto h-full max-h-[70vh] w-full max-w-2xl" :style="cardStyle">
+      <div
+        class="mx-auto h-full w-full"
+        :class="store.category === 'image' ? 'max-w-5xl max-h-[84vh]' : 'max-w-2xl max-h-[70vh]'"
+        :style="cardStyle"
+      >
         <CuratorCard
           :file="current"
           :analysis="analysis"
@@ -128,6 +148,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
     </div>
 
     <div class="flex flex-wrap items-center justify-center gap-3">
+      <button
+        v-if="store.category === 'music'"
+        type="button"
+        class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-hairline px-5 py-2.5 text-sm font-semibold text-base-content/75 transition-colors hover:bg-base-content/10"
+        @click="player.togglePlay()"
+      >
+        <Pause v-if="player.isPlaying" :size="16" />
+        <Play v-else :size="16" />
+        {{ player.isPlaying ? t('curator.pause') : t('curator.play') }}
+      </button>
       <button
         type="button"
         class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-error/40 bg-error/10 px-5 py-2.5 text-sm font-semibold text-error transition-colors hover:bg-error/20"

@@ -15,6 +15,7 @@ export type IpcInvokeChannel =
   | 'fs:existing'
   | 'fs:getProperties'
   | 'curator:scanFolder'
+  | 'curator:listFolders'
   | 'curator:delete'
   | 'curator:analyze'
   | 'app:readClipboard'

@@ -12,6 +12,11 @@ export interface CuratorChannels {
     args: [folder: string, category: CuratorCategory];
     result: MediaFile[];
   };
+  /** Listuje bezpośrednie podfoldery (do wyboru w drzewie). */
+  'curator:listFolders': {
+    args: [folder: string];
+    result: string[];
+  };
   /** Usuwa pliki wybrane w sesji; domyślnie do kosza, opcjonalnie trwale. */
   'curator:delete': {
     args: [request: CuratorDeleteRequest];

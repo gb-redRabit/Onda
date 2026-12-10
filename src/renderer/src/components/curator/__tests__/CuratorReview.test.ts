@@ -4,7 +4,8 @@ import { reactive } from 'vue';
 import type { MediaFile } from '@renderer/types/media';
 
 const h = vi.hoisted(() => ({
-  store: null as any
+  store: null as any,
+  player: null as any
 }));
 
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -12,6 +13,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: () => ({ t: (key: string) => key })
 }));
 vi.mock('@renderer/stores/curator', () => ({ useCuratorStore: () => h.store }));
+vi.mock('@renderer/stores/player', () => ({ usePlayerStore: () => h.player }));
 
 import CuratorReview from '../CuratorReview.vue';
 
@@ -47,6 +49,8 @@ function setup() {
 beforeEach(() => {
   const item = file();
   h.store = reactive({
+    phase: 'review',
+    category: 'music',
     current: item,
     files: [item],
     index: 0,
@@ -60,6 +64,14 @@ beforeEach(() => {
     isBlurred: vi.fn(() => false),
     remove: vi.fn(async () => undefined),
     keep: vi.fn()
+  });
+  h.player = reactive({
+    currentTrack: null as MediaFile | null,
+    isPlaying: false,
+    setTrack: vi.fn(),
+    play: vi.fn(),
+    pause: vi.fn(),
+    togglePlay: vi.fn()
   });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
@@ -87,17 +99,17 @@ describe('CuratorReview', () => {
     const wrapper = setup();
     const buttons = wrapper.findAll('button');
 
-    await buttons[1].trigger('click');
+    await buttons[2].trigger('click');
     expect(h.store.keep).toHaveBeenCalledTimes(1);
 
-    await buttons[0].trigger('click');
+    await buttons[1].trigger('click');
     expect(h.store.remove).toHaveBeenCalledTimes(1);
   });
 
   it('uses the permanent label and confirms once', async () => {
     h.store.permanent = true;
     const wrapper = setup();
-    const deleteButton = wrapper.findAll('button')[0];
+    const deleteButton = wrapper.findAll('button')[1];
     expect(deleteButton.text()).toContain('curator.deletePermanent');
 
     await deleteButton.trigger('click');
@@ -114,7 +126,7 @@ describe('CuratorReview', () => {
     h.store.permanent = true;
     const wrapper = setup();
 
-    await wrapper.findAll('button')[0].trigger('click');
+    await wrapper.findAll('button')[1].trigger('click');
 
     expect(h.store.remove).not.toHaveBeenCalled();
   });
@@ -192,5 +204,48 @@ describe('CuratorReview', () => {
     const wrapper = setup();
 
     expect(wrapper.find('[data-testid="card"]').exists()).toBe(false);
+  });
+
+  it('autoplays the current audio track', () => {
+    setup();
+
+    expect(h.player.setTrack).toHaveBeenCalledWith(h.store.current);
+    expect(h.player.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not autoplay images', () => {
+    h.store.category = 'image';
+    h.store.current = { ...file('/photos/a.jpg'), type: 'image' };
+    h.store.files = [h.store.current];
+    setup();
+
+    expect(h.player.setTrack).not.toHaveBeenCalled();
+    expect(h.player.play).not.toHaveBeenCalled();
+  });
+
+  it('toggles playback from the music control', async () => {
+    const wrapper = setup();
+    const playButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('curator.play'))!;
+
+    await playButton.trigger('click');
+    expect(h.player.togglePlay).toHaveBeenCalled();
+  });
+
+  it('shows the pause label while playing', () => {
+    h.player.isPlaying = true;
+    const wrapper = setup();
+
+    expect(wrapper.text()).toContain('curator.pause');
+  });
+
+  it('pauses playback when leaving the review', () => {
+    const wrapper = setup();
+    h.player.currentTrack = h.store.current;
+
+    wrapper.unmount();
+
+    expect(h.player.pause).toHaveBeenCalled();
   });
 });

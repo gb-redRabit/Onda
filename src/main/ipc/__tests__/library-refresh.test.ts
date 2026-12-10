@@ -145,9 +145,7 @@ describe('scanDir incremental refresh', () => {
     const plain = f('Plain.mp3', 'audio');
     markSiblingVideoCovers([twin, rev, plain, f('Song.mp4', 'video'), f('Other_rev.mp4', 'video')]);
     expect(twin.hasCover).toBe(true);
-    expect(twin.hasVideoCover).toBe(true);
     expect(rev.hasCover).toBe(true);
-    expect(rev.hasVideoCover).toBe(true);
     expect(plain.hasCover).toBeUndefined();
   });
 });

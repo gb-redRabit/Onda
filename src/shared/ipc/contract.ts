@@ -30,6 +30,7 @@ export const INVOKE_CHANNELS = [
   'fs:existing',
   'fs:getProperties',
   'curator:scanFolder',
+  'curator:listFolders',
   'curator:delete',
   'curator:analyze',
   'app:readClipboard',

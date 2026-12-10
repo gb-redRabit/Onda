@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   trashItem: vi.fn(),
   scanDir: vi.fn(),
-  readable: vi.fn(() => true),
+  readable: vi.fn((_path: string) => true),
   hashFile: vi.fn(),
   fakeSharp: null as any,
   flags: {
@@ -119,6 +119,29 @@ describe('curator:scanFolder', () => {
     await expect(handler({}, 'relative-folder', 'music')).resolves.toEqual([]);
     state.readable.mockReturnValue(false);
     await expect(handler({}, root, 'music')).resolves.toEqual([]);
+  });
+});
+
+describe('curator:listFolders', () => {
+  it('returns sorted subdirectories that are readable', async () => {
+    const alpha = join(root, 'alpha');
+    const beta = join(root, 'beta');
+    await mkdir(alpha);
+    await mkdir(beta);
+    await writeFile(join(root, 'file.txt'), 'x');
+    const handler = state.handlers.get('curator:listFolders')!;
+
+    await expect(handler({}, root)).resolves.toEqual([alpha, beta]);
+
+    state.readable.mockImplementation((path: string) => !path.endsWith('beta'));
+    await expect(handler({}, root)).resolves.toEqual([alpha]);
+  });
+
+  it('rejects unsafe paths and readdir failures', async () => {
+    const handler = state.handlers.get('curator:listFolders')!;
+
+    await expect(handler({}, 'relative')).resolves.toEqual([]);
+    await expect(handler({}, join(root, 'missing'))).resolves.toEqual([]);
   });
 });
 

@@ -15,6 +15,7 @@ export const ALLOWED_INVOKE_CHANNELS: ReadonlySet<string> = new Set([
   'fs:existing',
   'fs:getProperties',
   'curator:scanFolder',
+  'curator:listFolders',
   'curator:delete',
   'curator:analyze',
   'app:readClipboard',

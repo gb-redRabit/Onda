@@ -17,6 +17,17 @@ vi.mock('@renderer/stores/curator', () => ({ useCuratorStore: () => h.store }));
 
 import CuratorSetup from '../CuratorSetup.vue';
 
+const FolderNodeStub = {
+  name: 'CuratorFolderNode',
+  props: {
+    folder: { type: String, required: true },
+    depth: { type: Number, required: true },
+    removable: { type: Boolean, default: false }
+  },
+  template:
+    '<div data-testid="folder" :data-folder="folder" :data-removable="String(removable)">{{ folder }}</div>'
+};
+
 function file(path: string, type: MediaFile['type'] = 'audio'): MediaFile {
   return {
     id: path,
@@ -33,7 +44,10 @@ function file(path: string, type: MediaFile['type'] = 'audio'): MediaFile {
 
 function setup() {
   return mount(CuratorSetup, {
-    global: { mocks: { $t: (key: string) => key } }
+    global: {
+      mocks: { $t: (key: string) => key },
+      stubs: { CuratorFolderNode: FolderNodeStub }
+    }
   });
 }
 
@@ -46,36 +60,34 @@ beforeEach(() => {
   h.store = reactive({
     category: 'music',
     selectedFolders: ['C:/music'],
-    extraFolders: [] as string[],
+    extraRoots: [] as string[],
     shuffle: true,
     onlyMissingCover: false,
     onlyBlurred: false,
     onlyDuplicates: false,
     permanent: false,
     error: null as string | null,
-    toggleFolder: vi.fn((folder: string) => {
-      h.store.selectedFolders = h.store.selectedFolders.includes(folder)
-        ? h.store.selectedFolders.filter((item: string) => item !== folder)
-        : [...h.store.selectedFolders, folder];
-    }),
+    toggleFolder: vi.fn(),
     selectAllFolders: vi.fn(() => {
-      h.store.selectedFolders = [...h.library.folders];
+      h.store.selectedFolders = [...h.library.folders, ...h.store.extraRoots];
     }),
     addFolder: vi.fn(async () => undefined),
-    removeExtraFolder: vi.fn(),
+    removeExtraRoot: vi.fn(),
     start: vi.fn(async () => undefined)
   });
 });
 
 describe('CuratorSetup', () => {
-  it('renders categories, folders and counts', () => {
+  it('renders categories, options and folder roots', () => {
     const wrapper = setup();
+    const text = wrapper.text();
 
-    expect(wrapper.text()).toContain('curator.music');
-    expect(wrapper.text()).toContain('curator.image');
-    expect(wrapper.text()).toContain('music');
-    expect(wrapper.text()).toContain('photos');
-    expect(wrapper.text()).toContain('2');
+    expect(text).toContain('curator.music');
+    expect(text).toContain('curator.image');
+    expect(text).toContain('curator.options');
+    expect(text).toContain('C:/music');
+    expect(text).toContain('D:/photos');
+    expect(text.indexOf('curator.options')).toBeLessThan(text.indexOf('curator.folders'));
   });
 
   it('switches category', async () => {
@@ -94,7 +106,7 @@ describe('CuratorSetup', () => {
     expect(h.store.category).toBe('music');
   });
 
-  it('toggles folders and selects the whole library', async () => {
+  it('toggles the whole library selection', async () => {
     h.store.selectedFolders = [...h.library.folders];
     const wrapper = setup();
     const allButton = wrapper
@@ -106,18 +118,6 @@ describe('CuratorSetup', () => {
 
     await allButton.trigger('click');
     expect(h.store.selectAllFolders).toHaveBeenCalled();
-
-    const folderButton = wrapper.get('[title="C:/music"]');
-    await folderButton.trigger('click');
-    expect(h.store.toggleFolder).toHaveBeenCalledWith('C:/music');
-  });
-
-  it('falls back to the full path when a folder has no label', () => {
-    h.library.folders = ['/'];
-    h.store.selectedFolders = ['/'];
-    const wrapper = setup();
-
-    expect(wrapper.get('[title="/"]').text()).toContain('/');
   });
 
   it('shows the empty-library message', () => {
@@ -128,23 +128,23 @@ describe('CuratorSetup', () => {
     expect(wrapper.text()).toContain('curator.noFolders');
   });
 
-  it('adds and removes extra folders', async () => {
-    h.store.extraFolders = ['E:/extra'];
+  it('renders extra roots as removable nodes and adds folders', async () => {
+    h.store.extraRoots = ['E:/extra'];
+    h.store.selectedFolders = ['E:/extra'];
     const wrapper = setup();
+    const nodes = wrapper.findAll('[data-testid="folder"]');
+    const extra = nodes.find((node) => node.attributes('data-folder') === 'E:/extra')!;
 
-    expect(wrapper.text()).toContain('E:/extra');
+    expect(extra.attributes('data-removable')).toBe('true');
+
     const add = wrapper
       .findAll('button')
       .find((button) => button.text().includes('curator.addFolder'))!;
     await add.trigger('click');
     expect(h.store.addFolder).toHaveBeenCalled();
-
-    const remove = wrapper.get('[aria-label="curator.removeFolder"]');
-    await remove.trigger('click');
-    expect(h.store.removeExtraFolder).toHaveBeenCalledWith('E:/extra');
   });
 
-  it('updates options', async () => {
+  it('updates music options', async () => {
     const wrapper = setup();
     const checkboxes = wrapper.findAll('input[type="checkbox"]');
 
@@ -174,7 +174,7 @@ describe('CuratorSetup', () => {
     expect(h.store.permanent).toBe(true);
   });
 
-  it('starts and disables the button without folders', async () => {
+  it('starts and disables the button without a selection', async () => {
     const wrapper = setup();
     const start = wrapper
       .findAll('button')
@@ -185,7 +185,6 @@ describe('CuratorSetup', () => {
     expect(h.store.start).toHaveBeenCalled();
 
     h.store.selectedFolders = [];
-    h.store.extraFolders = [];
     await wrapper.vm.$nextTick();
     expect(start.attributes('disabled')).toBeDefined();
   });

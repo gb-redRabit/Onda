@@ -96,8 +96,7 @@ describe('CuratorCard audio', () => {
         year: 2020
       },
       duration: 125,
-      hasCover: true,
-      hasVideoCover: true
+      hasCover: true
     });
 
     const wrapper = mountCard(item, { duplicate: true, blurred: true });
@@ -106,7 +105,6 @@ describe('CuratorCard audio', () => {
     expect(wrapper.text()).toContain('Song');
     expect(wrapper.text()).toContain('Artist · Album');
     expect(wrapper.text()).toContain('2020');
-    expect(wrapper.text()).toContain('curator.videoCover');
     expect(wrapper.text()).toContain('curator.duplicate');
     expect(wrapper.text()).toContain('curator.blurred');
   });
@@ -115,6 +113,6 @@ describe('CuratorCard audio', () => {
     const wrapper = mountCard(file('/music/plain.mp3'));
 
     expect(wrapper.get('h2').text()).toBe('plain');
-    expect(wrapper.text()).not.toContain('curator.videoCover');
+    expect(wrapper.text()).not.toContain('curator.duplicate');
   });
 });

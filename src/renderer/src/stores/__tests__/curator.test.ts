@@ -75,10 +75,12 @@ describe('curator setup', () => {
 
     await store.addFolder();
     expect(state.invoke).toHaveBeenCalledWith('dialog:openFolder');
-    expect(store.extraFolders).toEqual(['E:/extra']);
+    expect(store.extraRoots).toEqual(['E:/extra']);
+    expect(store.selectedFolders).toContain('E:/extra');
 
-    store.removeExtraFolder('E:/extra');
-    expect(store.extraFolders).toEqual([]);
+    store.removeExtraRoot('E:/extra');
+    expect(store.extraRoots).toEqual([]);
+    expect(store.selectedFolders).not.toContain('E:/extra');
   });
 
   it('ignores an empty dialog response', async () => {
@@ -87,7 +89,86 @@ describe('curator setup', () => {
 
     await store.addFolder();
 
-    expect(store.extraFolders).toEqual([]);
+    expect(store.extraRoots).toEqual([]);
+  });
+
+  it('expands folders and loads subfolders once', async () => {
+    state.invoke.mockResolvedValueOnce(['C:/music/rock']);
+    const store = useCuratorStore();
+
+    store.toggleExpand('C:/music');
+    await vi.waitFor(() => expect(store.subfolders['C:/music']).toEqual(['C:/music/rock']));
+    expect(state.invoke).toHaveBeenCalledWith('curator:listFolders', 'C:/music');
+
+    store.toggleExpand('C:/music');
+    store.toggleExpand('C:/music');
+    expect(state.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to no subfolders when listing fails', async () => {
+    state.invoke.mockRejectedValueOnce(new Error('offline'));
+    const store = useCuratorStore();
+
+    await store.loadSubfolders('C:/music');
+
+    expect(store.subfolders['C:/music']).toEqual([]);
+    expect(store.loadingFolders['C:/music']).toBe(false);
+  });
+
+  it('handles an empty folder listing response', async () => {
+    state.invoke.mockResolvedValueOnce(undefined);
+    const store = useCuratorStore();
+
+    await store.loadSubfolders('C:/music');
+
+    expect(store.subfolders['C:/music']).toEqual([]);
+  });
+
+  it('does not list a folder that is already loading', async () => {
+    const store = useCuratorStore();
+    store.loadingFolders = { 'C:/music': true };
+
+    await store.loadSubfolders('C:/music');
+
+    expect(state.invoke).not.toHaveBeenCalled();
+  });
+
+  it('selects a library root added through the dialog', async () => {
+    state.invoke.mockResolvedValueOnce(['C:/music']);
+    const store = useCuratorStore();
+    store.selectedFolders = [];
+
+    await store.addFolder();
+
+    expect(store.extraRoots).toEqual([]);
+    expect(store.selectedFolders).toEqual(['C:/music']);
+  });
+
+  it('removes an extra root together with its selected descendants', async () => {
+    state.invoke.mockResolvedValueOnce(['E:/extra']);
+    const store = useCuratorStore();
+    await store.addFolder();
+    store.selectedFolders = ['C:/music', 'E:/extra', 'E:/extra/sub'];
+    store.expandedFolders = { 'E:/extra': true, 'E:/extra/sub': true };
+    store.subfolders = { 'E:/extra': ['E:/extra/sub'] };
+    store.loadingFolders = { 'E:/extra': true };
+
+    store.removeExtraRoot('E:/extra');
+
+    expect(store.extraRoots).toEqual([]);
+    expect(store.selectedFolders).toEqual(['C:/music']);
+    expect(store.expandedFolders).toEqual({});
+    expect(store.subfolders).toEqual({});
+    expect(store.loadingFolders).toEqual({});
+  });
+
+  it('selects library roots and extra roots together', () => {
+    const store = useCuratorStore();
+    store.extraRoots = ['E:/extra'];
+
+    store.selectAllFolders();
+
+    expect(store.selectedFolders).toEqual(['C:/music', 'D:/photos', 'E:/extra']);
   });
 });
 
@@ -96,8 +177,7 @@ describe('curator review', () => {
     const store = useCuratorStore();
     store.init();
     store.shuffle = false;
-    store.selectedFolders = ['C:/music'];
-    store.extraFolders = ['E:/extra'];
+    store.selectedFolders = ['C:/music', 'E:/extra'];
     state.invoke.mockResolvedValueOnce([file('E:/extra/new.mp3')]);
 
     await store.start();
@@ -187,7 +267,6 @@ describe('curator review', () => {
   it('reports an empty selection before starting', async () => {
     const store = useCuratorStore();
     store.selectedFolders = [];
-    store.extraFolders = [];
 
     await store.start();
 
@@ -251,8 +330,7 @@ describe('curator review', () => {
     const store = useCuratorStore();
     store.init();
     store.shuffle = false;
-    store.selectedFolders = [];
-    store.extraFolders = ['E:/extra'];
+    store.selectedFolders = ['E:/extra'];
     state.invoke.mockResolvedValueOnce([
       file('E:/extra/a.mp3'),
       file('C:/music/a.mp3'),
@@ -264,11 +342,22 @@ describe('curator review', () => {
     expect(store.files.map((item) => item.path)).toEqual(['E:/extra/a.mp3', 'C:/music/a.mp3']);
   });
 
+  it('scans only the top-level selected extra folder', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.selectedFolders = ['E:/extra', 'E:/extra/sub', 'C:/music'];
+    state.invoke.mockResolvedValue([]);
+
+    await store.start();
+
+    expect(state.invoke).toHaveBeenCalledTimes(1);
+    expect(state.invoke).toHaveBeenCalledWith('curator:scanFolder', 'E:/extra', 'music');
+  });
+
   it('continues when an extra folder cannot be scanned', async () => {
     const store = useCuratorStore();
     store.init();
-    store.selectedFolders = [];
-    store.extraFolders = ['E:/gone'];
+    store.selectedFolders = ['E:/gone'];
     state.invoke.mockRejectedValueOnce(new Error('offline'));
 
     await store.start();
@@ -364,6 +453,20 @@ describe('curator review', () => {
     expect(store.isBlurred('D:/photos/b.jpg')).toBe(false);
   });
 
+  it('handles an empty analysis response', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    state.invoke.mockResolvedValueOnce(undefined);
+
+    await store.start();
+
+    expect(store.files).toEqual([]);
+    expect(store.error).toBe('empty');
+  });
+
   it('exposes analysis helpers for missing paths', () => {
     const store = useCuratorStore();
 
@@ -409,6 +512,10 @@ describe('curator review', () => {
     expect(store.error).toBe('ipc down');
     expect(store.index).toBe(0);
     expect(store.deleted).toEqual([]);
+
+    state.invoke.mockRejectedValueOnce('boom');
+    await store.remove();
+    expect(store.error).toBe('boom');
   });
 
   it('stops playback when the deleted track is playing', async () => {
