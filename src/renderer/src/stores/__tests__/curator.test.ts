@@ -203,6 +203,54 @@ describe('curator review', () => {
     expect(store.index).toBe(1);
   });
 
+  it('defers cards and reviews them in a second pass', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    const first = store.current!;
+
+    store.defer();
+    expect(store.later).toEqual([first]);
+    expect(store.index).toBe(1);
+
+    store.defer();
+    expect(store.later).toHaveLength(2);
+    expect(store.phase).toBe('summary');
+
+    store.reviewLater();
+
+    expect(store.phase).toBe('review');
+    expect(store.index).toBe(0);
+    expect(store.files.map((file) => file.path)).toEqual([first.path, 'C:/music/b.mp3']);
+    expect(store.later).toEqual([]);
+  });
+
+  it('ignores defer outside review, without a card, and for an already deferred path', async () => {
+    const store = useCuratorStore();
+
+    store.defer();
+    store.reviewLater();
+    expect(store.later).toEqual([]);
+
+    store.phase = 'review';
+    store.defer();
+    expect(store.later).toEqual([]);
+
+    store.init();
+    store.shuffle = false;
+    store.selectedFolders = ['C:/music'];
+    await store.start();
+    const first = store.current!;
+    store.later = [first];
+
+    store.defer();
+
+    expect(store.later).toEqual([first]);
+    expect(store.index).toBe(1);
+  });
+
   it('deletes the current file, cleans library and playlists, and advances', async () => {
     const store = useCuratorStore();
     store.init();
@@ -542,6 +590,7 @@ describe('curator review', () => {
     store.analysis = {
       'C:/music/a.mp3': { path: 'x', sha256: '', dhash: '', blur: 0, width: 0, height: 0 }
     };
+    store.later = [store.current!];
 
     store.reset();
 
@@ -550,6 +599,7 @@ describe('curator review', () => {
     expect(store.index).toBe(0);
     expect(store.keptCount).toBe(0);
     expect(store.deleted).toEqual([]);
+    expect(store.later).toEqual([]);
     expect(store.analysis).toEqual({});
     expect(store.error).toBeNull();
   });

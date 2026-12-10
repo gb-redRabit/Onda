@@ -24,7 +24,9 @@ beforeEach(() => {
   h.store = reactive({
     keptCount: 12,
     deleted: ['/music/a.mp3', '/music/b.mp3'],
-    reset: vi.fn()
+    later: [] as Array<{ path: string }>,
+    reset: vi.fn(),
+    reviewLater: vi.fn()
   });
 });
 
@@ -68,5 +70,18 @@ describe('CuratorSummary', () => {
     });
 
     expect(wrapper.text()).not.toContain('curator.deleted');
+  });
+
+  it('lists deferred files and starts their review', async () => {
+    h.store.later = [{ path: '/music/later.mp3' }];
+    const wrapper = mount(CuratorSummary, {
+      global: { mocks: { $t: (key: string) => key } }
+    });
+
+    expect(wrapper.text()).toContain('curator.laterTitle');
+    expect(wrapper.text()).toContain('/music/later.mp3');
+
+    await wrapper.findAll('button')[0].trigger('click');
+    expect(h.store.reviewLater).toHaveBeenCalled();
   });
 });

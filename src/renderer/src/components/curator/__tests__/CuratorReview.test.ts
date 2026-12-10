@@ -56,6 +56,7 @@ beforeEach(() => {
     index: 0,
     keptCount: 0,
     deleted: [] as string[],
+    later: [] as MediaFile[],
     permanent: false,
     progress: 0,
     error: null as string | null,
@@ -63,7 +64,8 @@ beforeEach(() => {
     isDuplicate: vi.fn(() => false),
     isBlurred: vi.fn(() => false),
     remove: vi.fn(async () => undefined),
-    keep: vi.fn()
+    keep: vi.fn(),
+    defer: vi.fn()
   });
   h.player = reactive({
     currentTrack: null as MediaFile | null,
@@ -99,11 +101,14 @@ describe('CuratorReview', () => {
     const wrapper = setup();
     const buttons = wrapper.findAll('button');
 
-    await buttons[2].trigger('click');
+    await buttons[3].trigger('click');
     expect(h.store.keep).toHaveBeenCalledTimes(1);
 
     await buttons[1].trigger('click');
     expect(h.store.remove).toHaveBeenCalledTimes(1);
+
+    await buttons[2].trigger('click');
+    expect(h.store.defer).toHaveBeenCalledTimes(1);
   });
 
   it('uses the permanent label and confirms once', async () => {
@@ -142,6 +147,9 @@ describe('CuratorReview', () => {
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
     expect(h.store.remove).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    expect(h.store.defer).toHaveBeenCalledTimes(1);
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
     expect(h.store.remove).toHaveBeenCalledTimes(2);
@@ -189,6 +197,11 @@ describe('CuratorReview', () => {
     await area.trigger('pointermove', { clientX: 200, pointerId: 1 });
     await area.trigger('pointerup', { clientX: 200, pointerId: 1 });
     expect(h.store.keep).toHaveBeenCalledTimes(1);
+
+    await area.trigger('pointerdown', { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    await area.trigger('pointermove', { clientX: 0, clientY: -200, pointerId: 1 });
+    await area.trigger('pointerup', { clientX: 0, clientY: -200, pointerId: 1 });
+    expect(h.store.defer).toHaveBeenCalledTimes(1);
   });
 
   it('shows a delete error', () => {

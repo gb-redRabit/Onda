@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Check, Pause, Play, Trash2 } from '@lucide/vue';
+import { Check, Clock, Pause, Play, Trash2 } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useCuratorStore } from '@renderer/stores/curator';
 import { usePlayerStore } from '@renderer/stores/player';
@@ -11,14 +11,16 @@ const store = useCuratorStore();
 const player = usePlayerStore();
 
 const dragX = ref(0);
+const dragY = ref(0);
 const dragging = ref(false);
 let startX = 0;
+let startY = 0;
 let permanentConfirmed = false;
 
 const threshold = 120;
 
 const cardStyle = computed(() => ({
-  transform: `translateX(${dragX.value}px) rotate(${dragX.value / 24}deg)`,
+  transform: `translate(${dragX.value}px, ${dragY.value}px) rotate(${dragX.value / 24}deg)`,
   transition: dragging.value ? 'none' : 'transform 180ms ease-out'
 }));
 
@@ -51,12 +53,14 @@ function onPointerDown(e: PointerEvent): void {
   if (e.button !== 0) return;
   dragging.value = true;
   startX = e.clientX;
+  startY = e.clientY;
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
 
 function onPointerMove(e: PointerEvent): void {
   if (!dragging.value) return;
   dragX.value = e.clientX - startX;
+  dragY.value = e.clientY - startY;
 }
 
 async function removeCurrent(): Promise<void> {
@@ -66,20 +70,31 @@ async function removeCurrent(): Promise<void> {
   }
   await store.remove();
   dragX.value = 0;
+  dragY.value = 0;
 }
 
 function keepCurrent(): void {
   store.keep();
   dragX.value = 0;
+  dragY.value = 0;
+}
+
+function deferCurrent(): void {
+  store.defer();
+  dragX.value = 0;
+  dragY.value = 0;
 }
 
 async function onPointerUp(): Promise<void> {
   if (!dragging.value) return;
   dragging.value = false;
-  const distance = dragX.value;
-  if (distance <= -threshold) await removeCurrent();
-  else if (distance >= threshold) keepCurrent();
+  const distanceX = dragX.value;
+  const distanceY = dragY.value;
+  if (Math.abs(distanceY) > Math.abs(distanceX) && distanceY <= -threshold) deferCurrent();
+  else if (distanceX <= -threshold) await removeCurrent();
+  else if (distanceX >= threshold) keepCurrent();
   dragX.value = 0;
+  dragY.value = 0;
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -88,6 +103,9 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'ArrowLeft' || e.key === 'Delete') {
     e.preventDefault();
     void removeCurrent();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    deferCurrent();
   } else if (e.key === 'ArrowRight' || e.key === ' ') {
     e.preventDefault();
     keepCurrent();
@@ -109,7 +127,7 @@ onBeforeUnmount(() => {
           <span>{{ progressLabel }}</span>
           <span>
             {{ t('curator.kept') }}: {{ store.keptCount }} · {{ t('curator.deleted') }}:
-            {{ store.deleted.length }}
+            {{ store.deleted.length }} · {{ t('curator.later') }}: {{ store.later.length }}
           </span>
         </div>
         <div class="h-1.5 overflow-hidden rounded-full bg-base-200">
@@ -165,6 +183,14 @@ onBeforeUnmount(() => {
       >
         <Trash2 :size="16" />
         {{ deleteLabel }}
+      </button>
+      <button
+        type="button"
+        class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-warning/40 bg-warning/10 px-5 py-2.5 text-sm font-semibold text-warning transition-colors hover:bg-warning/20"
+        @click="deferCurrent"
+      >
+        <Clock :size="16" />
+        {{ t('curator.defer') }}
       </button>
       <button
         type="button"

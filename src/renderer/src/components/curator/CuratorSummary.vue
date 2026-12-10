@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, RotateCcw, Trash2 } from '@lucide/vue';
+import { CheckCircle2, Clock, RotateCcw, Trash2 } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useCuratorStore } from '@renderer/stores/curator';
@@ -23,7 +23,8 @@ function backToLibrary(): void {
       <h2 class="text-xl font-semibold">{{ t('curator.summaryTitle') }}</h2>
       <p class="mt-2 text-sm text-base-content/60">
         {{ t('curator.summaryKept', { n: store.keptCount }) }} ·
-        {{ t('curator.summaryDeleted', { n: store.deleted.length }) }}
+        {{ t('curator.summaryDeleted', { n: store.deleted.length }) }} ·
+        {{ t('curator.summaryLater', { n: store.later.length }) }}
       </p>
     </div>
 
@@ -42,7 +43,31 @@ function backToLibrary(): void {
       </ul>
     </div>
 
+    <div
+      v-if="store.later.length"
+      class="w-full rounded-box border border-hairline bg-base-100 p-4 text-left"
+    >
+      <div class="mb-2 flex items-center gap-2 text-sm font-semibold">
+        <Clock :size="15" class="text-warning" />
+        {{ t('curator.laterTitle') }}
+      </div>
+      <ul class="max-h-64 space-y-1 overflow-auto text-xs text-base-content/60">
+        <li v-for="file in store.later" :key="file.path" class="truncate" :title="file.path">
+          {{ file.path }}
+        </li>
+      </ul>
+    </div>
+
     <div class="flex flex-wrap items-center justify-center gap-3">
+      <button
+        v-if="store.later.length"
+        type="button"
+        class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-warning/40 bg-warning/10 px-5 py-2.5 text-sm font-semibold text-warning transition-colors hover:bg-warning/20"
+        @click="store.reviewLater()"
+      >
+        <Clock :size="15" />
+        {{ t('curator.reviewLater') }}
+      </button>
       <button
         type="button"
         class="fx-noise fx-depth flex items-center gap-2 rounded-field bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content transition-colors hover:bg-primary/90"

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onBeforeUnmount, onMounted } from 'vue';
 import { Loader2, Sparkles } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 import PageHeader from '@renderer/components/ui/PageHeader.vue';
 import { useCuratorStore } from '@renderer/stores/curator';
 import CuratorSetup from '@renderer/components/curator/CuratorSetup.vue';
@@ -9,11 +10,26 @@ import CuratorReview from '@renderer/components/curator/CuratorReview.vue';
 import CuratorSummary from '@renderer/components/curator/CuratorSummary.vue';
 
 const { t } = useI18n();
+const router = useRouter();
 const store = useCuratorStore();
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return;
+  if (e.target instanceof HTMLElement) {
+    if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  }
+  if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+  e.preventDefault();
+  store.reset();
+  router.push('/library');
+}
 
 onMounted(() => {
   if (store.phase === 'setup') store.init();
+  window.addEventListener('keydown', onKeydown);
 });
+
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>

@@ -29,6 +29,7 @@ describe('isFilesystemRoot', () => {
     expect(isFilesystemRoot('/', 'linux')).toBe(true);
     expect(isFilesystemRoot('/home/user', 'linux')).toBe(false);
     expect(isFilesystemRoot('C:\\Users\\user', 'win32')).toBe(false);
+    expect(isFilesystemRoot('relative', 'win32')).toBe(false);
   });
 });
 
@@ -285,6 +286,7 @@ describe('isWithinRoot', () => {
     expect(isWithinRoot(null, '/home/u', 'linux')).toBe(false);
     expect(isWithinRoot('/home/u', null, 'linux')).toBe(false);
     expect(isWithinRoot('', '', 'linux')).toBe(false);
+    expect(isWithinRoot('/tmp', '/', 'linux')).toBe(false);
   });
 });
 

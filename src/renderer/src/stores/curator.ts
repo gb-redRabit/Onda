@@ -36,6 +36,7 @@ export const useCuratorStore = defineStore('curator', () => {
   const index = ref(0);
   const keptCount = ref(0);
   const deleted = ref<string[]>([]);
+  const later = ref<MediaFile[]>([]);
   const permanent = ref(false);
   const shuffle = ref(true);
   const onlyBlurred = ref(false);
@@ -215,6 +216,7 @@ export const useCuratorStore = defineStore('curator', () => {
       index.value = 0;
       keptCount.value = 0;
       deleted.value = [];
+      later.value = [];
       phase.value = files.value.length > 0 ? 'review' : 'summary';
       if (files.value.length === 0) error.value = 'empty';
     } catch (e) {
@@ -235,6 +237,22 @@ export const useCuratorStore = defineStore('curator', () => {
     if (phase.value !== 'review') return;
     keptCount.value++;
     advance();
+  }
+
+  function defer(): void {
+    if (phase.value !== 'review') return;
+    const file = current.value;
+    if (!file) return;
+    if (!later.value.some((item) => item.path === file.path)) later.value.push(file);
+    advance();
+  }
+
+  function reviewLater(): void {
+    if (later.value.length === 0) return;
+    files.value = [...later.value];
+    later.value = [];
+    index.value = 0;
+    phase.value = 'review';
   }
 
   async function remove(): Promise<void> {
@@ -280,6 +298,7 @@ export const useCuratorStore = defineStore('curator', () => {
     index.value = 0;
     keptCount.value = 0;
     deleted.value = [];
+    later.value = [];
     analysis.value = {};
     error.value = null;
   }
@@ -296,6 +315,7 @@ export const useCuratorStore = defineStore('curator', () => {
     index,
     keptCount,
     deleted,
+    later,
     permanent,
     shuffle,
     onlyBlurred,
@@ -317,6 +337,8 @@ export const useCuratorStore = defineStore('curator', () => {
     loadSubfolders,
     start,
     keep,
+    defer,
+    reviewLater,
     remove,
     reset,
     analysisFor,

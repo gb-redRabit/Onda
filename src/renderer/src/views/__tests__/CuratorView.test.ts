@@ -3,7 +3,8 @@ import { mount } from '@vue/test-utils';
 import { reactive } from 'vue';
 
 const h = vi.hoisted(() => ({
-  store: null as any
+  store: null as any,
+  push: vi.fn()
 }));
 
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -11,6 +12,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: () => ({ t: (key: string) => key })
 }));
 vi.mock('@renderer/stores/curator', () => ({ useCuratorStore: () => h.store }));
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: h.push }) }));
 
 import CuratorView from '../CuratorView.vue';
 
@@ -33,10 +35,12 @@ function mountView() {
 }
 
 beforeEach(() => {
+  h.push.mockReset();
   h.store = reactive({
     phase: 'setup',
     loadingMessage: '',
-    init: vi.fn()
+    init: vi.fn(),
+    reset: vi.fn()
   });
 });
 
@@ -73,5 +77,56 @@ describe('CuratorView', () => {
     h.store.phase = 'summary';
     await wrapper.vm.$nextTick();
     expect(wrapper.find('[data-testid="summary"]').exists()).toBe(true);
+  });
+
+  it('exits to the library on Escape', () => {
+    const wrapper = mountView();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(h.store.reset).toHaveBeenCalled();
+    expect(h.push).toHaveBeenCalledWith('/library');
+
+    wrapper.unmount();
+  });
+
+  it('ignores Escape inside form fields', () => {
+    const wrapper = mountView();
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(h.store.reset).not.toHaveBeenCalled();
+    expect(h.push).not.toHaveBeenCalled();
+
+    input.remove();
+    wrapper.unmount();
+  });
+
+  it('exits when Escape comes from a regular element', () => {
+    const wrapper = mountView();
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+
+    div.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(h.push).toHaveBeenCalledWith('/library');
+
+    div.remove();
+    wrapper.unmount();
+  });
+
+  it('does not exit while an overlay is open', () => {
+    const wrapper = mountView();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(h.push).not.toHaveBeenCalled();
+
+    dialog.remove();
+    wrapper.unmount();
   });
 });
