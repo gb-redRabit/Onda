@@ -65,7 +65,7 @@
     "@electron-toolkit/eslint-config-ts": "^4.0.0",
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@lucide/vue": "^1.87.0",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-virtual": "^3.13.58",
     "@types/node": "^24.19.4",
@@ -90,6 +90,6 @@
     "vue-eslint-parser": "^10.5.1",
     "vue-i18n": "^11.4.25",
     "vue-router": "^5.6.1",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.1"
   }
 }
