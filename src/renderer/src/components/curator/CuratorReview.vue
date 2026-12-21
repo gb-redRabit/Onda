@@ -120,7 +120,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mx-auto flex h-full w-full max-w-6xl flex-col gap-4 p-4">
+  <div class="mx-auto flex h-full w-full max-w-6xl flex-col gap-4 overflow-hidden p-4">
     <div class="flex flex-wrap items-center gap-3">
       <div class="min-w-0 flex-1">
         <div class="mb-1 flex items-center justify-between text-xs text-base-content/55">
@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="current"
-      class="min-h-0 flex-1 select-none touch-none"
+      class="min-h-0 flex-1 select-none touch-none overflow-hidden"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"

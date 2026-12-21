@@ -79,6 +79,16 @@ describe('CuratorView', () => {
     expect(wrapper.find('[data-testid="summary"]').exists()).toBe(true);
   });
 
+  it('locks scrolling during review so dragging does not show scrollbars', async () => {
+    const wrapper = mountView();
+    const content = wrapper.get('.min-h-0.flex-1');
+    expect(content.classes()).toContain('overflow-auto');
+
+    h.store.phase = 'review';
+    await wrapper.vm.$nextTick();
+    expect(content.classes()).toContain('overflow-hidden');
+  });
+
   it('exits to the library on Escape', () => {
     const wrapper = mountView();
 

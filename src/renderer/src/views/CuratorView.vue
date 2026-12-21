@@ -35,7 +35,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <PageHeader :title="t('curator.title')" :subtitle="t('curator.subtitle')" :icon="Sparkles" />
-    <div class="min-h-0 flex-1 overflow-auto">
+    <div
+      class="min-h-0 flex-1"
+      :class="store.phase === 'review' ? 'overflow-hidden' : 'overflow-auto'"
+    >
       <CuratorSetup v-if="store.phase === 'setup'" />
       <div
         v-else-if="store.phase === 'loading'"
