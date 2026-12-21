@@ -183,9 +183,11 @@ export function setLibraryScanned(data: LibraryScannedData): void {
  * bez niego pierwszy patch po starcie nadpisałby cały plik pustą listą.
  */
 export async function patchLibraryScanned(patch: LibraryScannedPatch): Promise<void> {
-  const current = (await loadLibraryScanned()) ?? EMPTY;
   const remove = new Set(patch.removePaths ?? []);
-  const updates = new Map((patch.upsertFiles ?? []).map((file) => [file.path, file]));
+  const upserts = patch.upsertFiles ?? [];
+  if (remove.size === 0 && upserts.length === 0 && !patch.folderTypes) return;
+  const current = (await loadLibraryScanned()) ?? EMPTY;
+  const updates = new Map(upserts.map((file) => [file.path, file]));
   const files: MediaFile[] = [];
   const seen = new Set<string>();
 
@@ -194,18 +196,53 @@ export async function patchLibraryScanned(patch: LibraryScannedPatch): Promise<v
     files.push(updates.get(file.path) ?? file);
     seen.add(file.path);
   }
-  for (const file of patch.upsertFiles ?? []) {
+  for (const file of upserts) {
     if (remove.has(file.path) || seen.has(file.path)) continue;
     files.push(file);
     seen.add(file.path);
   }
 
-  setLibraryScanned({
+  cache = {
     files,
     folderTypes: patch.folderTypes
       ? { ...current.folderTypes, ...patch.folderTypes }
       : current.folderTypes
-  });
+  };
+  // Patch watchera zmienia zwykle kilka plików — nie przebudowuj całej mapy
+  // statystyk ani nie zapisuj sidecara, jeśli liczniki się nie zmieniły.
+  if (updateStatsForPatch(remove, upserts)) scheduleStatsSave();
+  scheduleLibraryScannedSave();
+}
+
+function updateStatsForPatch(remove: ReadonlySet<string>, upserts: readonly MediaFile[]): boolean {
+  let changed = false;
+  for (const path of remove) {
+    if (!Object.prototype.hasOwnProperty.call(stats, path)) continue;
+    delete stats[path];
+    changed = true;
+  }
+  for (const file of upserts) {
+    if (remove.has(file.path)) continue;
+    const previous = stats[file.path];
+    const playCount =
+      typeof file.playCount === 'number' && file.playCount > 0
+        ? file.playCount
+        : previous?.playCount;
+    if (typeof playCount !== 'number' || playCount <= 0) {
+      if (previous) {
+        delete stats[file.path];
+        changed = true;
+      }
+      continue;
+    }
+    const lastPlayed =
+      typeof file.lastPlayed === 'number' ? file.lastPlayed : (previous?.lastPlayed ?? 0);
+    if (!previous || previous.playCount !== playCount || previous.lastPlayed !== lastPlayed) {
+      stats[file.path] = { playCount, lastPlayed };
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 export function scheduleLibraryScannedSave(delay = 400): void {

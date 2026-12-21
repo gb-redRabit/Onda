@@ -495,7 +495,75 @@ describe('patchLibraryScanned', () => {
     const store = await load();
 
     await store.patchLibraryScanned({});
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
 
     expect(store.getLibraryScanned()).toEqual({ files: [], folderTypes: {} });
+    expect(state.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('does not write the stats sidecar when a patch leaves counters unchanged', async () => {
+    persisted(['a']);
+    const store = await load();
+    await store.loadLibraryScanned();
+    state.writeFile.mockClear();
+
+    await store.patchLibraryScanned({ upsertFiles: [entry('new')] });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+
+    const paths = state.writeFile.mock.calls.map(([path]) => String(path));
+    expect(paths).toContain('C:/user/library-scanned.json.tmp');
+    expect(paths).not.toContain('C:/user/library-stats.json.tmp');
+  });
+
+  it('updates stats incrementally for patched removals and upserts', async () => {
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) {
+        return JSON.stringify({
+          a: { playCount: 3, lastPlayed: 10 },
+          b: { playCount: 4, lastPlayed: 11 }
+        });
+      }
+      return JSON.stringify({ files: [entry('a'), entry('b')], folderTypes: {} });
+    });
+    const store = await load();
+    await store.loadLibraryScanned();
+    state.writeFile.mockClear();
+
+    await store.patchLibraryScanned({
+      removePaths: ['b', 'missing'],
+      upsertFiles: [entry('c'), { ...entry('a'), playCount: 7, lastPlayed: 20 }]
+    });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+
+    const statsCall = state.writeFile.mock.calls.find(([path]) =>
+      String(path).includes('library-stats')
+    );
+    expect(statsCall).toBeTruthy();
+    expect(JSON.parse(String(statsCall![1]))).toEqual({
+      a: { playCount: 7, lastPlayed: 20 }
+    });
+  });
+
+  it('keeps existing stats when an upserted file has no counter but the sidecar does', async () => {
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) {
+        return JSON.stringify({ a: { playCount: 5, lastPlayed: 9 } });
+      }
+      return JSON.stringify({ files: [entry('a')], folderTypes: {} });
+    });
+    const store = await load();
+    await store.loadLibraryScanned();
+    state.writeFile.mockClear();
+
+    await store.patchLibraryScanned({ upsertFiles: [entry('a')] });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+
+    const paths = state.writeFile.mock.calls.map(([path]) => String(path));
+    expect(paths).not.toContain('C:/user/library-stats.json.tmp');
+    expect(store.getLibraryScanned().files[0]?.playCount).toBe(0);
   });
 });
