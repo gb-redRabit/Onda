@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   stat: vi.fn(),
   scanFilePaths: vi.fn(),
   runLibraryScan: vi.fn(),
+  planIncrementalScan: vi.fn(),
+  precomputeWaveforms: vi.fn(async () => undefined),
   analyze: vi.fn(),
   loadScanned: vi.fn(),
   setScanned: vi.fn(),
@@ -27,7 +29,7 @@ const state = vi.hoisted(() => ({
   broadcast: vi.fn(),
   e2e: vi.fn(() => false),
   startWatcher: vi.fn(),
-  watcherScan: null as null | (() => Promise<void>),
+  watcherScan: null as null | ((changes?: Map<string, string>) => Promise<void>),
   registerPlaylists: vi.fn(),
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() }
 }));
@@ -55,7 +57,7 @@ vi.mock('../../utils/broadcast', () => ({ broadcastToAllWindows: state.broadcast
 vi.mock('../../e2e-fixtures', () => ({ e2eFixturesEnabled: state.e2e }));
 vi.mock('../library/library-watcher', () => ({
   startLibraryWatcher: state.startWatcher,
-  setLibraryWatcherScan: (callback: () => Promise<void>) => {
+  setLibraryWatcherScan: (callback: (changes?: Map<string, string>) => Promise<void>) => {
     state.watcherScan = callback;
   }
 }));
@@ -76,6 +78,11 @@ vi.mock('../library/library-handlers-paths', () => ({
   withoutSensitivePaths: state.withoutSensitive
 }));
 vi.mock('../library/library-handlers-scan', () => ({ runLibraryScan: state.runLibraryScan }));
+vi.mock('../library/library-incremental-scan', () => ({
+  MAX_INCREMENTAL_CHANGES: 1000,
+  planIncrementalScan: state.planIncrementalScan
+}));
+vi.mock('../media/waveform', () => ({ precomputeWaveforms: state.precomputeWaveforms }));
 vi.mock('../library/library-scanned-payload', () => ({
   sanitizeScannedPatch: state.sanitizeScanned
 }));
@@ -116,6 +123,9 @@ beforeEach(() => {
   state.stat.mockResolvedValue({ isFile: () => true });
   state.scanFilePaths.mockReset();
   state.scanFilePaths.mockResolvedValue([]);
+  state.planIncrementalScan.mockReset();
+  state.planIncrementalScan.mockResolvedValue(null);
+  state.precomputeWaveforms.mockClear();
   state.runLibraryScan.mockReset();
   state.runLibraryScan.mockResolvedValue({
     count: 0,
@@ -302,7 +312,7 @@ describe('scan', () => {
     state.runLibraryScan.mockReturnValueOnce(scan.promise);
     const run = handler('library:scan')({ sender: sender() }, ['/lib']);
 
-    await expect(watcherScanCallback()).resolves.toBeUndefined();
+    await expect(watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]))).resolves.toBeUndefined();
     expect(state.runLibraryScan).toHaveBeenCalledTimes(1);
 
     scan.resolve({ count: 0, folderTypes: {}, aborted: false, truncated: false });
@@ -319,7 +329,7 @@ describe('scan', () => {
   it('runs a watcher scan immediately when idle', async () => {
     state.store.get.mockReturnValue(['/lib']);
     await handler('library:loadFolders')({});
-    await watcherScanCallback();
+    await watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
     expect(state.runLibraryScan).toHaveBeenCalledWith(
       ['/lib'],
       expect.any(AbortSignal),
@@ -666,7 +676,7 @@ describe('library handler edge branches', () => {
     await handler('library:loadFolders')({});
     state.runLibraryScan.mockClear();
 
-    await watcherScanCallback();
+    await watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
 
     expect(state.runLibraryScan).not.toHaveBeenCalled();
   });
@@ -676,12 +686,158 @@ describe('library handler edge branches', () => {
     await handler('library:loadFolders')({});
     state.runLibraryScan.mockRejectedValueOnce(new Error('scan down'));
 
-    await watcherScanCallback();
+    await watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
 
     expect(state.logger.error).toHaveBeenCalledWith(
       'library',
       'watcher re-scan failed',
       expect.any(Error)
+    );
+  });
+
+  it('applies incremental watcher changes as a patch', async () => {
+    state.store.get.mockReturnValueOnce(['/lib']);
+    await handler('library:loadFolders')({});
+    const file = { path: '/lib/a.mp3', type: 'audio' };
+    state.loadScanned.mockResolvedValueOnce({ files: [], folderTypes: { '/lib': 'audio' } });
+    state.planIncrementalScan.mockResolvedValueOnce({
+      added: [file],
+      updated: [],
+      removed: [],
+      folderTypes: { '/lib': 'audio' }
+    });
+    state.broadcast.mockClear();
+
+    await watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
+
+    expect(state.planIncrementalScan).toHaveBeenCalledWith(
+      new Map([['/lib/a.mp3', 'upsert']]),
+      ['/lib'],
+      { files: [], folderTypes: { '/lib': 'audio' } },
+      false
+    );
+    expect(state.patchScanned).toHaveBeenCalledWith({
+      upsertFiles: [file],
+      removePaths: [],
+      folderTypes: { '/lib': 'audio' }
+    });
+    expect(state.precomputeWaveforms).toHaveBeenCalled();
+    expect(state.broadcast).toHaveBeenCalledWith('library:updated', {
+      added: [file],
+      updated: [],
+      removed: [],
+      folderTypes: { '/lib': 'audio' }
+    });
+    expect(state.runLibraryScan).not.toHaveBeenCalled();
+  });
+
+  it('ignores empty watcher batches and empty incremental plans', async () => {
+    state.store.get.mockReturnValueOnce(['/lib']);
+    await handler('library:loadFolders')({});
+    state.runLibraryScan.mockClear();
+
+    await watcherScanCallback(new Map());
+    expect(state.planIncrementalScan).not.toHaveBeenCalled();
+
+    state.planIncrementalScan.mockResolvedValueOnce({
+      added: [],
+      updated: [],
+      removed: [],
+      folderTypes: {}
+    });
+    await watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
+    expect(state.patchScanned).not.toHaveBeenCalled();
+    expect(state.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('stops incremental scans aborted while loading or planning', async () => {
+    state.store.get.mockReturnValueOnce(['/lib']);
+    await handler('library:loadFolders')({});
+    const loading = deferred<{ files: never[]; folderTypes: Record<string, never> }>();
+    state.loadScanned.mockReturnValueOnce(loading.promise);
+
+    const first = watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
+    await vi.waitFor(() => expect(state.loadScanned).toHaveBeenCalled());
+    handler('library:scanCancel')({});
+    loading.resolve({ files: [], folderTypes: {} });
+    await first;
+    expect(state.planIncrementalScan).not.toHaveBeenCalled();
+
+    const planning = deferred<null>();
+    state.loadScanned.mockResolvedValueOnce({ files: [], folderTypes: {} });
+    state.planIncrementalScan.mockReturnValueOnce(planning.promise);
+    const second = watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
+    await vi.waitFor(() => expect(state.planIncrementalScan).toHaveBeenCalledTimes(1));
+    handler('library:scanCancel')({});
+    planning.resolve(null);
+    await second;
+    expect(state.runLibraryScan).not.toHaveBeenCalled();
+  });
+
+  it('does not broadcast when aborted while applying a patch', async () => {
+    state.store.get.mockReturnValueOnce(['/lib']);
+    await handler('library:loadFolders')({});
+    const file = { path: '/lib/a.mp3', type: 'audio' };
+    state.loadScanned.mockResolvedValueOnce({ files: [], folderTypes: { '/lib': 'audio' } });
+    state.planIncrementalScan.mockResolvedValueOnce({
+      added: [file],
+      updated: [],
+      removed: [],
+      folderTypes: { '/lib': 'audio' }
+    });
+    const patching = deferred<undefined>();
+    state.patchScanned.mockReturnValueOnce(patching.promise);
+    state.broadcast.mockClear();
+    state.precomputeWaveforms.mockClear();
+
+    const run = watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
+    await vi.waitFor(() => expect(state.patchScanned).toHaveBeenCalled());
+    handler('library:scanCancel')({});
+    patching.resolve(undefined);
+    await run;
+
+    expect(state.broadcast).not.toHaveBeenCalled();
+    expect(state.precomputeWaveforms).not.toHaveBeenCalled();
+  });
+
+  it('applies incremental plans with only updated files', async () => {
+    state.store.get.mockReturnValueOnce(['/lib']);
+    await handler('library:loadFolders')({});
+    const file = { path: '/lib/a.mp3', type: 'audio' };
+    state.loadScanned.mockResolvedValueOnce({ files: [file], folderTypes: { '/lib': 'audio' } });
+    state.planIncrementalScan.mockResolvedValueOnce({
+      added: [],
+      updated: [file],
+      removed: [],
+      folderTypes: { '/lib': 'audio' }
+    });
+    state.broadcast.mockClear();
+
+    await watcherScanCallback(new Map([['/lib/a.mp3', 'upsert']]));
+
+    expect(state.patchScanned).toHaveBeenCalledWith({
+      upsertFiles: [file],
+      removePaths: [],
+      folderTypes: { '/lib': 'audio' }
+    });
+  });
+
+  it('falls back to a full scan for large watcher batches', async () => {
+    state.store.get.mockReturnValueOnce(['/lib']);
+    await handler('library:loadFolders')({});
+    const changes = new Map<string, string>();
+    for (let i = 0; i < 1001; i++) changes.set(`/lib/${i}.mp3`, 'upsert');
+    state.runLibraryScan.mockClear();
+
+    await watcherScanCallback(changes);
+
+    expect(state.planIncrementalScan).not.toHaveBeenCalled();
+    expect(state.runLibraryScan).toHaveBeenCalledWith(
+      ['/lib'],
+      expect.any(AbortSignal),
+      undefined,
+      true,
+      false
     );
   });
 });

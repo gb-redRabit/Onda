@@ -6,17 +6,23 @@ import { logger } from '../../../shared/logger';
 const MEDIA_EXTS = new Set([...AUDIO_EXTS, ...VIDEO_EXTS, ...IMAGE_EXTS]);
 const DEBOUNCE_MS = 2000;
 
+export type LibraryWatcherChangeKind = 'upsert' | 'remove';
+export type LibraryWatcherChanges = Map<string, LibraryWatcherChangeKind>;
+
 let watcher: FSWatcher | null = null;
 let watched: string[] = [];
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-let scanCallback: (() => Promise<void>) | null = null;
+let scanCallback: ((changes: LibraryWatcherChanges) => Promise<void> | void) | null = null;
+const pendingChanges: LibraryWatcherChanges = new Map();
 let starting: Promise<void> | null = null;
 // Zwiększane przy każdym zatrzymaniu. Start, którego dynamiczny import rozwiąże się po zatrzymaniu,
 // widzi nieaktualną generację i odrzuca właśnie utworzony watcher, zamiast
 // wyciekać uchwyt, którego nic nie może zamknąć.
 let generation = 0;
 
-export function setLibraryWatcherScan(cb: () => Promise<void>): void {
+export function setLibraryWatcherScan(
+  cb: (changes: LibraryWatcherChanges) => Promise<void> | void
+): void {
   scanCallback = cb;
 }
 
@@ -70,17 +76,25 @@ export async function startLibraryWatcher(folders: string[]): Promise<void> {
         awaitWriteFinish: { stabilityThreshold: 1000, pollInterval: 200 }
       });
 
-      const schedule = (): void => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null;
-          void scanCallback?.();
-        }, DEBOUNCE_MS);
-      };
+      const schedule =
+        (kind: LibraryWatcherChangeKind) =>
+        (path: string): void => {
+          if (typeof path !== 'string' || !path) return;
+          pendingChanges.set(path, kind);
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            debounceTimer = null;
+            const batch: LibraryWatcherChanges = new Map(pendingChanges);
+            pendingChanges.clear();
+            void Promise.resolve(scanCallback?.(batch)).catch((e) =>
+              logger.warn('library-watcher', 'scan callback failed', e)
+            );
+          }, DEBOUNCE_MS);
+        };
 
-      next.on('add', schedule);
-      next.on('change', schedule);
-      next.on('unlink', schedule);
+      next.on('add', schedule('upsert'));
+      next.on('change', schedule('upsert'));
+      next.on('unlink', schedule('remove'));
       next.on('error', (e) => logger.warn('library-watcher', 'watcher error', e));
 
       watcher = next;
@@ -101,6 +115,7 @@ export function stopLibraryWatcher(): void {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
+  pendingChanges.clear();
   if (watcher) {
     void watcher.close();
     watcher = null;

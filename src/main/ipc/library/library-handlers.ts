@@ -7,7 +7,13 @@ import { isProtectedPath, isSensitivePath } from '../../path-policy';
 import { scanFilePaths } from './library-scan';
 import { broadcastToAllWindows } from '../../utils/broadcast';
 import { startLibraryWatcher, setLibraryWatcherScan } from './library-watcher';
-import { flushLibraryScanned, loadLibraryScanned, setLibraryScanned } from './library-store';
+import type { LibraryWatcherChangeKind } from './library-watcher';
+import {
+  flushLibraryScanned,
+  loadLibraryScanned,
+  patchLibraryScanned,
+  setLibraryScanned
+} from './library-store';
 import { mergeAddedFiles } from './library-add';
 import {
   isSystemTemp,
@@ -16,6 +22,8 @@ import {
   withoutSensitivePaths
 } from './library-handlers-paths';
 import { runLibraryScan, type LibraryScanResult } from './library-handlers-scan';
+import { MAX_INCREMENTAL_CHANGES, planIncrementalScan } from './library-incremental-scan';
+import { precomputeWaveforms } from '../media/waveform';
 import { registerPlaylistHandlers } from './library-handlers-playlists';
 import { registerLibraryLoudnessHandlers } from './library-handlers-loudness';
 import { registerLibraryScannedHandlers } from './library-handlers-scanned';
@@ -187,6 +195,7 @@ export function registerLibraryHandlers(): void {
   // nowe pliki nigdy by się nie pokazały). Zamiast tego watcher czeka, aż aktywne
   // skanowanie się zakończy.
   let watcherRescanRequested = false;
+  let pendingWatcherChanges = new Map<string, LibraryWatcherChangeKind>();
 
   function releaseScanController(controller: AbortController): void {
     if (activeScanController !== controller) return;
@@ -198,12 +207,48 @@ export function registerLibraryHandlers(): void {
   }
 
   async function runWatcherRescan(): Promise<void> {
-    if (currentLibraryFolders.length === 0) return;
+    if (currentLibraryFolders.length === 0) {
+      pendingWatcherChanges.clear();
+      return;
+    }
+    const changes = pendingWatcherChanges;
+    pendingWatcherChanges = new Map();
+    if (changes.size === 0) return;
     const controller = new AbortController();
     activeScanController = controller;
     try {
       const fastScan = await libraryFastScanEnabled();
-      await runLibraryScan(currentLibraryFolders, controller.signal, undefined, true, fastScan);
+      if (changes.size > MAX_INCREMENTAL_CHANGES) {
+        await runLibraryScan(currentLibraryFolders, controller.signal, undefined, true, fastScan);
+        return;
+      }
+      const data = (await loadLibraryScanned()) ?? { files: [], folderTypes: {} };
+      if (controller.signal.aborted) return;
+      const plan = await planIncrementalScan(changes, currentLibraryFolders, data, fastScan);
+      if (controller.signal.aborted) return;
+      if (!plan) {
+        // Zmiana mogła zmienić typ folderu albo dotyczy nieznanego rootu —
+        // pełny skan zachowuje identyczne reguły filtrowania co dotychczas.
+        await runLibraryScan(currentLibraryFolders, controller.signal, undefined, true, fastScan);
+        return;
+      }
+      if (plan.added.length === 0 && plan.updated.length === 0 && plan.removed.length === 0) {
+        return;
+      }
+      await patchLibraryScanned({
+        upsertFiles: [...plan.added, ...plan.updated],
+        removePaths: plan.removed,
+        folderTypes: plan.folderTypes
+      });
+      if (controller.signal.aborted) return;
+      const changedAudio = [...plan.added, ...plan.updated].filter((file) => file.type === 'audio');
+      if (changedAudio.length > 0) void precomputeWaveforms(changedAudio, controller.signal);
+      broadcastToAllWindows('library:updated', {
+        added: plan.added,
+        updated: plan.updated,
+        removed: plan.removed,
+        folderTypes: plan.folderTypes
+      });
     } catch (err) {
       logger.error('library', 'watcher re-scan failed', err);
     } finally {
@@ -211,7 +256,8 @@ export function registerLibraryHandlers(): void {
     }
   }
 
-  setLibraryWatcherScan(() => {
+  setLibraryWatcherScan((changes) => {
+    for (const [path, kind] of changes) pendingWatcherChanges.set(path, kind);
     if (activeScanController) {
       watcherRescanRequested = true;
       return Promise.resolve();

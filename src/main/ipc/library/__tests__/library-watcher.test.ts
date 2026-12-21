@@ -97,6 +97,15 @@ describe('starting', () => {
     expect(state.watch).toHaveBeenCalledTimes(2);
   });
 
+  it('restarts when the folder count changes', async () => {
+    const api = await load();
+    await api.startLibraryWatcher(['C:/a']);
+
+    await api.startLibraryWatcher(['C:/a', 'C:/b']);
+
+    expect(state.watch).toHaveBeenCalledTimes(2);
+  });
+
   it('serialises concurrent starts', async () => {
     const api = await load();
 
@@ -136,36 +145,75 @@ describe('starting', () => {
 });
 
 describe('events', () => {
-  it('debounces rescans', async () => {
+  it('debounces rescans and batches changed paths', async () => {
     const api = await load();
-    const scan = vi.fn(async () => undefined);
+    const scan = vi.fn(async (_changes: Map<string, string>) => undefined);
     api.setLibraryWatcherScan(scan);
     await api.startLibraryWatcher(['C:/a']);
 
-    state.handlers.get('add')!();
+    state.handlers.get('add')!('C:/a/one.mp3');
     vi.advanceTimersByTime(1999);
     expect(scan).not.toHaveBeenCalled();
 
-    state.handlers.get('change')!();
+    state.handlers.get('change')!('C:/a/two.mp3');
     vi.advanceTimersByTime(1999);
     expect(scan).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1);
     expect(scan).toHaveBeenCalledTimes(1);
+    expect(scan.mock.calls[0][0]).toEqual(
+      new Map([
+        ['C:/a/one.mp3', 'upsert'],
+        ['C:/a/two.mp3', 'upsert']
+      ])
+    );
   });
 
-  it('reschedules for every event kind', async () => {
+  it('records the latest event kind per path', async () => {
     const api = await load();
-    const scan = vi.fn(async () => undefined);
+    const scan = vi.fn(async (_changes: Map<string, string>) => undefined);
     api.setLibraryWatcherScan(scan);
     await api.startLibraryWatcher(['C:/a']);
 
-    state.handlers.get('unlink')!();
-    state.handlers.get('add')!();
-    state.handlers.get('change')!();
+    state.handlers.get('unlink')!('C:/a/old.mp3');
+    state.handlers.get('change')!('C:/a/old.mp3');
+    state.handlers.get('unlink')!('C:/a/removed.mp3');
     vi.advanceTimersByTime(2000);
 
     expect(scan).toHaveBeenCalledTimes(1);
+    expect(scan.mock.calls[0][0]).toEqual(
+      new Map([
+        ['C:/a/old.mp3', 'upsert'],
+        ['C:/a/removed.mp3', 'remove']
+      ])
+    );
+  });
+
+  it('ignores events without a usable path', async () => {
+    const api = await load();
+    const scan = vi.fn(async (_changes: Map<string, string>) => undefined);
+    api.setLibraryWatcherScan(scan);
+    await api.startLibraryWatcher(['C:/a']);
+
+    state.handlers.get('add')!(undefined);
+    vi.advanceTimersByTime(2000);
+
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('logs scan callback failures', async () => {
+    const api = await load();
+    const error = new Error('scan failed');
+    api.setLibraryWatcherScan(async () => {
+      throw error;
+    });
+    await api.startLibraryWatcher(['C:/a']);
+
+    state.handlers.get('add')!('C:/a/one.mp3');
+    vi.advanceTimersByTime(2000);
+    await Promise.resolve();
+
+    expect(state.loggerWarn).toHaveBeenCalledWith('library-watcher', 'scan callback failed', error);
   });
 
   it('logs watcher errors', async () => {
@@ -182,7 +230,7 @@ describe('events', () => {
     const api = await load();
     await api.startLibraryWatcher(['C:/a']);
 
-    state.handlers.get('add')!();
+    state.handlers.get('add')!('C:/a/one.mp3');
     expect(() => vi.advanceTimersByTime(2000)).not.toThrow();
   });
 });
@@ -190,10 +238,10 @@ describe('events', () => {
 describe('stopping', () => {
   it('closes the watcher and clears pending scans', async () => {
     const api = await load();
-    const scan = vi.fn(async () => undefined);
+    const scan = vi.fn(async (_changes: Map<string, string>) => undefined);
     api.setLibraryWatcherScan(scan);
     await api.startLibraryWatcher(['C:/a']);
-    state.handlers.get('add')!();
+    state.handlers.get('add')!('C:/a/one.mp3');
 
     api.stopLibraryWatcher();
     vi.advanceTimersByTime(5000);
