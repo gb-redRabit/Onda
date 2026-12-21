@@ -26,6 +26,8 @@ export default {
     start: 'Start',
     loading: 'Preparing files…',
     analyzing: 'Analyzing images…',
+    analyzingProgress: 'Analyzing images… {done} / {total}',
+    cancel: 'Cancel',
     noFolders: 'Select at least one folder.',
     empty: 'No files in the selected folders.',
     keep: 'Keep',

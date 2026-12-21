@@ -46,8 +46,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       >
         <Loader2 :size="28" class="animate-spin text-primary-text" />
         <p class="text-sm">
-          {{ store.loadingMessage === 'analyzing' ? t('curator.analyzing') : t('curator.loading') }}
+          {{
+            store.loadingMessage === 'analyzing'
+              ? store.analysisProgress
+                ? t('curator.analyzingProgress', {
+                    done: store.analysisProgress.done,
+                    total: store.analysisProgress.total
+                  })
+                : t('curator.analyzing')
+              : t('curator.loading')
+          }}
         </p>
+        <button
+          v-if="store.loadingMessage === 'analyzing'"
+          type="button"
+          class="rounded-field border border-hairline px-3 py-1.5 text-xs font-medium text-base-content/75 transition-colors hover:bg-base-content/10"
+          @click="store.cancelAnalysis()"
+        >
+          {{ t('curator.cancel') }}
+        </button>
       </div>
       <CuratorReview v-else-if="store.phase === 'review'" />
       <CuratorSummary v-else />

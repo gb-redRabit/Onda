@@ -1,6 +1,11 @@
 import { createHash } from 'crypto';
 import { createReadStream } from 'fs';
 
+/** SHA-256 ze zmaterializowanego bufora (np. obrazu wczytanego już do analizy CV). */
+export function sha256Buffer(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
 /**
  * SHA-256 pliku, strumieniowo, aby dużego wideo nie trzeba było buforować.
  *

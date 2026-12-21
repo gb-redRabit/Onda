@@ -14,6 +14,11 @@ export interface CuratorImageAnalysis {
   height: number;
 }
 
+export interface CuratorAnalyzeProgress {
+  done: number;
+  total: number;
+}
+
 export interface CuratorDeleteRequest {
   paths: string[];
   /** Foldery wybrane w sesji; każda ścieżka musi się w nich mieścić. */

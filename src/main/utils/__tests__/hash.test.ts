@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { hashFile } from '../hash';
+import { hashFile, sha256Buffer } from '../hash';
 
 // Streaming SHA-256 with an optional byte budget; oversized files resolve null
 // instead of hashing gigabytes.
@@ -16,6 +16,14 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
+});
+
+describe('sha256Buffer', () => {
+  it('hashes an in-memory buffer', () => {
+    expect(sha256Buffer(Buffer.from('hello world'))).toBe(
+      createHash('sha256').update('hello world').digest('hex')
+    );
+  });
 });
 
 describe('hashFile', () => {

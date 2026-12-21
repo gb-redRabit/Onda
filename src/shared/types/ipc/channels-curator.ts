@@ -25,6 +25,11 @@ export interface CuratorChannels {
   /** Klasyczna analiza CV obrazów: SHA-256, dHash i wariancja Laplacianu. */
   'curator:analyze': {
     args: [paths: string[]];
-    result: CuratorImageAnalysis[];
+    result: CuratorImageAnalysis[] | null;
+  };
+  /** Anuluje trwającą analizę obrazów (wynik `curator:analyze` będzie wtedy `null`). */
+  'curator:cancelAnalyze': {
+    args: [];
+    result: boolean;
   };
 }

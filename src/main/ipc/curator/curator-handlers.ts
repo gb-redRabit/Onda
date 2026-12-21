@@ -1,5 +1,5 @@
 import { shell } from 'electron';
-import { lstat, readdir, unlink } from 'fs/promises';
+import { lstat, readFile, readdir, stat, unlink } from 'fs/promises';
 import { basename, dirname, extname, join } from 'path';
 import { handleIpc } from '../typed-handle';
 import { logger } from '../../../shared/logger';
@@ -14,7 +14,7 @@ import {
 } from '../../path-policy';
 import { isProtectedAppDataPath } from '../../utils/app-data';
 import { createScanBudget, scanDir } from '../library/library-scan';
-import { hashFile } from '../../utils/hash';
+import { sha256Buffer } from '../../utils/hash';
 import { mapLimit } from '../../utils/map-limit';
 import { loadSharp } from '../../utils/lazy-sharp';
 import type {
@@ -28,6 +28,29 @@ const IMAGE_EXT_SET = new Set(IMAGE_EXTS);
 const VIDEO_EXT_SET = new Set(VIDEO_EXTS);
 const MAX_ANALYZE_PATHS = 5000;
 const MAX_SUBFOLDERS = 500;
+const MAX_HASH_BYTES = 64 * 1024 * 1024;
+const MAX_ANALYSIS_CACHE = 10000;
+
+interface AnalysisCacheEntry {
+  mtimeMs: number;
+  size: number;
+  result: CuratorImageAnalysis;
+}
+
+// Wyniki analizy per ścieżka+mtime+rozmiar: kolejna sesja Kuratora na tych
+// samych plikach nie dekoduje obrazów ponownie. Cache jest ograniczony, żeby
+// długo działająca aplikacja nie trzymała wpisów dla milionów zdjęć.
+const analysisCache = new Map<string, AnalysisCacheEntry>();
+let activeAnalyzeController: AbortController | null = null;
+
+function cacheAnalysis(filePath: string, entry: AnalysisCacheEntry): void {
+  analysisCache.delete(filePath);
+  analysisCache.set(filePath, entry);
+  if (analysisCache.size > MAX_ANALYSIS_CACHE) {
+    const oldest = analysisCache.keys().next().value;
+    if (oldest !== undefined) analysisCache.delete(oldest);
+  }
+}
 
 function isAllowedCategory(value: unknown): value is CuratorCategory {
   return value === 'music' || value === 'image';
@@ -107,31 +130,62 @@ function laplacianVariance(data: Buffer, width: number, height: number): number 
   return sumSq / count - mean * mean;
 }
 
-async function analyzeImage(filePath: string): Promise<CuratorImageAnalysis | null> {
+async function analyzeImage(
+  filePath: string,
+  signal?: AbortSignal
+): Promise<CuratorImageAnalysis | null> {
   if (!isSafeAbsolutePath(filePath) || !isReadableMediaPath(filePath)) return null;
   if (!IMAGE_EXT_SET.has(extname(filePath).toLowerCase())) return null;
   try {
+    const fileStat = await stat(filePath).catch(() => null);
+    if (!fileStat || !fileStat.isFile()) return null;
+    const cached = analysisCache.get(filePath);
+    if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+      return cached.result;
+    }
     const sharp = await loadSharp();
-    const meta = await sharp(filePath).metadata();
-    const [hash, hashData, blurData] = await Promise.all([
-      hashFile(filePath, 64 * 1024 * 1024).catch(() => null),
-      sharp(filePath).rotate().resize(9, 8, { fit: 'fill' }).grayscale().raw().toBuffer({
-        resolveWithObject: true
-      }),
-      sharp(filePath).rotate().resize(256, 256, { fit: 'inside' }).grayscale().raw().toBuffer({
-        resolveWithObject: true
-      })
+    // Jeden odczyt pliku: hash liczony z tego samego bufora, a oba warianty
+    // (dHash i blur) powstają z jednego pipeline'u sharp na pamięci.
+    const buffer = await readFile(filePath);
+    let hash = '';
+    if (buffer.length <= MAX_HASH_BYTES) {
+      try {
+        hash = sha256Buffer(buffer);
+      } catch {
+        hash = '';
+      }
+    }
+    const meta = await sharp(buffer).metadata();
+    const base = sharp(buffer).rotate();
+    const [hashData, blurData] = await Promise.all([
+      base
+        .clone()
+        .resize(9, 8, { fit: 'fill' })
+        .grayscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true }),
+      base
+        .clone()
+        .resize(256, 256, { fit: 'inside' })
+        .grayscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true })
     ]);
-    return {
+    if (signal?.aborted) return null;
+    const result: CuratorImageAnalysis = {
       path: filePath,
-      sha256: hash ?? '',
+      sha256: hash,
       dhash: dhash(hashData.data, hashData.info.width, hashData.info.height),
       blur: laplacianVariance(blurData.data, blurData.info.width, blurData.info.height),
       width: meta.width ?? 0,
       height: meta.height ?? 0
     };
+    cacheAnalysis(filePath, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, result });
+    return result;
   } catch (e) {
-    logger.warn('curator', `image analysis failed for ${filePath}`, e);
+    if (!signal?.aborted) {
+      logger.warn('curator', `image analysis failed for ${filePath}`, e);
+    }
     return null;
   }
 }
@@ -211,10 +265,42 @@ export function registerCuratorHandlers(): void {
     }
   );
 
-  handleIpc('curator:analyze', async (_event, paths: string[]): Promise<CuratorImageAnalysis[]> => {
-    if (!Array.isArray(paths) || paths.length === 0) return [];
-    const unique = [...new Set(paths)].slice(0, MAX_ANALYZE_PATHS);
-    const results = await mapLimit(unique, 4, (path) => analyzeImage(path));
-    return results.filter((result): result is CuratorImageAnalysis => result !== null);
+  handleIpc('curator:cancelAnalyze', (): boolean => {
+    activeAnalyzeController?.abort();
+    return true;
   });
+
+  handleIpc(
+    'curator:analyze',
+    async (event, paths: string[]): Promise<CuratorImageAnalysis[] | null> => {
+      if (!Array.isArray(paths) || paths.length === 0) return [];
+      const unique = [...new Set(paths)].slice(0, MAX_ANALYZE_PATHS);
+      const controller = new AbortController();
+      activeAnalyzeController?.abort();
+      activeAnalyzeController = controller;
+      const total = unique.length;
+      let done = 0;
+      const PROGRESS_STEP = 25;
+      const report = (): void => {
+        done += 1;
+        if (done !== total && done % PROGRESS_STEP !== 0) return;
+        const sender = event?.sender;
+        if (sender?.isDestroyed?.() !== true && typeof sender?.send === 'function') {
+          sender.send('curator:analyzeProgress', { done, total });
+        }
+      };
+      try {
+        const results = await mapLimit(unique, 4, async (path) => {
+          if (controller.signal.aborted) return null;
+          const result = await analyzeImage(path, controller.signal);
+          report();
+          return result;
+        });
+        if (controller.signal.aborted) return null;
+        return results.filter((result): result is CuratorImageAnalysis => result !== null);
+      } finally {
+        if (activeAnalyzeController === controller) activeAnalyzeController = null;
+      }
+    }
+  );
 }

@@ -603,4 +603,145 @@ describe('curator review', () => {
     expect(store.analysis).toEqual({});
     expect(store.error).toBeNull();
   });
+  it('returns to setup when image analysis is cancelled', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    state.invoke.mockImplementationOnce(async (channel: string) =>
+      channel === 'curator:analyze' ? null : undefined
+    );
+
+    await store.start();
+
+    expect(store.phase).toBe('setup');
+    expect(store.error).toBeNull();
+    expect(store.loadingMessage).toBe('');
+  });
+
+  it('tracks analysis progress and clears it afterwards', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    let progressCb: ((...args: unknown[]) => void) | undefined;
+    const stop = vi.fn();
+    const on = vi.fn((_channel: string, cb: (...args: unknown[]) => void) => {
+      progressCb = cb;
+      return stop;
+    });
+    (window as unknown as { api: unknown }).api = { invoke: state.invoke, on };
+    let resolveAnalyze!: (value: unknown) => void;
+    state.invoke.mockImplementation((channel: string) => {
+      if (channel === 'curator:analyze') {
+        return new Promise((resolve) => {
+          resolveAnalyze = resolve;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const starting = store.start();
+    await vi.waitFor(() => expect(progressCb).toBeDefined());
+    expect(store.analysisProgress).toEqual({ done: 0, total: 2 });
+    progressCb!(undefined);
+    progressCb!({});
+    expect(store.analysisProgress).toEqual({ done: 0, total: 2 });
+    progressCb!({ done: 1, total: 2 });
+    expect(store.analysisProgress).toEqual({ done: 1, total: 2 });
+    resolveAnalyze([]);
+    await starting;
+
+    expect(store.analysisProgress).toBeNull();
+    expect(on).toHaveBeenCalledWith('curator:analyzeProgress', expect.any(Function));
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels analysis through IPC, also on reset during loading', async () => {
+    const store = useCuratorStore();
+    await store.cancelAnalysis();
+    expect(state.invoke).toHaveBeenCalledWith('curator:cancelAnalyze');
+
+    state.invoke.mockClear();
+    store.phase = 'loading';
+    store.loadingMessage = 'analyzing';
+    store.reset();
+    expect(state.invoke).toHaveBeenCalledWith('curator:cancelAnalyze');
+  });
+
+  it('ignores stale extra-folder scans after reset', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['E:/extra'];
+    let resolveScan!: (value: unknown) => void;
+    state.invoke.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveScan = resolve;
+        })
+    );
+
+    const starting = store.start();
+    await vi.waitFor(() => expect(resolveScan).toBeDefined());
+    store.reset();
+    resolveScan([]);
+    await starting;
+
+    expect(store.phase).toBe('setup');
+  });
+
+  it('ignores stale failures after reset', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['E:/extra'];
+    let rejectScan!: (reason: unknown) => void;
+    state.invoke.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectScan = reject;
+        })
+    );
+
+    const starting = store.start();
+    await vi.waitFor(() => expect(rejectScan).toBeDefined());
+    store.reset();
+    rejectScan(new Error('late failure'));
+    await starting;
+
+    expect(store.phase).toBe('setup');
+    expect(store.error).toBeNull();
+  });
+
+  it('ignores a stale analysis result after reset', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.category = 'image';
+    store.shuffle = false;
+    store.selectedFolders = ['D:/photos'];
+    store.onlyBlurred = true;
+    let resolveAnalyze!: (value: unknown) => void;
+    state.invoke.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAnalyze = resolve;
+        })
+    );
+
+    const starting = store.start();
+    await vi.waitFor(() => expect(resolveAnalyze).toBeDefined());
+    store.reset();
+    resolveAnalyze([]);
+    await starting;
+
+    expect(store.phase).toBe('setup');
+    expect(store.files).toEqual([]);
+  });
 });

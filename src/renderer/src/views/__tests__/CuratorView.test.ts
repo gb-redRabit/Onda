@@ -39,8 +39,10 @@ beforeEach(() => {
   h.store = reactive({
     phase: 'setup',
     loadingMessage: '',
+    analysisProgress: null as { done: number; total: number } | null,
     init: vi.fn(),
-    reset: vi.fn()
+    reset: vi.fn(),
+    cancelAnalysis: vi.fn()
   });
 });
 
@@ -137,6 +139,29 @@ describe('CuratorView', () => {
     expect(h.push).not.toHaveBeenCalled();
 
     dialog.remove();
+    wrapper.unmount();
+  });
+
+  it('ignores keys other than Escape', () => {
+    const wrapper = mountView();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+
+    expect(h.store.reset).not.toHaveBeenCalled();
+    expect(h.push).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('shows image analysis progress and lets the user cancel it', async () => {
+    h.store.phase = 'loading';
+    h.store.loadingMessage = 'analyzing';
+    h.store.analysisProgress = { done: 3, total: 10 };
+    const wrapper = mountView();
+
+    expect(wrapper.text()).toContain('curator.analyzingProgress');
+    const cancel = wrapper.get('button');
+    await cancel.trigger('click');
+    expect(h.store.cancelAnalysis).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
 });

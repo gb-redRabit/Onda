@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   trashItem: vi.fn(),
   scanDir: vi.fn(),
   readable: vi.fn((_path: string) => true),
-  hashFile: vi.fn(),
+  sha256Buffer: vi.fn(),
   fakeSharp: null as any,
   flags: {
     sensitive: false,
@@ -46,7 +46,7 @@ vi.mock('../../library/library-scan', () => ({
   createScanBudget: () => ({}),
   scanDir: state.scanDir
 }));
-vi.mock('../../../utils/hash', () => ({ hashFile: state.hashFile }));
+vi.mock('../../../utils/hash', () => ({ sha256Buffer: state.sha256Buffer }));
 vi.mock('../../../utils/lazy-sharp', () => ({
   loadSharp: async () => state.fakeSharp ?? (await import('sharp')).default
 }));
@@ -64,6 +64,7 @@ function fakeSharpFor(width: number, height: number) {
     data: Buffer.alloc(width * height),
     info: { width, height }
   });
+  chain.clone = () => chain;
   return () => chain;
 }
 
@@ -89,7 +90,7 @@ beforeEach(async () => {
   state.trashItem.mockReset().mockResolvedValue(undefined);
   state.scanDir.mockReset();
   state.readable.mockReset().mockReturnValue(true);
-  state.hashFile.mockReset().mockResolvedValue('a'.repeat(64));
+  state.sha256Buffer.mockReset().mockReturnValue('a'.repeat(64));
   state.fakeSharp = null;
   state.flags.sensitive = false;
   state.flags.persistence = false;
@@ -381,7 +382,9 @@ describe('curator:analyze', () => {
     await sharp({ create: { width: 2, height: 2, channels: 3, background: '#000000' } })
       .png()
       .toFile(tinyImage);
-    state.hashFile.mockResolvedValue(null);
+    state.sha256Buffer.mockImplementation(() => {
+      throw new Error('hash');
+    });
     const handler = state.handlers.get('curator:analyze')!;
 
     const [gradientResult, tinyResult] = await handler({}, [gradientImage, tinyImage]);
@@ -410,7 +413,9 @@ describe('curator:analyze', () => {
     await sharp({ create: { width: 10, height: 10, channels: 3, background: '#ffffff' } })
       .png()
       .toFile(image);
-    state.hashFile.mockRejectedValue(new Error('io'));
+    state.sha256Buffer.mockImplementation(() => {
+      throw new Error('io');
+    });
     const handler = state.handlers.get('curator:analyze')!;
 
     const [result] = await handler({}, [image]);
@@ -421,9 +426,11 @@ describe('curator:analyze', () => {
 
   it('falls back to zero dimensions when metadata is missing', async () => {
     state.fakeSharp = fakeSharpFor(9, 8);
+    const fake = join(root, 'fake.png');
+    await writeFile(fake, 'x');
     const handler = state.handlers.get('curator:analyze')!;
 
-    const [result] = await handler({}, [join(root, 'fake.png')]);
+    const [result] = await handler({}, [fake]);
 
     expect(result.width).toBe(0);
     expect(result.height).toBe(0);
@@ -432,14 +439,26 @@ describe('curator:analyze', () => {
 
   it('returns zero blur for buffers below the laplacian minimum', async () => {
     const handler = state.handlers.get('curator:analyze')!;
+    const narrow = join(root, 'narrow.png');
+    const short = join(root, 'short.png');
+    await writeFile(narrow, 'x');
+    await writeFile(short, 'x');
 
     state.fakeSharp = fakeSharpFor(2, 2);
-    const [narrow] = await handler({}, [join(root, 'narrow.png')]);
-    expect(narrow.blur).toBe(0);
+    const [narrowResult] = await handler({}, [narrow]);
+    expect(narrowResult.blur).toBe(0);
 
     state.fakeSharp = fakeSharpFor(4, 2);
-    const [short] = await handler({}, [join(root, 'short.png')]);
-    expect(short.blur).toBe(0);
+    const [shortResult] = await handler({}, [short]);
+    expect(shortResult.blur).toBe(0);
+  });
+
+  it('skips missing files and directories', async () => {
+    const handler = state.handlers.get('curator:analyze')!;
+    const dir = join(root, 'folder.png');
+    await mkdir(dir);
+
+    await expect(handler({}, [join(root, 'missing.png'), dir])).resolves.toEqual([]);
   });
 
   it('skips unsafe, non-image and corrupt files', async () => {
@@ -466,6 +485,54 @@ describe('curator:analyze', () => {
     const results = await handler({}, [image, image]);
 
     expect(results).toHaveLength(1);
-    expect(state.hashFile).toHaveBeenCalledTimes(1);
+    expect(state.sha256Buffer).toHaveBeenCalledTimes(1);
+
+    const second = await handler({}, [image]);
+    expect(second).toHaveLength(1);
+    expect(state.sha256Buffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports progress and can be cancelled', async () => {
+    const sharp = (await import('sharp')).default;
+    const paths = [join(root, 'p1.png'), join(root, 'p2.png')];
+    for (const path of paths) {
+      await sharp({ create: { width: 10, height: 10, channels: 3, background: '#ffffff' } })
+        .png()
+        .toFile(path);
+    }
+    const send = vi.fn();
+    const handler = state.handlers.get('curator:analyze')!;
+
+    const results = await handler({ sender: { isDestroyed: () => false, send } }, paths);
+
+    expect(results).toHaveLength(2);
+    expect(send).toHaveBeenCalledWith('curator:analyzeProgress', { done: 2, total: 2 });
+    expect(await state.handlers.get('curator:cancelAnalyze')!({})).toBe(true);
+  });
+
+  it('returns null when analysis is aborted mid-flight', async () => {
+    const paths = Array.from({ length: 6 }, (_, i) => join(root, `slow-${i}.png`));
+    for (const path of paths) await writeFile(path, 'x');
+    const pending: Array<
+      (value: { data: Buffer; info: { width: number; height: number } }) => void
+    > = [];
+    const chain: any = { metadata: async () => ({ width: 10, height: 10 }) };
+    chain.rotate = () => chain;
+    chain.clone = () => chain;
+    chain.resize = () => chain;
+    chain.grayscale = () => chain;
+    chain.raw = () => chain;
+    chain.toBuffer = () => new Promise((resolve) => pending.push(resolve));
+    state.fakeSharp = () => chain;
+    const handler = state.handlers.get('curator:analyze')!;
+
+    const analyzing = handler({ sender: { isDestroyed: () => false, send: vi.fn() } }, paths);
+    await vi.waitFor(() => expect(pending).toHaveLength(8));
+    state.handlers.get('curator:cancelAnalyze')!({});
+    for (const resolve of pending) {
+      resolve({ data: Buffer.alloc(16), info: { width: 4, height: 4 } });
+    }
+
+    await expect(analyzing).resolves.toBeNull();
   });
 });

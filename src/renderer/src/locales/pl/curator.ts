@@ -26,6 +26,8 @@ export default {
     start: 'Rozpocznij',
     loading: 'Przygotowuję pliki…',
     analyzing: 'Analizuję obrazy…',
+    analyzingProgress: 'Analizuję obrazy… {done} / {total}',
+    cancel: 'Anuluj',
     noFolders: 'Wybierz co najmniej jeden folder.',
     empty: 'Brak plików w wybranych folderach.',
     keep: 'Zostaw',

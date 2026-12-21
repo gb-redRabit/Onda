@@ -43,8 +43,11 @@ export const useCuratorStore = defineStore('curator', () => {
   const onlyDuplicates = ref(false);
   const onlyMissingCover = ref(false);
   const analysis = ref<Record<string, CuratorImageAnalysis>>({});
+  const analysisProgress = ref<{ done: number; total: number } | null>(null);
   const loadingMessage = ref('');
   const error = ref<string | null>(null);
+  // Numer sesji unieważnia wyniki asynchronicznego startu po wyjściu/resecie.
+  let sessionSeq = 0;
 
   const current = computed<MediaFile | null>(() => files.value[index.value] ?? null);
   const progress = computed(() =>
@@ -181,19 +184,48 @@ export const useCuratorStore = defineStore('curator', () => {
     });
   }
 
-  async function applyImageFilters(items: MediaFile[]): Promise<MediaFile[]> {
+  async function applyImageFilters(items: MediaFile[]): Promise<MediaFile[] | null> {
     if (category.value !== 'image' || (!onlyBlurred.value && !onlyDuplicates.value)) {
       analysis.value = {};
+      analysisProgress.value = null;
       return items;
     }
     const paths = items.map((file) => file.path);
-    const results = (await window.api?.invoke('curator:analyze', paths)) ?? [];
-    analysis.value = Object.fromEntries(results.map((item) => [item.path, item]));
-    return items.filter((file) => {
-      if (onlyBlurred.value && !isBlurred(file.path)) return false;
-      if (onlyDuplicates.value && !isDuplicate(file.path)) return false;
-      return true;
-    });
+    analysisProgress.value = { done: 0, total: Math.min(paths.length, 5000) };
+    const stopProgress =
+      typeof window.api?.on === 'function'
+        ? window.api.on('curator:analyzeProgress', (...args: unknown[]) => {
+            const data = args[0] as { done?: number; total?: number } | undefined;
+            if (!data) return;
+            analysisProgress.value = {
+              done: data.done ?? 0,
+              total: data.total ?? paths.length
+            };
+          })
+        : undefined;
+    try {
+      const raw = await window.api?.invoke('curator:analyze', paths);
+      if (raw === null) return null;
+      const results = raw ?? [];
+      analysis.value = Object.fromEntries(results.map((item) => [item.path, item]));
+      return items.filter((file) => {
+        if (onlyBlurred.value && !isBlurred(file.path)) return false;
+        if (onlyDuplicates.value && !isDuplicate(file.path)) return false;
+        return true;
+      });
+    } finally {
+      stopProgress?.();
+      analysisProgress.value = null;
+    }
+  }
+
+  async function cancelAnalysis(): Promise<void> {
+    analysisProgress.value = null;
+    try {
+      await window.api?.invoke('curator:cancelAnalyze');
+    } catch {
+      // anulowanie jest best-effort
+    }
   }
 
   async function start(): Promise<void> {
@@ -202,16 +234,27 @@ export const useCuratorStore = defineStore('curator', () => {
       error.value = 'no-folders';
       return;
     }
+    const seq = ++sessionSeq;
     phase.value = 'loading';
+    analysisProgress.value = null;
     loadingMessage.value = category.value === 'image' ? 'analyzing' : 'loading';
     try {
       let pool = collectLibraryFiles();
       pool.push(...(await collectExtraFiles()));
+      if (seq !== sessionSeq) return;
       pool = dedupe(pool);
       if (category.value === 'music' && onlyMissingCover.value) {
         pool = pool.filter((file) => file.hasCover !== true);
       }
-      pool = await applyImageFilters(pool);
+      const filtered = await applyImageFilters(pool);
+      if (seq !== sessionSeq) return;
+      if (filtered === null) {
+        phase.value = 'setup';
+        loadingMessage.value = '';
+        error.value = null;
+        return;
+      }
+      pool = filtered;
       files.value = shuffle.value ? shuffled(pool) : pool;
       index.value = 0;
       keptCount.value = 0;
@@ -220,7 +263,9 @@ export const useCuratorStore = defineStore('curator', () => {
       phase.value = files.value.length > 0 ? 'review' : 'summary';
       if (files.value.length === 0) error.value = 'empty';
     } catch (e) {
+      if (seq !== sessionSeq) return;
       phase.value = 'setup';
+      loadingMessage.value = '';
       error.value = e instanceof Error ? e.message : String(e);
     }
   }
@@ -293,6 +338,10 @@ export const useCuratorStore = defineStore('curator', () => {
   }
 
   function reset(): void {
+    sessionSeq += 1;
+    if (phase.value === 'loading' && loadingMessage.value === 'analyzing') {
+      void cancelAnalysis();
+    }
     phase.value = 'setup';
     files.value = [];
     index.value = 0;
@@ -300,6 +349,8 @@ export const useCuratorStore = defineStore('curator', () => {
     deleted.value = [];
     later.value = [];
     analysis.value = {};
+    analysisProgress.value = null;
+    loadingMessage.value = '';
     error.value = null;
   }
 
@@ -322,6 +373,7 @@ export const useCuratorStore = defineStore('curator', () => {
     onlyDuplicates,
     onlyMissingCover,
     analysis,
+    analysisProgress,
     loadingMessage,
     error,
     current,
@@ -336,6 +388,7 @@ export const useCuratorStore = defineStore('curator', () => {
     toggleExpand,
     loadSubfolders,
     start,
+    cancelAnalysis,
     keep,
     defer,
     reviewLater,
