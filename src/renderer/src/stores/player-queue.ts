@@ -21,6 +21,12 @@ export function usePlayerQueue(enrich: (track: MediaFile) => void) {
     triggerRef(queue);
     tracks.forEach(enrich);
   }
+  /** Wstawia utwór na początek „następnych” — zagra przed zwykłą kolejką. */
+  function addToPendingQueue(track: MediaFile) {
+    pendingQueue.value.unshift(track);
+    triggerRef(pendingQueue);
+    enrich(track);
+  }
   function removeFromQueue(index: number) {
     if (index < pendingQueue.value.length) {
       pendingQueue.value.splice(index, 1);
@@ -59,8 +65,14 @@ export function usePlayerQueue(enrich: (track: MediaFile) => void) {
     if (toInPending !== fromInPending) triggerRef(toInPending ? pendingQueue : queue);
   }
   function insertInQueue(index: number, track: MediaFile) {
-    queue.value.splice(index, 0, track);
-    triggerRef(queue);
+    const pendingLen = pendingQueue.value.length;
+    if (index < pendingLen) {
+      pendingQueue.value.splice(index, 0, track);
+      triggerRef(pendingQueue);
+    } else {
+      queue.value.splice(index - pendingLen, 0, track);
+      triggerRef(queue);
+    }
     enrich(track);
   }
   function toggleQueue() {
@@ -75,6 +87,7 @@ export function usePlayerQueue(enrich: (track: MediaFile) => void) {
     displayQueue,
     addToQueue,
     addToQueueMultiple,
+    addToPendingQueue,
     removeFromQueue,
     clearQueue,
     enrichPendingQueue,

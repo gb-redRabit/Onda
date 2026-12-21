@@ -115,6 +115,14 @@ describe('lifecycle helpers', () => {
     expect(h.player.clearSubtitles).toHaveBeenCalled();
   });
 
+  it('resets the renderer and subtitle state between videos', () => {
+    const subtitles = setup();
+    subtitles.resetSubtitlesForTrack();
+
+    expect(h.remove).toHaveBeenCalled();
+    expect(h.player.clearSubtitles).toHaveBeenCalled();
+  });
+
   it('initialises the renderer and loads subtitles for the current track', () => {
     const subtitles = setup();
     const video = {} as HTMLVideoElement;

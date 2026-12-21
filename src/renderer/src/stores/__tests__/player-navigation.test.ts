@@ -111,6 +111,17 @@ describe('transport controls', () => {
     expect(['q3', 'q4']).toContain(nav.nextTrack()?.id);
   });
 
+  it('advances from the current track through queued tracks without replaying it', () => {
+    nav.setTrack(track('a'));
+    queue.value = [track('b'), track('c')];
+
+    expect(nav.nextTrack()?.id).toBe('b');
+    expect(nav.currentTrack.value?.id).toBe('b');
+    expect(nav.nextTrack()?.id).toBe('c');
+    expect(nav.currentTrack.value?.id).toBe('c');
+    expect(queue.value).toEqual([]);
+  });
+
   it('replays history in repeat-all mode or returns null', () => {
     expect(nav.nextTrack()).toBeNull();
 

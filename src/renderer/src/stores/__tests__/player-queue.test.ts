@@ -27,6 +27,27 @@ describe('player queue', () => {
     expect(queue.displayQueue.value.map((item) => item.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('puts play-next tracks at the front of pending and inserts by displayed index', () => {
+    const { queue, enrich } = setup();
+    queue.pendingQueue.value = [track('p1')];
+    queue.addToQueueMultiple([track('a'), track('b')]);
+
+    queue.addToPendingQueue(track('p0'));
+    expect(queue.pendingQueue.value.map((item) => item.id)).toEqual(['p0', 'p1']);
+
+    queue.insertInQueue(2, track('mid'));
+    queue.insertInQueue(0, track('first'));
+    expect(queue.displayQueue.value.map((item) => item.id)).toEqual([
+      'first',
+      'p0',
+      'p1',
+      'mid',
+      'a',
+      'b'
+    ]);
+    expect(enrich).toHaveBeenCalledTimes(5);
+  });
+
   it('removes entries from pending and regular queues', () => {
     const { queue } = setup();
     queue.pendingQueue.value = [track('p1'), track('p2')];

@@ -73,6 +73,15 @@ watch(
   { immediate: true }
 );
 
+function playQueueItem(index: number): void {
+  const track = player.displayQueue[index];
+  if (!track) return;
+  // Zdejmujemy z kolejki przed odtworzeniem — inaczej po końcu utworu
+  // `nextTrack()` znowu by go wybrał i odtworzył ten sam plik.
+  player.removeFromQueue(index);
+  player.setTrack(track);
+}
+
 function onDragStart(e: DragEvent, index: number) {
   dragIndex.value = index;
   e.dataTransfer!.effectAllowed = 'move';
@@ -228,7 +237,7 @@ function onFileDrop(e: DragEvent) {
             @dragover="onDragOver($event, v.index)"
             @dragleave="onDragLeave"
             @drop="onDrop($event, v.index)"
-            @click="player.setTrack(player.displayQueue[v.index])"
+            @click="playQueueItem(v.index)"
           >
             <GripVertical
               :size="12"

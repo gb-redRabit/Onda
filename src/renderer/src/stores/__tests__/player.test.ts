@@ -201,6 +201,14 @@ describe('queue management', () => {
     expect(store.queue).toHaveLength(2);
   });
 
+  it('playNext puts the track at the front of pendingQueue', () => {
+    const store = usePlayerStore();
+    store.addToQueue(makeTrack('after'));
+    store.playNext(makeTrack('next'));
+    expect(store.pendingQueue.map((t) => t.id)).toEqual(['next']);
+    expect(store.displayQueue.map((t) => t.id)).toEqual(['next', 'after']);
+  });
+
   it('removeFromQueue removes by index', () => {
     const store = usePlayerStore();
     store.addToQueue(makeTrack('1'));

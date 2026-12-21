@@ -25,6 +25,17 @@ export function useVideoSubtitles(player: ReturnType<typeof usePlayerStore>) {
     player.clearSubtitles();
   }
 
+  /**
+   * Czyści napisy przed wczytaniem nowego wideo. `loadSubtitles` może wybrać
+   * ten sam identyfikator ścieżki (np. `emb-2` w kolejnym odcinku), więc bez
+   * wyzerowania starej ścieżki watcher nie odtworzyłby nowego pliku i na wideo
+   * zostałby poprzedni renderer JASSUB.
+   */
+  function resetSubtitlesForTrack(): void {
+    removeSubtitleTrack();
+    player.clearSubtitles();
+  }
+
   function onVideoReady(video: HTMLVideoElement): void {
     initSubtitleRenderer(video);
     if (player.currentTrack) {
@@ -60,5 +71,11 @@ export function useVideoSubtitles(player: ReturnType<typeof usePlayerStore>) {
     );
   }
 
-  return { syncSubtitlesWithPiP, destroySubtitles, onVideoReady, registerSubtitleWatcher };
+  return {
+    syncSubtitlesWithPiP,
+    destroySubtitles,
+    resetSubtitlesForTrack,
+    onVideoReady,
+    registerSubtitleWatcher
+  };
 }

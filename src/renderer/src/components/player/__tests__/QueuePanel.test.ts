@@ -157,12 +157,16 @@ describe('QueuePanel — render', () => {
 });
 
 describe('QueuePanel — interaction', () => {
-  it('plays a row through the player store', async () => {
+  it('removes a row from the queue and plays it', async () => {
     const tracks = [makeTrack('a'), makeTrack('b')];
     setQueue(tracks);
     const w = mountPanel();
     await w.find('[data-testid="queue-row-1"]').trigger('click');
+    expect(h2.player.removeFromQueue).toHaveBeenCalledWith(1);
     expect(h2.player.setTrack).toHaveBeenCalledWith(tracks[1]);
+    expect(
+      (h2.player.removeFromQueue as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]
+    ).toBeLessThan((h2.player.setTrack as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]);
   });
 
   it('removes a row without playing it', async () => {

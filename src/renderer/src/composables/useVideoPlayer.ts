@@ -57,6 +57,9 @@ export function useVideoPlayer(ctx: VideoPlayerContext) {
     () => player.currentTrack,
     (track, oldTrack) => {
       source.onTrackChanged(track, oldTrack);
+      if (track?.type === 'video' && oldTrack?.type === 'video' && track.path !== oldTrack.path) {
+        subtitles.resetSubtitlesForTrack();
+      }
       if (!track || track.type !== 'video') return;
 
       ensureLocalVideoAudio();

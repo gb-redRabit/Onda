@@ -112,6 +112,7 @@ beforeEach(() => {
     onVideoReady: vi.fn(),
     syncSubtitlesWithPiP: vi.fn(),
     registerSubtitleWatcher: vi.fn(),
+    resetSubtitlesForTrack: vi.fn(),
     destroySubtitles: vi.fn()
   };
   state.pipCtrl = {
@@ -218,6 +219,18 @@ describe('track changes', () => {
     state.player.currentTrack = null;
     await nextTick();
     expect(state.source.setupVideo).not.toHaveBeenCalled();
+  });
+
+  it('resets subtitles when switching from one video to another', async () => {
+    state.player.currentTrack = track();
+    setup();
+    await nextTick();
+    state.subtitles.resetSubtitlesForTrack.mockClear();
+
+    state.player.currentTrack = track({ id: 'v2', path: 'C:/video/b.mp4' });
+    await nextTick();
+
+    expect(state.subtitles.resetSubtitlesForTrack).toHaveBeenCalledTimes(1);
   });
 });
 

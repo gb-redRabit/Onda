@@ -50,6 +50,7 @@ export const usePlayerStore = defineStore('player', () => {
     displayQueue,
     addToQueue: addToQueueBase,
     addToQueueMultiple: addToQueueMultipleBase,
+    addToPendingQueue: addToPendingQueueBase,
     removeFromQueue: removeFromQueueBase,
     clearQueue: clearQueueBase,
     enrichPendingQueue,
@@ -156,6 +157,11 @@ export const usePlayerStore = defineStore('player', () => {
   function addToQueueMultiple(tracks: MediaFile[]): void {
     for (const track of tracks) grantMedia(track);
     addToQueueMultipleBase(tracks);
+    sendQueue();
+  }
+  function playNext(track: MediaFile): void {
+    grantMedia(track);
+    addToPendingQueueBase(track);
     sendQueue();
   }
   function removeFromQueue(index: number): void {
@@ -332,6 +338,7 @@ export const usePlayerStore = defineStore('player', () => {
     cycleRepeat,
     addToQueue,
     addToQueueMultiple,
+    playNext,
     removeFromQueue,
     clearQueue,
     pendingQueue,

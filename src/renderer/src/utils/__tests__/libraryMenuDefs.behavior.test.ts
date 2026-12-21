@@ -74,6 +74,7 @@ beforeEach(() => {
     toggleFavorite: vi.fn(),
     addToQueue: vi.fn(),
     addToQueueMultiple: vi.fn(),
+    playNext: vi.fn(),
     insertInQueue: vi.fn(),
     clearQueue: vi.fn()
   };
@@ -182,17 +183,14 @@ describe('track menu', () => {
     expect(state.player.addToQueue).toHaveBeenCalledWith(item);
   });
 
-  it('inserts after the current track or appends when it is missing', async () => {
+  it('queues "play next" through the pending queue', async () => {
     const { trackMenu } = await menuDefs();
     const item = track('a');
-    let menu = trackMenu(item);
+    const menu = trackMenu(item);
     byLabel(menu.defs, 'ctx.playNext')!.action?.(menu.ctx);
-    expect(state.player.insertInQueue).toHaveBeenCalledWith(1, item);
-
-    state.player.currentTrack = track('missing');
-    menu = trackMenu(item);
-    byLabel(menu.defs, 'ctx.playNext')!.action?.(menu.ctx);
-    expect(state.player.addToQueue).toHaveBeenCalledWith(item);
+    expect(state.player.playNext).toHaveBeenCalledWith(item);
+    expect(state.player.insertInQueue).not.toHaveBeenCalled();
+    expect(state.player.addToQueue).not.toHaveBeenCalled();
   });
 
   it('invokes the edit callback', async () => {

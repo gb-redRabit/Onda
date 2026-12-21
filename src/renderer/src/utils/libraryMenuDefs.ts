@@ -120,11 +120,7 @@ export function createLibraryMenuDefs(deps: LibraryMenuDeps) {
       { label: t('common.addToQueue'), action: (c) => player.addToQueue(c.track) },
       {
         label: t('ctx.playNext'),
-        action: (c) => {
-          const idx = player.queue.findIndex((q) => q.path === player.currentTrack?.path);
-          if (idx >= 0) player.insertInQueue(idx + 1, c.track);
-          else player.addToQueue(c.track);
-        }
+        action: (c) => player.playNext(c.track)
       },
       {
         label: t('common.editTags'),
