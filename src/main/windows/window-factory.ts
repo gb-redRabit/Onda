@@ -1,7 +1,8 @@
-import { BrowserWindow, BrowserWindowConstructorOptions, shell } from 'electron';
+import { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import { join } from 'path';
 import { is } from '@electron-toolkit/utils';
 import { installNavigationGuard } from './navigation-guard';
+import { openExternalWithConsent } from './external-links';
 import { windowIcon } from './window-icon';
 import { logger } from '../../shared/logger';
 
@@ -87,7 +88,7 @@ export function createWindow(options: WindowFactoryOptions): BrowserWindow {
       try {
         const parsed = new URL(details.url);
         if (['https:', 'http:', 'mailto:'].includes(parsed.protocol)) {
-          shell.openExternal(details.url);
+          void openExternalWithConsent(win, details.url);
         }
       } catch (e) {
         logger.warn('window', 'setWindowOpenHandler: invalid URL', details.url, e);

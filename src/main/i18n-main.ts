@@ -12,6 +12,10 @@ export interface MainMessages {
   loadFailedMessage: (code: number, description: string) => string;
   loadFailedDevHint: string;
   rendererCrashMessage: (reason: string) => string;
+  fatalErrorTitle: string;
+  fatalErrorMessage: (detail: string) => string;
+  externalLinkTitle: string;
+  externalLinkMessage: (url: string) => string;
   openExecTitle: string;
   openExecMessage: (filePath: string) => string;
   openExecDetail: string;
@@ -59,6 +63,11 @@ const EN: MainMessages = {
   loadFailedDevHint: '\n\nDev build: make sure the dev server is running (npm run dev).',
   rendererCrashMessage: (reason) =>
     `The interface stopped responding and could not be recovered (${reason}).\nOnda will close now.`,
+  fatalErrorTitle: 'Unexpected error',
+  fatalErrorMessage: (detail) =>
+    `Onda encountered an unexpected error and must close.\n\n${detail}`,
+  externalLinkTitle: 'Open external link',
+  externalLinkMessage: (url) => `Open this link in your browser?\n${url}`,
   openExecTitle: 'Open executable file',
   openExecMessage: (filePath) => `Are you sure you want to open an executable file?\n${filePath}`,
   openExecDetail: 'Running unknown executables can be dangerous.',
@@ -110,6 +119,11 @@ const PL: MainMessages = {
   loadFailedDevHint: '\n\nKompilacja dev: upewnij się, że działa dev server (npm run dev).',
   rendererCrashMessage: (reason) =>
     `Interfejs przestał odpowiadać i nie udało się go odzyskać (${reason}).\nOnda zostanie teraz zamknięta.`,
+  fatalErrorTitle: 'Nieoczekiwany błąd',
+  fatalErrorMessage: (detail) =>
+    `Onda napotkała nieoczekiwany błąd i musi zostać zamknięta.\n\n${detail}`,
+  externalLinkTitle: 'Otworzyć link zewnętrzny',
+  externalLinkMessage: (url) => `Czy otworzyć ten link w przeglądarce?\n${url}`,
   openExecTitle: 'Otwieranie pliku wykonywalnego',
   openExecMessage: (filePath) => `Czy na pewno chcesz otworzyć plik wykonywalny?\n${filePath}`,
   openExecDetail: 'Uruchamianie nieznanych plików wykonywalnych może być niebezpieczne.',

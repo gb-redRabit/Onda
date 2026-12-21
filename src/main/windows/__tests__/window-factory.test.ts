@@ -4,7 +4,7 @@ import { join } from 'node:path';
 const state = vi.hoisted(() => ({
   dev: false,
   instances: [] as any[],
-  openExternal: vi.fn(),
+  openWithConsent: vi.fn(),
   installGuard: vi.fn(),
   windowIcon: vi.fn(() => 'C:/icon.png'),
   loggerWarn: vi.fn(),
@@ -31,8 +31,7 @@ vi.mock('electron', () => ({
       };
       state.instances.push(this);
     }
-  },
-  shell: { openExternal: state.openExternal }
+  }
 }));
 vi.mock('@electron-toolkit/utils', () => ({
   get is() {
@@ -40,6 +39,7 @@ vi.mock('@electron-toolkit/utils', () => ({
   }
 }));
 vi.mock('../navigation-guard', () => ({ installNavigationGuard: state.installGuard }));
+vi.mock('../external-links', () => ({ openExternalWithConsent: state.openWithConsent }));
 vi.mock('../window-icon', () => ({ windowIcon: state.windowIcon }));
 vi.mock('../../../shared/logger', () => ({
   logger: { warn: state.loggerWarn, info: vi.fn(), error: vi.fn() }
@@ -55,7 +55,7 @@ beforeEach(() => {
   state.dev = false;
   state.instances = [];
   state.handlers.clear();
-  state.openExternal.mockReset();
+  state.openWithConsent.mockReset();
   state.installGuard.mockReset();
   state.windowIcon.mockClear();
   state.loggerWarn.mockReset();
@@ -162,14 +162,14 @@ describe('external links', () => {
     return (win.webContents.setWindowOpenHandler as any).mock.calls[0][0];
   }
 
-  it('opens http, https and mailto links externally', () => {
+  it('asks the shared consent helper to open http, https and mailto links', () => {
     const open = handler();
 
     for (const url of ['https://a', 'http://b', 'mailto:c@d']) {
       expect(open({ url })).toEqual({ action: 'deny' });
     }
 
-    expect(state.openExternal.mock.calls.map(([url]) => url)).toEqual([
+    expect(state.openWithConsent.mock.calls.map((call) => call[1])).toEqual([
       'https://a',
       'http://b',
       'mailto:c@d'
@@ -179,13 +179,13 @@ describe('external links', () => {
   it('ignores other protocols', () => {
     const open = handler();
     expect(open({ url: 'file:///etc/passwd' })).toEqual({ action: 'deny' });
-    expect(state.openExternal).not.toHaveBeenCalled();
+    expect(state.openWithConsent).not.toHaveBeenCalled();
   });
 
   it('warns about invalid URLs and still denies', () => {
     const open = handler();
     expect(open({ url: 'not a url' })).toEqual({ action: 'deny' });
-    expect(state.openExternal).not.toHaveBeenCalled();
+    expect(state.openWithConsent).not.toHaveBeenCalled();
     expect(state.loggerWarn).toHaveBeenCalledWith(
       'window',
       'setWindowOpenHandler: invalid URL',
@@ -203,7 +203,7 @@ describe('external links', () => {
     };
     const handler = setHandler.mock.calls[0][0];
     expect(handler({ url: 'https://example.com' })).toEqual({ action: 'deny' });
-    expect(state.openExternal).not.toHaveBeenCalled();
+    expect(state.openWithConsent).not.toHaveBeenCalled();
   });
 });
 

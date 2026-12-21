@@ -37,16 +37,20 @@ describe('main-process i18n', () => {
     expect(mainMessages().openFileMessage('/tmp/x.bin')).toContain('/tmp/x.bin');
   });
 
-  it('formats load failures and renderer crashes in both locales', () => {
+  it('formats load failures, renderer crashes and fatal errors in both locales', () => {
     setMainLocale('en');
     expect(mainMessages().loadFailedMessage(404, 'Not Found')).toContain('404 Not Found');
     expect(mainMessages().rendererCrashMessage('out of memory')).toContain('out of memory');
     expect(mainMessages().loadFailedDevHint).toContain('dev server');
+    expect(mainMessages().fatalErrorMessage('boom')).toContain('boom');
+    expect(mainMessages().externalLinkMessage('https://x.example')).toContain('https://x.example');
 
     setMainLocale('pl');
     expect(mainMessages().rendererCrashMessage('brak pamięci')).toContain('brak pamięci');
     expect(mainMessages().openExecMessage('C:\\x.exe')).toContain('C:\\x.exe');
     expect(mainMessages().loadFailedDevHint).toContain('dev server');
+    expect(mainMessages().fatalErrorMessage('błąd')).toContain('błąd');
+    expect(mainMessages().externalLinkMessage('https://x.example')).toContain('https://x.example');
   });
 
   it('initialises from the OS locale', () => {

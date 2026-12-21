@@ -184,6 +184,18 @@ describe('basic fs handlers', () => {
     state.getFileProperties.mockRejectedValueOnce(new Error('stat'));
     expect(await h['fs:getProperties']({}, 'C:/file')).toBeNull();
   });
+
+  it('rejects properties of sensitive paths and symlinks into them', async () => {
+    const h = await load();
+    state.isSensitivePath.mockImplementation((path: string) => path.includes('.ssh'));
+
+    expect(await h['fs:getProperties']({}, 'C:/Users/me/.ssh/id_rsa')).toBeNull();
+    expect(state.getFileProperties).not.toHaveBeenCalled();
+
+    state.realpath.mockResolvedValueOnce('C:/Users/me/.ssh');
+    expect(await h['fs:getProperties']({}, 'C:/link')).toBeNull();
+    expect(state.getFileProperties).not.toHaveBeenCalled();
+  });
 });
 
 describe('fs:readdir', () => {
@@ -226,6 +238,22 @@ describe('fs:readdir', () => {
       items: [],
       error: 'denied'
     });
+  });
+
+  it('rejects restricted directories without listing them', async () => {
+    const h = await load();
+    const ev = sender();
+    state.isSensitivePath.mockReturnValueOnce(true);
+
+    await h['fs:readdir'](ev, 'C:/Users/me/AppData/Roaming');
+
+    expect(state.readdir).not.toHaveBeenCalled();
+    expect(ev.sender.send).toHaveBeenCalledWith('fs:readdir:batch', { done: true, items: [] });
+
+    state.realpath.mockResolvedValueOnce('C:/Users/me/.config');
+    state.isSensitivePath.mockImplementation((path: string) => path.includes('.config'));
+    await h['fs:readdir'](ev, 'C:/safe-link');
+    expect(state.readdir).not.toHaveBeenCalled();
   });
 
   it('streams filtered entries in batches and skips stat failures', async () => {
@@ -421,16 +449,33 @@ describe('text and existing paths', () => {
     expect(await h['fs:readTextFile']({}, 'C:/a.bin')).toBeNull();
   });
 
-  it('filters existing paths to valid strings', async () => {
+  it('filters existing paths to valid strings and skips restricted ones', async () => {
     const h = await load();
     state.isSafeAbsolutePath.mockImplementation((path: string) => path !== 'bad');
-    state.stat.mockResolvedValueOnce({}).mockResolvedValue({});
+    state.isSensitivePath.mockImplementation((path: string) => path.includes('.ssh'));
     state.stat.mockImplementation(async (path: string) => {
       if (path === 'C:/missing') throw new Error('gone');
       return {};
     });
 
     expect(await h['fs:existing']({}, null)).toEqual([]);
-    expect(await h['fs:existing']({}, [1, 'bad', 'C:/ok', 'C:/missing'])).toEqual(['C:/ok']);
+    expect(
+      await h['fs:existing']({}, [1, 'bad', 'C:/ok', 'C:/Users/me/.ssh/id_rsa', 'C:/missing'])
+    ).toEqual(['C:/ok']);
+  });
+
+  it('allows metadata under system temp even when the path looks sensitive', async () => {
+    const h = await load();
+    state.isSafeAbsolutePath.mockReturnValue(true);
+    state.isSensitivePath.mockReturnValue(true);
+    state.isSystemTempPath.mockReturnValue(true);
+    state.stat.mockResolvedValue({});
+
+    expect(await h['fs:getProperties']({}, 'C:/Users/me/AppData/Local/Temp/f')).toEqual({
+      size: 1
+    });
+    expect(await h['fs:existing']({}, ['C:/Users/me/AppData/Local/Temp/f'])).toEqual([
+      'C:/Users/me/AppData/Local/Temp/f'
+    ]);
   });
 });

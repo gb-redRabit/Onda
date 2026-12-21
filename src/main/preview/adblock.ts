@@ -85,9 +85,17 @@ const SKIP_SCRIPT = `(() => {
       } catch (e) { void e; }
     }
   };
+  let scheduled = false;
+  const scheduleTick = () => {
+    if (scheduled) return;
+    scheduled = true;
+    const run = () => { scheduled = false; tick(); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 50);
+  };
   tick();
   setInterval(tick, 800);
-  new MutationObserver(tick).observe(document.documentElement, {
+  new MutationObserver(scheduleTick).observe(document.documentElement, {
     childList: true, subtree: true
   });
 })();`;

@@ -254,6 +254,7 @@ describe('installation', () => {
     expect(state.hostOf).toHaveBeenCalledWith('https://page.example/watch');
     expect(state.insertCSS).toHaveBeenCalledWith(expect.stringContaining('.cosmetic'));
     expect(state.executeJS).toHaveBeenCalledWith(expect.stringContaining('window.open'), true);
+    expect(state.executeJS.mock.calls[0][0]).toContain('MutationObserver(scheduleTick)');
 
     state.getType.mockReturnValue('window');
     state.insertCSS.mockClear();

@@ -17,7 +17,9 @@ const state = vi.hoisted(() => ({
   }),
   messages: {
     loadFailedTitle: 'Failed',
-    rendererCrashMessage: (reason: string) => `crashed:${reason}`
+    rendererCrashMessage: (reason: string) => `crashed:${reason}`,
+    fatalErrorTitle: 'Unexpected error',
+    fatalErrorMessage: (detail: string) => `fatal:${detail}`
   },
   authPartition: 'persist:auth',
   previewPartition: 'persist:preview',
@@ -176,7 +178,7 @@ describe('session hardening', () => {
 });
 
 describe('process safety nets', () => {
-  it('logs uncaught exceptions and unhandled rejections', () => {
+  it('logs uncaught exceptions, shows a fatal error and quits once', () => {
     const handlers = new Map<string, (arg: unknown) => void>();
     vi.spyOn(process, 'on').mockImplementation(((event: string, handler: any) => {
       handlers.set(event, handler);
@@ -186,10 +188,36 @@ describe('process safety nets', () => {
     installProcessSafetyNets();
     const error = new Error('boom');
     handlers.get('uncaughtException')!(error);
+    handlers.get('uncaughtException')!(new Error('second'));
     handlers.get('unhandledRejection')!('reason');
 
     expect(state.loggerError).toHaveBeenCalledWith('main', 'uncaughtException', error);
     expect(state.loggerError).toHaveBeenCalledWith('main', 'unhandledRejection', 'reason');
+    expect(state.showErrorBox).toHaveBeenCalledTimes(1);
+    expect(state.showErrorBox).toHaveBeenCalledWith('Unexpected error', 'fatal:boom');
+    expect(state.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it('still quits when the fatal dialog cannot be shown', () => {
+    const handlers = new Map<string, (arg: unknown) => void>();
+    vi.spyOn(process, 'on').mockImplementation(((event: string, handler: any) => {
+      handlers.set(event, handler);
+      return process;
+    }) as any);
+    state.showErrorBox.mockImplementationOnce(() => {
+      throw new Error('no display');
+    });
+
+    installProcessSafetyNets();
+    handlers.get('uncaughtException')!('plain failure');
+
+    expect(state.loggerWarn).toHaveBeenCalledWith(
+      'main',
+      'failed to show fatal error dialog',
+      expect.any(Error)
+    );
+    expect(state.showErrorBox).toHaveBeenCalledWith('Unexpected error', 'fatal:plain failure');
+    expect(state.quit).toHaveBeenCalledTimes(1);
   });
 });
 

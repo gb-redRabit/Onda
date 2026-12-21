@@ -105,6 +105,26 @@ function touchesAppData(value: unknown): boolean {
   return isProtectedAppDataPath(value);
 }
 
+// Metadane (stat/readdir) nie są tak groźne jak odczyt treści, ale nadal pozwalają
+// sondować katalogi logowania, profile przeglądarek i katalogi danych aplikacji.
+// Blokujemy te same wrażliwe segmenty co przy zapisie, z wyjątkiem systemowego tempu
+// (pod nim mieszkają fixture'y testów i pliki tymczasowe narzędzi).
+function isRestrictedMetadataPath(filePath: string): boolean {
+  if (isProtectedAppDataPath(filePath)) return true;
+  return isSensitivePath(filePath) && !isSystemTempPath(filePath);
+}
+
+/** Sprawdza też `realpath`, żeby symlink nie omijał filtra wrażliwych ścieżek. */
+async function isRestrictedMetadataTarget(filePath: string): Promise<boolean> {
+  if (isRestrictedMetadataPath(filePath)) return true;
+  try {
+    const real = await realpath(filePath);
+    return real !== filePath && isRestrictedMetadataPath(real);
+  } catch {
+    return false;
+  }
+}
+
 export function registerFsHandlers(): void {
   handleIpc('fs:getDrives', async (): Promise<FileItem[]> => {
     return getDrives();
@@ -122,6 +142,10 @@ export function registerFsHandlers(): void {
   handleIpc('fs:getProperties', async (_event, filePath: unknown) => {
     if (!isSafeAbsolutePath(filePath)) {
       logger.warn('fs', 'getProperties rejected invalid path');
+      return null;
+    }
+    if (await isRestrictedMetadataTarget(filePath)) {
+      logger.warn('fs', 'getProperties rejected restricted path');
       return null;
     }
     try {
@@ -160,6 +184,13 @@ export function registerFsHandlers(): void {
       if (/^[A-Z]:$/i.test(dirPath)) {
         if (event.sender.isDestroyed?.() !== true) {
           event.sender.send('fs:readdir:batch', { done: true, items: await getDrives() });
+        }
+        return;
+      }
+      if (await isRestrictedMetadataTarget(dirPath)) {
+        logger.warn('fs', 'readdir rejected restricted path');
+        if (event.sender.isDestroyed?.() !== true) {
+          event.sender.send('fs:readdir:batch', { done: true, items: [] });
         }
         return;
       }
@@ -329,7 +360,10 @@ export function registerFsHandlers(): void {
   handleIpc('fs:existing', async (_event, paths: unknown): Promise<string[]> => {
     if (!Array.isArray(paths)) return [];
     const list = paths
-      .filter((p): p is string => typeof p === 'string' && isSafeAbsolutePath(p))
+      .filter(
+        (p): p is string =>
+          typeof p === 'string' && isSafeAbsolutePath(p) && !isRestrictedMetadataPath(p)
+      )
       .slice(0, 2000);
     const results = await mapLimit(list, 32, async (p) => {
       try {

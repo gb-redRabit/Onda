@@ -63,14 +63,30 @@ export function installSessionHardening(): void {
   }
 }
 
+/** Chroni przed wielokrotnym pokazywaniem dialogu, gdy błędy lecą jeden po drugim. */
+let fatalErrorHandled = false;
+
 /**
  * Globalne handlery błędów procesu głównego. Bez nich niewyłapany błąd w jednym
  * z ~170 handlerów IPC kończy proces (albo zostawia go w niespójnym stanie) bez
- * żadnego śladu w logu.
+ * żadnego śladu w logu. Po `uncaughtException` stan procesu jest nieokreślony, więc
+ * zamiast kontynuować pracę pokazujemy komunikat i zamykamy aplikację (wyjście
+ * przechodzi przez łagodny shutdown, który domyka debounce'owane zapisy).
  */
 export function installProcessSafetyNets(): void {
+  fatalErrorHandled = false;
   process.on('uncaughtException', (err) => {
     logger.error('main', 'uncaughtException', err);
+    if (fatalErrorHandled) return;
+    fatalErrorHandled = true;
+    try {
+      const m = mainMessages();
+      const detail = err instanceof Error ? err.message : String(err);
+      dialog.showErrorBox(m.fatalErrorTitle, m.fatalErrorMessage(detail));
+    } catch (e) {
+      logger.warn('main', 'failed to show fatal error dialog', e);
+    }
+    app.quit();
   });
   process.on('unhandledRejection', (reason) => {
     logger.error('main', 'unhandledRejection', reason);
