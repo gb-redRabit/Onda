@@ -45,6 +45,7 @@ let writeInFlight: Promise<void> | null = null;
 let dirty = false;
 let snapshotDirty = false;
 let hasSnapshot = false;
+let snapshotSeq = 0;
 let journalEntries = 0;
 const pendingPatches: LibraryScannedPatch[] = [];
 // Po tylu patchach dziennik jest kompaktowany do pełnego snapshotu.
@@ -107,9 +108,9 @@ async function readJson(): Promise<LibraryScannedData | null> {
     // plik jeszcze nie utworzony (pierwsze uruchomienie)
     return null;
   }
-  let parsed: LibraryScannedData;
+  let parsed: (LibraryScannedData & { journalSeq?: unknown }) | null;
   try {
-    parsed = JSON.parse(raw) as LibraryScannedData;
+    parsed = JSON.parse(raw) as LibraryScannedData & { journalSeq?: unknown };
   } catch (e) {
     // Uszkodzony JSON nie może być po cichu nadpisany pustą biblioteką:
     // odkładamy go na bok, żeby dało się odzyskać ręcznie.
@@ -120,6 +121,7 @@ async function readJson(): Promise<LibraryScannedData | null> {
     await quarantineCorrupt(new Error('unexpected library-scanned.json shape'));
     return null;
   }
+  snapshotSeq = typeof parsed.journalSeq === 'number' ? parsed.journalSeq : 0;
   return { files: parsed.files, folderTypes: parsed.folderTypes ?? {} };
 }
 
@@ -240,8 +242,10 @@ async function applyJournal(
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     try {
-      const entry = JSON.parse(line) as { v?: unknown; patch?: unknown };
-      if (!entry || entry.v !== 1 || !isUsablePatch(entry.patch)) continue;
+      const entry = JSON.parse(line) as { v?: unknown; seq?: unknown; patch?: unknown };
+      if (!entry || entry.v !== 1 || entry.seq !== snapshotSeq || !isUsablePatch(entry.patch)) {
+        continue;
+      }
       data = mergePatch(data, entry.patch);
       entries++;
     } catch (e) {
@@ -440,20 +444,23 @@ async function writeNow(): Promise<void> {
   if (fullSnapshot || journalEntries + patches.length >= MAX_JOURNAL_ENTRIES) {
     const target = filePath();
     const tmp = `${target}.tmp`;
+    const nextSeq = snapshotSeq + 1;
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(tmp, JSON.stringify(data), 'utf-8');
+    await writeFile(tmp, JSON.stringify({ ...data, journalSeq: nextSeq }), 'utf-8');
     await replaceFileAtomic(tmp, target);
+    snapshotSeq = nextSeq;
     hasSnapshot = true;
     try {
       await unlink(journalPath());
     } catch {
-      // brak dziennika to normalny stan
+      // brak dziennika to normalny stan; stare wpisy mają niższą sekwencję
     }
     journalEntries = 0;
     return;
   }
   if (patches.length === 0) return;
-  const payload = patches.map((patch) => JSON.stringify({ v: 1, patch })).join('\n') + '\n';
+  const payload =
+    patches.map((patch) => JSON.stringify({ v: 1, seq: snapshotSeq, patch })).join('\n') + '\n';
   await appendFile(journalPath(), payload, 'utf-8');
   journalEntries += patches.length;
 }

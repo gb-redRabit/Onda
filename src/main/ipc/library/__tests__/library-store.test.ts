@@ -560,7 +560,7 @@ describe('patchLibraryScanned', () => {
   it('compacts the journal into a full snapshot at the entry limit', async () => {
     const lines = Array.from(
       { length: 499 },
-      () => JSON.stringify({ v: 1, patch: { folderTypes: {} } }) + '\n'
+      () => JSON.stringify({ v: 1, seq: 0, patch: { folderTypes: {} } }) + '\n'
     ).join('');
     state.readFile.mockImplementation(async (path: string) => {
       if (path.endsWith('library-stats.json')) return '{}';
@@ -590,12 +590,13 @@ describe('patchLibraryScanned', () => {
   });
 
   it('ignores corrupt and malformed journal lines', async () => {
-    const valid = (patch: unknown) => JSON.stringify({ v: 1, patch }) + '\n';
+    const valid = (patch: unknown, seq = 0) => JSON.stringify({ v: 1, seq, patch }) + '\n';
     const journal =
       '{not json\n' +
       valid({ removePaths: [1] }) +
       valid({ upsertFiles: [{ path: 1 }] }) +
       valid({ folderTypes: [] }) +
+      valid({ removePaths: ['b'] }, 1) +
       valid({ removePaths: ['a'] });
     state.readFile.mockImplementation(async (path: string) => {
       if (path.endsWith('library-stats.json')) return '{}';
