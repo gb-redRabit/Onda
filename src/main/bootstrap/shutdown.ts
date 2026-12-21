@@ -9,6 +9,7 @@ import { stopSubscriptionChecker } from '../ipc/subscriptions/subscription-check
 import { stopLinkSubsChecker } from '../ipc/providers/remote-subs-checker';
 import { flushLogWrites } from '../log-file';
 import { flushLibraryScanned, flushStats } from '../ipc/library/library-store';
+import { flushPlaylists } from '../ipc/library/playlist-store';
 import { flushPlaybackPositions } from '../ipc/playback-handlers';
 import { flushQueueNow } from '../downloads/download-manager';
 import { flushProviderCache } from '../ipc/providers/provider-cache';
@@ -104,6 +105,7 @@ export async function performShutdownTasks(deps: ShutdownDeps): Promise<void> {
       // Plaintextowe pliki cookies dla yt-dlp nie mogą zostać w katalogu tymczasowym.
       cleanupAllYtAuthTemp(),
       flushLibraryScanned(),
+      flushPlaylists(),
       // Statystyki odtwarzania są debounce'owane (400 ms); opróżnij je, inaczej ostatnie odtworzenia przepadną.
       flushStats(),
       // Pozycje odtwarzania są debounce'owane (15 s) — bez tego ostatnie ~15 s przepada.

@@ -5,8 +5,11 @@ const state = vi.hoisted(() => ({
   showSaveDialog: vi.fn(),
   fromWebContents: vi.fn(),
   getStore: vi.fn(),
+  loadPlaylists: vi.fn(),
+  savePlaylists: vi.fn(),
   writeFile: vi.fn(),
   loggerError: vi.fn(),
+  warn: vi.fn(),
   store: null as any
 }));
 
@@ -20,9 +23,13 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: state.fromWebContents }
 }));
 vi.mock('../../cover/cover-cache', () => ({ getStore: state.getStore }));
+vi.mock('../playlist-store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../playlist-store')>();
+  return { ...actual, loadPlaylists: state.loadPlaylists, savePlaylists: state.savePlaylists };
+});
 vi.mock('fs/promises', () => ({ writeFile: state.writeFile }));
 vi.mock('../../../../shared/logger', () => ({
-  logger: { error: state.loggerError, warn: vi.fn(), info: vi.fn() }
+  logger: { error: state.loggerError, warn: state.warn, info: vi.fn() }
 }));
 
 import { registerPlaylistHandlers } from '../library-handlers-playlists';
@@ -61,6 +68,9 @@ beforeEach(() => {
   state.writeFile.mockReset();
   state.writeFile.mockResolvedValue(undefined);
   state.loggerError.mockReset();
+  state.warn.mockReset();
+  state.loadPlaylists.mockReset().mockResolvedValue([]);
+  state.savePlaylists.mockReset().mockResolvedValue(undefined);
   registerPlaylistHandlers();
 });
 
@@ -77,21 +87,14 @@ describe('registration', () => {
 });
 
 describe('library playlists', () => {
-  it('loads a valid stored array', async () => {
-    state.store.data.playlists = [playlist()];
+  it('delegates loading to the playlist store', async () => {
+    state.loadPlaylists.mockResolvedValueOnce([playlist()]);
     await expect(call('playlist:loadAll')).resolves.toEqual([playlist()]);
-  });
-
-  it('falls back for invalid or missing data', async () => {
-    state.store.data.playlists = [{ id: 'x' }];
-    await expect(call('playlist:loadAll')).resolves.toEqual([]);
-
-    state.store.data.playlists = 'nope';
-    await expect(call('playlist:loadAll')).resolves.toEqual([]);
+    expect(state.loadPlaylists).toHaveBeenCalledTimes(1);
   });
 
   it('logs load failures', async () => {
-    state.getStore.mockRejectedValueOnce(new Error('no store'));
+    state.loadPlaylists.mockRejectedValueOnce(new Error('no store'));
     await expect(call('playlist:loadAll')).resolves.toEqual([]);
     expect(state.loggerError).toHaveBeenCalledWith(
       'library',
@@ -103,12 +106,18 @@ describe('library playlists', () => {
   it('saves the incoming array', async () => {
     const list = [playlist()];
     await call('playlist:saveAll', {}, list);
-    expect(state.store.set).toHaveBeenCalledWith('playlists', list);
+    expect(state.savePlaylists).toHaveBeenCalledWith(list);
+  });
+
+  it('rejects invalid playlist payloads', async () => {
+    await call('playlist:saveAll', {}, [{ name: 'broken' }]);
+    expect(state.savePlaylists).not.toHaveBeenCalled();
+    expect(state.warn).toHaveBeenCalledWith('library', 'savePlaylists rejected invalid payload');
   });
 
   it('logs save failures', async () => {
-    state.getStore.mockRejectedValueOnce(new Error('disk'));
-    await expect(call('playlist:saveAll', {}, [])).resolves.toBeUndefined();
+    state.savePlaylists.mockRejectedValueOnce(new Error('disk'));
+    await expect(call('playlist:saveAll', {}, [playlist()])).resolves.toBeUndefined();
     expect(state.loggerError).toHaveBeenCalledWith(
       'library',
       'savePlaylists failed',
@@ -215,6 +224,9 @@ describe('M3U export', () => {
 
     await call('playlist:export', { sender: {} }, { ...input, name: '   ' });
     expect(state.showSaveDialog.mock.calls[1][1].defaultPath).toBe('playlist.m3u');
+
+    await call('playlist:export', { sender: {} }, { ...input, name: '' });
+    expect(state.showSaveDialog.mock.calls[2][1].defaultPath).toBe('playlist.m3u');
   });
 
   it('drops invalid tracks and caps the list', async () => {

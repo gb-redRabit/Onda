@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { MediaFile, Playlist } from '../../shared/types/media';
-import { getStore } from '../ipc/cover/cover-cache';
+import { loadPlaylists, savePlaylists } from '../ipc/library/playlist-store';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { logger } from '../../shared/logger';
 
@@ -20,8 +20,7 @@ function validPlaylists(raw: unknown): Playlist[] {
 // playlista. Deduplikuje po ścieżce pliku.
 export async function addToChannelPlaylist(channelTitle: string, file: MediaFile): Promise<void> {
   try {
-    const store = await getStore();
-    const playlists = validPlaylists(store.get('playlists', []));
+    const playlists = validPlaylists(await loadPlaylists());
     let playlist = playlists.find((p) => p.name === channelTitle);
     if (!playlist) {
       playlist = {
@@ -36,7 +35,7 @@ export async function addToChannelPlaylist(channelTitle: string, file: MediaFile
     if (!playlist.tracks.some((t) => t.path === file.path)) {
       playlist.tracks.push(file);
       playlist.updatedAt = Date.now();
-      store.set('playlists', playlists);
+      await savePlaylists(playlists);
       // Zmieniła się tylko playlista; renderer odświeży playlisty bez reloadu
       // całej biblioteki, bo patch nie zawiera plików ani resetu.
       broadcastToAllWindows('library:updated', {});

@@ -6,16 +6,7 @@ import type { Playlist } from '../../../shared/types/media';
 import type { SmartPlaylist } from '../../../shared/types/smart-playlist';
 import { logger } from '../../../shared/logger';
 import { getStore } from '../cover/cover-cache';
-
-function isValidPlaylistArray(v: unknown): v is Playlist[] {
-  return (
-    Array.isArray(v) &&
-    v.every(
-      (item) =>
-        item && typeof item === 'object' && 'id' in item && 'name' in item && 'tracks' in item
-    )
-  );
-}
+import { isValidPlaylistArray, loadPlaylists, savePlaylists } from './playlist-store';
 
 function isValidSmartPlaylistArray(v: unknown): v is SmartPlaylist[] {
   return (
@@ -35,10 +26,7 @@ function isValidSmartPlaylistArray(v: unknown): v is SmartPlaylist[] {
 export function registerPlaylistHandlers(): void {
   handleIpc('playlist:loadAll', async (): Promise<Playlist[]> => {
     try {
-      const store = await getStore();
-      const raw = store.get('playlists', []);
-      if (isValidPlaylistArray(raw)) return raw;
-      return [];
+      return await loadPlaylists();
     } catch (err) {
       logger.error('library', 'loadPlaylists failed', err);
       return [];
@@ -46,9 +34,12 @@ export function registerPlaylistHandlers(): void {
   });
 
   handleIpc('playlist:saveAll', async (_event, playlists: Playlist[]): Promise<void> => {
+    if (!isValidPlaylistArray(playlists)) {
+      logger.warn('library', 'savePlaylists rejected invalid payload');
+      return;
+    }
     try {
-      const store = await getStore();
-      store.set('playlists', playlists);
+      await savePlaylists(playlists);
     } catch (err) {
       logger.error('library', 'savePlaylists failed', err);
     }
