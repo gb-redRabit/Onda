@@ -209,6 +209,20 @@ describe('queue management', () => {
     expect(store.displayQueue.map((t) => t.id)).toEqual(['next', 'after']);
   });
 
+  it('setTrack removes the same path from both upcoming queues', () => {
+    const store = usePlayerStore();
+    const item = makeTrack('same');
+    store.pendingQueue.push({ ...item });
+    store.addToQueue({ ...item });
+    store.addToQueue(makeTrack('other'));
+
+    store.setTrack(item);
+
+    expect(store.currentTrack?.id).toBe('same');
+    expect(store.pendingQueue).toHaveLength(0);
+    expect(store.queue.map((t) => t.id)).toEqual(['other']);
+  });
+
   it('removeFromQueue removes by index', () => {
     const store = usePlayerStore();
     store.addToQueue(makeTrack('1'));

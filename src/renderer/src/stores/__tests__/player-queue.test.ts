@@ -73,6 +73,17 @@ describe('player queue', () => {
     expect(enrich).toHaveBeenCalledTimes(1);
   });
 
+  it('removes matching paths from both queues', () => {
+    const { queue } = setup();
+    queue.pendingQueue.value = [track('a'), track('b')];
+    queue.addToQueueMultiple([track('a'), track('c')]);
+
+    queue.removeFromQueueByPath(track('a').path);
+
+    expect(queue.pendingQueue.value.map((item) => item.id)).toEqual(['b']);
+    expect(queue.queue.value.map((item) => item.id)).toEqual(['c']);
+  });
+
   it('reorders within pending, within the queue and across both', () => {
     const { queue } = setup();
     queue.pendingQueue.value = [track('p1'), track('p2')];

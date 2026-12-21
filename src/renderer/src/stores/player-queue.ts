@@ -27,6 +27,25 @@ export function usePlayerQueue(enrich: (track: MediaFile) => void) {
     triggerRef(pendingQueue);
     enrich(track);
   }
+  /** Usuwa wszystkie wystąpienia ścieżki z obu kolejek (np. przy „odtwórz teraz”). */
+  function removeFromQueueByPath(path: string) {
+    let changedPending = false;
+    for (let i = pendingQueue.value.length - 1; i >= 0; i--) {
+      if (pendingQueue.value[i]!.path === path) {
+        pendingQueue.value.splice(i, 1);
+        changedPending = true;
+      }
+    }
+    let changedQueue = false;
+    for (let i = queue.value.length - 1; i >= 0; i--) {
+      if (queue.value[i]!.path === path) {
+        queue.value.splice(i, 1);
+        changedQueue = true;
+      }
+    }
+    if (changedPending) triggerRef(pendingQueue);
+    if (changedQueue) triggerRef(queue);
+  }
   function removeFromQueue(index: number) {
     if (index < pendingQueue.value.length) {
       pendingQueue.value.splice(index, 1);
@@ -88,6 +107,7 @@ export function usePlayerQueue(enrich: (track: MediaFile) => void) {
     addToQueue,
     addToQueueMultiple,
     addToPendingQueue,
+    removeFromQueueByPath,
     removeFromQueue,
     clearQueue,
     enrichPendingQueue,

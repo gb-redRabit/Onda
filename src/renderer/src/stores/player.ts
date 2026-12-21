@@ -52,6 +52,7 @@ export const usePlayerStore = defineStore('player', () => {
     addToQueueMultiple: addToQueueMultipleBase,
     addToPendingQueue: addToPendingQueueBase,
     removeFromQueue: removeFromQueueBase,
+    removeFromQueueByPath: removeFromQueueByPathBase,
     clearQueue: clearQueueBase,
     enrichPendingQueue,
     reorderQueue: reorderQueueBase,
@@ -184,6 +185,8 @@ export const usePlayerStore = defineStore('player', () => {
   function setTrack(track: MediaFile, options?: { resume?: boolean }): void {
     // Wybór lokalnego utworu unieważnia trwające rozwiązywanie streamu online.
     streamPending.value = null;
+    // Ten sam plik nie może zostać w kolejce „na później" — po końcu odtworzyłby się ponownie.
+    removeFromQueueByPathBase(track.path);
     grantMedia(track);
     if (isCoreShell()) {
       if (track.type === 'image') {
