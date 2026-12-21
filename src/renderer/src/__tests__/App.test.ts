@@ -99,7 +99,10 @@ vi.mock('../modules/audioEngine', () => ({
     return state.audioEngine;
   }
 }));
-vi.mock('../utils/bootMetrics', () => ({ markRendererReady: state.markReady }));
+vi.mock('../utils/bootMetrics', () => ({
+  markRendererReady: state.markReady,
+  markRendererBootPhase: vi.fn()
+}));
 vi.mock('../utils/runtimeMode', () => ({
   isCoreShell: () => state.coreShell,
   isStandaloneWindowRoute: () => state.standalone

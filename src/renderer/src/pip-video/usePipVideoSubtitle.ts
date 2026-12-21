@@ -1,5 +1,4 @@
 import { ref, onUnmounted } from 'vue';
-import JASSUB from 'jassub';
 import type { MkvFont } from '@renderer/types/subtitles';
 import { logger } from '@shared/logger';
 import { createJassub, loadJassubWasmDataUrls } from '@renderer/utils/jassub';
@@ -14,7 +13,7 @@ export interface PipSubtitleData {
 
 export function usePipVideoSubtitle(videoRef: { value: HTMLVideoElement | null }) {
   const subsVisible = ref(true);
-  let jassub: InstanceType<typeof JASSUB> | null = null;
+  let jassub: InstanceType<typeof import('jassub').default> | null = null;
   let lastSubtitleData: PipSubtitleData | null = null;
   let subtitleLoadSeq = 0;
 
@@ -36,8 +35,14 @@ export function usePipVideoSubtitle(videoRef: { value: HTMLVideoElement | null }
       const v = videoRef.value;
       if (!v) return;
       const fonts = data.fonts.map((f) => new Uint8Array(f.data));
-      const { wasmDataUrl, modernWasmDataUrl } = await loadJassubWasmDataUrls();
+      // JASSUB (z WASM) ładujemy dopiero, gdy w oknie PiP pojawią się napisy —
+      // statyczny import dociągał ~2 MB WASM nawet do filmów bez napisów.
+      const [jassubModule, { wasmDataUrl, modernWasmDataUrl }] = await Promise.all([
+        import('jassub'),
+        loadJassubWasmDataUrls()
+      ]);
       if (seq !== subtitleLoadSeq) return;
+      const JASSUB = jassubModule.default;
       const availableFonts: Record<string, string> = {};
       for (const [k, val] of Object.entries(data.availableFonts)) {
         try {

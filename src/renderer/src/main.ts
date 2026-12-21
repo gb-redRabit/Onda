@@ -11,6 +11,7 @@ import { usePluginsHooks } from './composables/usePluginsHooks';
 import { ensureMediaServerUrl } from './utils/mediaUrl';
 import { isStandaloneWindowRoute, setCoreShellMode } from './utils/runtimeMode';
 import { setPrefetchedToolContext } from './composables/useToolBridge';
+import { markRendererBootPhase } from './utils/bootMetrics';
 import type { ToolWindowContext } from '@shared/types/tools';
 import { vActivate } from './utils/activateDirective';
 import { logger } from '@shared/logger';
@@ -98,6 +99,7 @@ function prefetchLikelyRoutes(): void {
 let mounted = false;
 
 async function bootstrap(): Promise<void> {
+  markRendererBootPhase('bootstrap: start');
   // Tryb shellu musi być znany przed utworzeniem store'ów: decyduje, czy player
   // jest właścicielem audio, czy tylko odbiciem ukrytego Core.
   try {
@@ -105,6 +107,7 @@ async function bootstrap(): Promise<void> {
   } catch {
     setCoreShellMode(false);
   }
+  markRendererBootPhase('bootstrap: shell mode');
   // Inicjalizacja locale + modułów biegnie równolegle z rundą IPC ustawień (store
   // też odczytuje je z App.vue tylko jeśli jeszcze nie jest wczytany), więc
   // żadne z nich nie jest na ścieżce krytycznej pierwszego malowania.
@@ -125,7 +128,9 @@ async function bootstrap(): Promise<void> {
           .catch(() => setPrefetchedToolContext(null))
       : Promise.resolve()
   ]);
+  markRendererBootPhase('bootstrap: services ready');
   app.mount('#app');
+  markRendererBootPhase('bootstrap: app mounted');
   mounted = true;
   // Okna narzędzi/Eksploratora nie potrzebują pluginów ani prefetchu widoków
   // głównych; ich uruchamianie tylko zwiększało RAM i czas pierwszego malowania.

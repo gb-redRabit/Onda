@@ -14,6 +14,18 @@ import { precomputeWaveforms } from '../media/waveform';
 
 export const MAX_SCANNED_FILES = 50000;
 
+/**
+ * Pliki nowe lub zmienione względem poprzedniego skanu. `scanDir` zwraca
+ * niezmienione wpisy jako te same obiekty z poprzedniej listy, więc porównanie
+ * referencji wystarcza i nie wymaga dodatkowych `stat`ów.
+ */
+export function filesNeedingWaveformPrecompute(
+  files: readonly MediaFile[],
+  previous: ReadonlyMap<string, MediaFile>
+): MediaFile[] {
+  return files.filter((file) => previous.get(file.path) !== file);
+}
+
 export type LibraryScanResult = {
   count: number;
   folderTypes: Record<string, 'audio' | 'video' | 'image' | 'mixed'>;
@@ -91,8 +103,11 @@ export async function runLibraryScan(
   if (!signal.aborted) {
     setLibraryScanned({ files: allFiles, folderTypes });
     // Pierwsze odtworzenie nie powinno czekać na ffmpeg: rozłóż dekodowanie fal
-    // w tle, z tym samym cache/inFlight co żądanie z renderera.
-    void precomputeWaveforms(allFiles, signal);
+    // w tle, z tym samym cache/inFlight co żądanie z renderera. Tylko dla nowych
+    // i zmienionych plików — po skanie bez zmian nie ma po co odpytywać cache
+    // dla pierwszych 100 utworów.
+    const filesToPrecompute = filesNeedingWaveformPrecompute(allFiles, previous);
+    if (filesToPrecompute.length > 0) void precomputeWaveforms(filesToPrecompute, signal);
     if (broadcast) broadcastToAllWindows('library:updated', { reset: true });
   }
 

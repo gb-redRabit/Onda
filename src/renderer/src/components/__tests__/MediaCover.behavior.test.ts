@@ -579,3 +579,54 @@ describe('playback', () => {
     expect(current.wrapper.get('video').classes()).toContain('opacity-0');
   });
 });
+
+describe('shared observers', () => {
+  it('uses one IntersectionObserver and one ResizeObserver for many tiles', async () => {
+    let ioConstructed = 0;
+    let roConstructed = 0;
+    const ioDisconnect = vi.fn();
+    const roDisconnect = vi.fn();
+    const observe = vi.fn();
+    const unobserve = vi.fn();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor() {
+          ioConstructed += 1;
+        }
+        observe = observe;
+        unobserve = unobserve;
+        disconnect = ioDisconnect;
+      }
+    );
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor() {
+          roConstructed += 1;
+        }
+        observe = observe;
+        unobserve = unobserve;
+        disconnect = roDisconnect;
+      }
+    );
+
+    const component = await load();
+    const a = mount(component.default, { props: { path: 'D:/media/a.mp3' } as never });
+    const b = mount(component.default, { props: { path: 'D:/media/b.mp3' } as never });
+    await nextTick();
+
+    expect(ioConstructed).toBe(1);
+    expect(roConstructed).toBe(1);
+    expect(observe).toHaveBeenCalledTimes(4);
+
+    a.unmount();
+    expect(ioDisconnect).not.toHaveBeenCalled();
+    expect(roDisconnect).not.toHaveBeenCalled();
+
+    b.unmount();
+    expect(ioDisconnect).toHaveBeenCalledTimes(1);
+    expect(roDisconnect).toHaveBeenCalledTimes(1);
+    expect(unobserve).toHaveBeenCalledTimes(4);
+  });
+});

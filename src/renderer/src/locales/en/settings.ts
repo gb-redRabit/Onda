@@ -313,6 +313,7 @@ export default {
     perfTitle: 'Performance',
     perfDesc: 'Boot timeline and memory usage — local data only.',
     perfBootTimeline: 'App startup',
+    perfRendererTimeline: 'Renderer startup',
     perfRendererDom: 'Renderer: DOM ready',
     perfRendererReady: 'Renderer: UI ready',
     perfProcesses: 'Processes (memory / CPU)',

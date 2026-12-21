@@ -3,6 +3,7 @@ import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { usePlayerStore } from '@renderer/stores/player';
 import { Music2, Play, Disc3, Film } from '@lucide/vue';
 import { toMediaServerUrl } from '@renderer/utils/mediaUrl';
+import { observeCoverResize, observeCoverVisibility } from '@renderer/utils/mediaCoverObservers';
 import { VIDEO_EXTS, normaliseCoverSize } from '@shared/constants';
 
 const props = withDefaults(
@@ -29,7 +30,8 @@ const player = usePlayerStore();
 const el = ref<HTMLElement>();
 const loaded = ref(false);
 const inView = ref(false);
-let observedTarget: Element | null = null;
+let stopVisibility: (() => void) | null = null;
+let stopResize: (() => void) | null = null;
 
 // Okładka musi mieć co najmniej tyle pikseli, ile zajmuje na ekranie — w
 // pikselach fizycznych. Kafelki biblioteki mają ≥220 px CSS, a przy skalowaniu
@@ -39,40 +41,6 @@ const measuredSize = ref<number | null>(null);
 const requestSize = computed(() =>
   Math.round((measuredSize.value ?? props.size) * (window.devicePixelRatio || 1))
 );
-
-const resizeHandlers = new WeakMap<Element, (size: number) => void>();
-let sharedResizeObserver: ResizeObserver | null = null;
-function getSharedResizeObserver(): ResizeObserver | null {
-  if (typeof ResizeObserver === 'undefined') return null;
-  if (sharedResizeObserver) return sharedResizeObserver;
-  sharedResizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      const box = entry.contentRect;
-      resizeHandlers.get(entry.target)?.(Math.ceil(Math.max(box.width, box.height)));
-    }
-  });
-  return sharedResizeObserver;
-}
-let observedResizeTarget: Element | null = null;
-
-// Jeden współdzielony IntersectionObserver dla każdej instancji MediaCover — długa
-// (niezwirtualizowana) kolejka tworzyłaby inaczej setki obserwatorów i
-// montowałaby setki streamujących <video> naraz, zamrażając aplikację.
-const ioHandlers = new WeakMap<Element, (isIntersecting: boolean) => void>();
-let sharedObserver: IntersectionObserver | null = null;
-function getSharedObserver(): IntersectionObserver | null {
-  if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return null;
-  if (sharedObserver) return sharedObserver;
-  sharedObserver = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        ioHandlers.get(entry.target)?.(entry.isIntersecting);
-      }
-    },
-    { rootMargin: '200px 0px' }
-  );
-  return sharedObserver;
-}
 
 const result = computed(() => {
   if (props.cover?.data) return props.cover;
@@ -191,13 +159,10 @@ const iconSize = computed(() => Math.max(12, Math.round(props.size * 0.35)));
 onMounted(() => {
   // Pomiar przed pierwszym żądaniem: IO/RO odpalają się po layoucie, więc
   // pierwsza porcja kafelków zwykle zna już swoją rzeczywistą szerokość.
-  const resize = getSharedResizeObserver();
-  if (resize && el.value) {
-    observedResizeTarget = el.value;
-    resizeHandlers.set(el.value, (size) => {
+  if (el.value) {
+    stopResize = observeCoverResize(el.value, (size) => {
       if (size > 0) measuredSize.value = size;
     });
-    resize.observe(el.value);
   }
 
   if (!props.path || props.cover?.data) {
@@ -210,10 +175,7 @@ onMounted(() => {
   if (cached.data) loaded.value = true;
   maybeLoadStill();
 
-  const obs = getSharedObserver();
-  if (!obs || !el.value) {
-    // Brak dostępnego IntersectionObserver (jsdom, stare środowisko) — ładuj
-    // natychmiast, ale nie ponawiaj requestu, jeśli cache już ma okładkę.
+  if (!el.value) {
     loaded.value = true;
     inView.value = true;
     pinCurrent();
@@ -221,10 +183,9 @@ onMounted(() => {
     return;
   }
 
-  observedTarget = el.value;
-  ioHandlers.set(observedTarget, (isIntersecting) => {
-    // Okładki wideo montują element <video> tylko w pobliżu viewportu, więc
-    // długa kolejka nigdy nie tworzy setek równoczesnych strumieni media-servera.
+  // Współdzielony IO: okładki wideo montują element <video> tylko w pobliżu
+  // viewportu, więc długa kolejka nigdy nie tworzy setek strumieni naraz.
+  const stop = observeCoverVisibility(el.value, (isIntersecting) => {
     inView.value = isIntersecting;
     if (isIntersecting) {
       loaded.value = true;
@@ -237,7 +198,16 @@ onMounted(() => {
       player.cancelCoverLoad?.(props.path!, requestSize.value);
     }
   });
-  obs.observe(observedTarget);
+  if (!stop) {
+    // Brak dostępnego IntersectionObserver (jsdom, stare środowisko) — ładuj
+    // natychmiast, ale nie ponawiaj requestu, jeśli cache już ma okładkę.
+    loaded.value = true;
+    inView.value = true;
+    pinCurrent();
+    if (!cached.data) player.loadCover(props.path, requestSize.value);
+    return;
+  }
+  stopVisibility = stop;
 });
 
 watch(
@@ -313,16 +283,10 @@ watch(
 onUnmounted(() => {
   unpinCurrent();
   if (props.path) player.cancelCoverLoad?.(props.path, requestSize.value);
-  if (observedTarget) {
-    getSharedObserver()?.unobserve(observedTarget);
-    ioHandlers.delete(observedTarget);
-    observedTarget = null;
-  }
-  if (observedResizeTarget) {
-    getSharedResizeObserver()?.unobserve(observedResizeTarget);
-    resizeHandlers.delete(observedResizeTarget);
-    observedResizeTarget = null;
-  }
+  stopVisibility?.();
+  stopVisibility = null;
+  stopResize?.();
+  stopResize = null;
 });
 </script>
 

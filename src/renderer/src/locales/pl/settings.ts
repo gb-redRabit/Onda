@@ -316,6 +316,7 @@ export default {
     perfTitle: 'Wydajność',
     perfDesc: 'Timeline startu i zużycie pamięci — dane lokalne.',
     perfBootTimeline: 'Start aplikacji',
+    perfRendererTimeline: 'Start renderera',
     perfRendererDom: 'Renderer: DOM gotowy',
     perfRendererReady: 'Renderer: gotowość UI',
     perfProcesses: 'Procesy (pamięć / CPU)',

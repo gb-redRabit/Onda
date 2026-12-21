@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@renderer/stores/library', () => ({ useLibraryStore: () => h.library }));
 
-import { getRendererBootMetrics, markRendererReady } from '../bootMetrics';
+import { getRendererBootMetrics, markRendererBootPhase, markRendererReady } from '../bootMetrics';
 import { isLibraryFolder } from '../libraryFolders';
 import {
   copyPathToClipboard,
@@ -116,6 +116,17 @@ describe('bootMetrics', () => {
       domContentLoadedMs: null,
       loadMs: null
     });
+  });
+
+  it('records rounded renderer boot phases in order', () => {
+    vi.spyOn(performance, 'now').mockReturnValueOnce(10.4).mockReturnValueOnce(25.6);
+
+    expect(markRendererBootPhase('first')).toBe(10);
+    expect(markRendererBootPhase('second')).toBe(26);
+    expect(getRendererBootMetrics().phases).toEqual([
+      { label: 'first', ms: 10 },
+      { label: 'second', ms: 26 }
+    ]);
   });
 });
 

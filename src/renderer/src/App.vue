@@ -37,7 +37,7 @@ import { supportsViewTransitions, useViewTransitions } from './composables/useVi
 import { openMediaFiles } from './composables/useOpenMedia';
 import { getDroppedFilePaths } from './utils/fileDrag';
 import { audioEngine } from './modules/audioEngine';
-import { markRendererReady } from './utils/bootMetrics';
+import { markRendererBootPhase, markRendererReady } from './utils/bootMetrics';
 import { guardBootStep } from './utils/bootGuard';
 import { logger } from '@shared/logger';
 import AppMenu from './components/layout/AppMenu.vue';
@@ -239,6 +239,7 @@ onMounted(async () => {
     if (!isStandaloneWindow.value) await alwaysOnTop.init();
   }, onBootStepError);
   await guardBootStep(() => loadLocaleMessages(settings.appearance.locale), onBootStepError);
+  markRendererBootPhase('renderer: settings and locale ready');
   // Biblioteka nie może wstrzymywać splashu: odczyt startuje równolegle z resztą
   // bootstrapu, a wynik jest oczekiwany dopiero po zgłoszeniu gotowości (main zamyka
   // splash wcześniej). Czas startu nie rośnie już liniowo z rozmiarem biblioteki.
@@ -262,6 +263,7 @@ onMounted(async () => {
   // main zamyka wtedy splash i pokazuje okno. Aktywacja modułów, rozgrzewanie audio,
   // przywracanie sesji i kreator pierwszego uruchomienia nie mogą go wstrzymywać.
   await nextTick();
+  markRendererBootPhase('renderer: UI ready');
   markRendererReady();
   // Poczekaj na skomponowaną klatkę: okno jest przezroczyste (+ akryl na
   // Windows), więc pokazanie go przed pierwszym malowaniem błyska rozmytym pulpitem.
@@ -271,10 +273,12 @@ onMounted(async () => {
   void window.api?.invoke('app:rendererReady').catch(onBootStepError);
   // Czekamy na bibliotekę dopiero teraz — splash i pierwsze malowanie już nie czekają.
   await libraryReady;
+  markRendererBootPhase('renderer: library ready');
 
   if (!moduleManager.getActive()) {
     await moduleManager.switchTo('home');
   }
+  markRendererBootPhase('renderer: modules ready');
 
   // Utwórz AudioContext z wyprzedzeniem w czasie bezczynności, żeby pierwszego kliknięcia play nie
   // blokował jednorazowy koszt tworzenia kontekstu.

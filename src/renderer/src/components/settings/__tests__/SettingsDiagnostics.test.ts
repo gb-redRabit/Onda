@@ -9,7 +9,11 @@ const state = vi.hoisted(() => ({
   showConfirm: vi.fn(async () => true),
   prompt: null as any,
   loggerWarn: vi.fn(),
-  boot: { domContentLoadedMs: null as number | null, rendererReadyMs: null as number | null },
+  boot: {
+    domContentLoadedMs: null as number | null,
+    rendererReadyMs: null as number | null,
+    phases: [] as Array<{ label: string; ms: number }>
+  },
   t: vi.fn((key: string) => key)
 }));
 
@@ -105,6 +109,7 @@ function buttons() {
 beforeEach(() => {
   state.boot.domContentLoadedMs = null;
   state.boot.rendererReadyMs = null;
+  state.boot.phases = [];
   state.api = {
     getAppInfo: vi.fn(async () => appInfo),
     readLogs: vi.fn(async () => 'log line'),
@@ -353,10 +358,16 @@ describe('diagnostics boot timings', () => {
   it('shows measured renderer timings', async () => {
     state.boot.domContentLoadedMs = 12;
     state.boot.rendererReadyMs = 80;
+    state.boot.phases = [
+      { label: 'bootstrap: start', ms: 10 },
+      { label: 'renderer: UI ready', ms: 80 }
+    ];
     mountDiagnostics();
     await flush();
 
     expect(wrapper!.text()).toContain('12 ms');
     expect(wrapper!.text()).toContain('80 ms');
+    expect(wrapper!.text()).toContain('bootstrap: start');
+    expect(wrapper!.text()).toContain('renderer: UI ready');
   });
 });

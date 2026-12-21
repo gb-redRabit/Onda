@@ -47,6 +47,11 @@ function bootBarWidth(ms: number): string {
   return `${Math.max(2, Math.round((ms / max) * 100))}%`;
 }
 
+function rendererBarWidth(ms: number): string {
+  const max = Math.max(1, ...rendererBoot.phases.map((p) => p.ms));
+  return `${Math.max(2, Math.round((ms / max) * 100))}%`;
+}
+
 onMounted(() => loadAll());
 
 async function loadAll(): Promise<void> {
@@ -246,6 +251,26 @@ async function onFactoryReset(): Promise<void> {
       </div>
     </div>
     <div v-else class="text-xs text-base-content/50">{{ $t('settings.perfEmpty') }}</div>
+    <div v-if="rendererBoot.phases.length" class="mt-3 space-y-1">
+      <div class="text-2xs text-base-content/50 mb-1.5">
+        {{ $t('settings.perfRendererTimeline') }}
+      </div>
+      <div
+        v-for="phase in rendererBoot.phases"
+        :key="phase.label"
+        class="flex items-center gap-2 text-xs"
+      >
+        <span class="font-mono text-base-content/60 w-16 text-right shrink-0 tabular-nums">
+          {{ phase.ms }} ms
+        </span>
+        <span class="flex-1 h-1.5 rounded-full bg-base-content/10 overflow-hidden">
+          <span class="block h-full bg-primary" :style="{ width: rendererBarWidth(phase.ms) }" />
+        </span>
+        <span class="text-base-content/70 w-40 truncate shrink-0" :title="phase.label">
+          {{ phase.label }}
+        </span>
+      </div>
+    </div>
   </SettingsGroup>
 
   <SettingsGroup>
