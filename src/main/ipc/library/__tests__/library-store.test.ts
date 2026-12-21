@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   readFile: vi.fn(),
+  appendFile: vi.fn(),
   mkdir: vi.fn(),
   writeFile: vi.fn(),
   rename: vi.fn(),
+  unlink: vi.fn(),
   getStore: vi.fn(),
   warn: vi.fn(),
   info: vi.fn()
@@ -13,9 +15,11 @@ const state = vi.hoisted(() => ({
 vi.mock('electron', () => ({ app: { getPath: () => 'C:/user' } }));
 vi.mock('fs/promises', () => ({
   readFile: state.readFile,
+  appendFile: state.appendFile,
   mkdir: state.mkdir,
   writeFile: state.writeFile,
-  rename: state.rename
+  rename: state.rename,
+  unlink: state.unlink
 }));
 vi.mock('path', () => ({
   join: (...parts: string[]) => parts.join('/'),
@@ -50,16 +54,20 @@ function files(playCounts: Record<string, number> = {}): any {
 beforeEach(() => {
   vi.useFakeTimers();
   state.readFile.mockReset();
+  state.appendFile.mockReset();
   state.mkdir.mockReset();
   state.writeFile.mockReset();
   state.rename.mockReset();
+  state.unlink.mockReset();
   state.getStore.mockReset();
   state.warn.mockReset();
   state.info.mockReset();
   state.readFile.mockRejectedValue(new Error('ENOENT'));
+  state.appendFile.mockResolvedValue(undefined);
   state.mkdir.mockResolvedValue(undefined);
   state.writeFile.mockResolvedValue(undefined);
   state.rename.mockResolvedValue(undefined);
+  state.unlink.mockResolvedValue(undefined);
   state.getStore.mockResolvedValue({ get: () => null, delete: vi.fn() });
 });
 
@@ -420,6 +428,7 @@ describe('library store edge branches', () => {
 
     const first = store.flushLibraryScanned();
     await flush();
+    store.setLibraryScanned(files({ a: 2 }));
     const second = store.flushLibraryScanned();
     resolveWrite();
     await first;
@@ -507,14 +516,138 @@ describe('patchLibraryScanned', () => {
     const store = await load();
     await store.loadLibraryScanned();
     state.writeFile.mockClear();
+    state.appendFile.mockClear();
 
     await store.patchLibraryScanned({ upsertFiles: [entry('new')] });
     await vi.advanceTimersByTimeAsync(400);
     await flush();
 
     const paths = state.writeFile.mock.calls.map(([path]) => String(path));
-    expect(paths).toContain('C:/user/library-scanned.json.tmp');
     expect(paths).not.toContain('C:/user/library-stats.json.tmp');
+    expect(paths).not.toContain('C:/user/library-scanned.json.tmp');
+    expect(state.appendFile).toHaveBeenCalledWith(
+      'C:/user/library-patches.ndjson',
+      expect.stringContaining('"v":1'),
+      'utf-8'
+    );
+  });
+
+  it('replays journal patches over the last snapshot on next load', async () => {
+    persisted(['a'], { x: 'audio' });
+    const store = await load();
+    await store.loadLibraryScanned();
+    await store.patchLibraryScanned({
+      removePaths: ['a'],
+      upsertFiles: [{ ...entry('b'), size: 3 }],
+      folderTypes: { y: 'video' }
+    });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+    const journal = String(state.appendFile.mock.calls[0][1]);
+
+    const base = JSON.stringify({ files: [entry('a')], folderTypes: { x: 'audio' } });
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) return '{}';
+      if (path.endsWith('library-patches.ndjson')) return journal;
+      return base;
+    });
+    const reloaded = await load();
+    const data = await reloaded.loadLibraryScanned();
+    expect(data?.files.map((file) => [file.path, file.size])).toEqual([['b', 3]]);
+    expect(data?.folderTypes).toEqual({ x: 'audio', y: 'video' });
+  });
+
+  it('compacts the journal into a full snapshot at the entry limit', async () => {
+    const lines = Array.from(
+      { length: 499 },
+      () => JSON.stringify({ v: 1, patch: { folderTypes: {} } }) + '\n'
+    ).join('');
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) return '{}';
+      if (path.endsWith('library-patches.ndjson')) return lines;
+      return JSON.stringify({ files: [entry('a')], folderTypes: {} });
+    });
+    const store = await load();
+    await store.loadLibraryScanned();
+    state.writeFile.mockClear();
+    state.appendFile.mockClear();
+    state.unlink.mockClear();
+
+    await store.patchLibraryScanned({ upsertFiles: [entry('b')] });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+
+    expect(state.appendFile).not.toHaveBeenCalled();
+    const snapshot = state.writeFile.mock.calls.find(([path]) =>
+      String(path).includes('library-scanned.json.tmp')
+    );
+    expect(snapshot).toBeTruthy();
+    expect(JSON.parse(String(snapshot![1])).files.map((f: { path: string }) => f.path)).toEqual([
+      'a',
+      'b'
+    ]);
+    expect(state.unlink).toHaveBeenCalledWith('C:/user/library-patches.ndjson');
+  });
+
+  it('ignores corrupt and malformed journal lines', async () => {
+    const valid = (patch: unknown) => JSON.stringify({ v: 1, patch }) + '\n';
+    const journal =
+      '{not json\n' +
+      valid({ removePaths: [1] }) +
+      valid({ upsertFiles: [{ path: 1 }] }) +
+      valid({ folderTypes: [] }) +
+      valid({ removePaths: ['a'] });
+    state.readFile.mockImplementation(async (path: string) => {
+      if (path.endsWith('library-stats.json')) return '{}';
+      if (path.endsWith('library-patches.ndjson')) return journal;
+      return JSON.stringify({ files: [entry('a'), entry('b')], folderTypes: {} });
+    });
+    const store = await load();
+
+    const data = await store.loadLibraryScanned();
+
+    expect(data?.files.map((file) => file.path)).toEqual(['b']);
+    expect(state.warn).toHaveBeenCalledWith(
+      'library',
+      'ignoring corrupt library-patches.ndjson line',
+      expect.any(Error)
+    );
+  });
+
+  it('writes a full snapshot on the first patch when no snapshot exists', async () => {
+    const store = await load();
+    await store.loadLibraryScanned();
+    state.writeFile.mockClear();
+    state.appendFile.mockClear();
+
+    await store.patchLibraryScanned({ upsertFiles: [entry('a')] });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+
+    expect(state.appendFile).not.toHaveBeenCalled();
+    const snapshot = state.writeFile.mock.calls.find(([path]) =>
+      String(path).includes('library-scanned.json.tmp')
+    );
+    expect(JSON.parse(String(snapshot![1])).files.map((f: { path: string }) => f.path)).toEqual([
+      'a'
+    ]);
+  });
+
+  it('logs journal append failures', async () => {
+    persisted(['a']);
+    const store = await load();
+    await store.loadLibraryScanned();
+    state.appendFile.mockRejectedValueOnce(new Error('disk full'));
+
+    await store.patchLibraryScanned({ upsertFiles: [entry('b')] });
+    await vi.advanceTimersByTimeAsync(400);
+    await flush();
+
+    expect(state.warn).toHaveBeenCalledWith(
+      'library',
+      'failed to persist library-scanned.json',
+      expect.any(Error)
+    );
   });
 
   it('updates stats incrementally for patched removals and upserts', async () => {

@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { mkdir, readFile, rename, writeFile } from 'fs/promises';
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { replaceFileAtomic } from '../../utils/fs-atomic';
 import type { MediaFile } from '../../../shared/types/media';
@@ -43,6 +43,12 @@ let loadingPromise: Promise<LibraryScannedData | null> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let writeInFlight: Promise<void> | null = null;
 let dirty = false;
+let snapshotDirty = false;
+let hasSnapshot = false;
+let journalEntries = 0;
+const pendingPatches: LibraryScannedPatch[] = [];
+// Po tylu patchach dziennik jest kompaktowany do pełnego snapshotu.
+const MAX_JOURNAL_ENTRIES = 500;
 let statsTimer: ReturnType<typeof setTimeout> | null = null;
 let statsWriteInFlight: Promise<void> | null = null;
 let statsDirty = false;
@@ -50,6 +56,12 @@ let stats: StatsMap = {};
 
 function filePath(): string {
   return join(app.getPath('userData'), 'library-scanned.json');
+}
+
+// Zmiany z watchera dopisujemy jako małe linie NDJSON zamiast przepisywać
+// cały 6+ MB snapshot przy każdym zdarzeniu. Snapshot (pełny skan/import) czyści dziennik.
+function journalPath(): string {
+  return join(app.getPath('userData'), 'library-patches.ndjson');
 }
 
 function statsPath(): string {
@@ -123,6 +135,7 @@ async function migrateFromStore(): Promise<LibraryScannedData | null> {
       };
       store.delete('libraryScanned');
       cache = data;
+      snapshotDirty = true;
       scheduleLibraryScannedSave(0);
       logger.info(
         'library',
@@ -142,11 +155,100 @@ export async function loadLibraryScanned(): Promise<LibraryScannedData | null> {
   loadingPromise = (async () => {
     stats = await readStats();
     const fromFile = await readJson();
-    cache = applyStats(fromFile ?? (await migrateFromStore()) ?? EMPTY);
+    let data: LibraryScannedData | null;
+    if (fromFile) {
+      hasSnapshot = true;
+      const replayed = await applyJournal(fromFile);
+      data = replayed.data;
+      journalEntries = replayed.entries;
+    } else {
+      data = await migrateFromStore();
+      journalEntries = 0;
+    }
+    cache = applyStats(data ?? EMPTY);
     loadingPromise = null;
     return cache;
   })();
   return loadingPromise;
+}
+
+function isUsablePatch(value: unknown): value is LibraryScannedPatch {
+  if (!value || typeof value !== 'object') return false;
+  const patch = value as LibraryScannedPatch;
+  if (
+    patch.removePaths !== undefined &&
+    (!Array.isArray(patch.removePaths) ||
+      !patch.removePaths.every((path) => typeof path === 'string'))
+  ) {
+    return false;
+  }
+  if (
+    patch.upsertFiles !== undefined &&
+    (!Array.isArray(patch.upsertFiles) ||
+      !patch.upsertFiles.every(
+        (file) => !!file && typeof file === 'object' && typeof file.path === 'string'
+      ))
+  ) {
+    return false;
+  }
+  if (
+    patch.folderTypes !== undefined &&
+    (!patch.folderTypes ||
+      typeof patch.folderTypes !== 'object' ||
+      Array.isArray(patch.folderTypes))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function mergePatch(current: LibraryScannedData, patch: LibraryScannedPatch): LibraryScannedData {
+  const remove = new Set(patch.removePaths ?? []);
+  const upserts = patch.upsertFiles ?? [];
+  const updates = new Map(upserts.map((file) => [file.path, file]));
+  const files: MediaFile[] = [];
+  const seen = new Set<string>();
+  for (const file of current.files) {
+    if (remove.has(file.path)) continue;
+    files.push(updates.get(file.path) ?? file);
+    seen.add(file.path);
+  }
+  for (const file of upserts) {
+    if (remove.has(file.path) || seen.has(file.path)) continue;
+    files.push(file);
+    seen.add(file.path);
+  }
+  return {
+    files,
+    folderTypes: patch.folderTypes
+      ? { ...current.folderTypes, ...patch.folderTypes }
+      : current.folderTypes
+  };
+}
+
+async function applyJournal(
+  base: LibraryScannedData
+): Promise<{ data: LibraryScannedData; entries: number }> {
+  let raw: string;
+  try {
+    raw = await readFile(journalPath(), 'utf-8');
+  } catch {
+    return { data: base, entries: 0 };
+  }
+  let data = base;
+  let entries = 0;
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line) as { v?: unknown; patch?: unknown };
+      if (!entry || entry.v !== 1 || !isUsablePatch(entry.patch)) continue;
+      data = mergePatch(data, entry.patch);
+      entries++;
+    } catch (e) {
+      logger.warn('library', 'ignoring corrupt library-patches.ndjson line', e);
+    }
+  }
+  return { data, entries };
 }
 
 export function getLibraryScanned(): LibraryScannedData {
@@ -155,6 +257,7 @@ export function getLibraryScanned(): LibraryScannedData {
 
 export function setLibraryScanned(data: LibraryScannedData): void {
   cache = data;
+  snapshotDirty = true;
   // Sidecar jest odbudowywany z nowego zbioru plików: musi pobrać liczniki dla
   // plików odtworzonych przez skan i usunąć ścieżki, które już nie istnieją, inaczej
   // rośnie przez całe życie profilu, a przeniesiony plik zachowuje starą historię.
@@ -187,30 +290,11 @@ export async function patchLibraryScanned(patch: LibraryScannedPatch): Promise<v
   const upserts = patch.upsertFiles ?? [];
   if (remove.size === 0 && upserts.length === 0 && !patch.folderTypes) return;
   const current = (await loadLibraryScanned()) ?? EMPTY;
-  const updates = new Map(upserts.map((file) => [file.path, file]));
-  const files: MediaFile[] = [];
-  const seen = new Set<string>();
-
-  for (const file of current.files) {
-    if (remove.has(file.path)) continue;
-    files.push(updates.get(file.path) ?? file);
-    seen.add(file.path);
-  }
-  for (const file of upserts) {
-    if (remove.has(file.path) || seen.has(file.path)) continue;
-    files.push(file);
-    seen.add(file.path);
-  }
-
-  cache = {
-    files,
-    folderTypes: patch.folderTypes
-      ? { ...current.folderTypes, ...patch.folderTypes }
-      : current.folderTypes
-  };
+  cache = mergePatch(current, patch);
   // Patch watchera zmienia zwykle kilka plików — nie przebudowuj całej mapy
   // statystyk ani nie zapisuj sidecara, jeśli liczniki się nie zmieniły.
   if (updateStatsForPatch(remove, upserts)) scheduleStatsSave();
+  pendingPatches.push(patch);
   scheduleLibraryScannedSave();
 }
 
@@ -350,11 +434,28 @@ export function flushStats(): Promise<void> {
 async function writeNow(): Promise<void> {
   const data = cache;
   if (!data) return;
-  const target = filePath();
-  const tmp = `${target}.tmp`;
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(tmp, JSON.stringify(data), 'utf-8');
-  await replaceFileAtomic(tmp, target);
+  const fullSnapshot = snapshotDirty || !hasSnapshot;
+  snapshotDirty = false;
+  const patches = pendingPatches.splice(0, pendingPatches.length);
+  if (fullSnapshot || journalEntries + patches.length >= MAX_JOURNAL_ENTRIES) {
+    const target = filePath();
+    const tmp = `${target}.tmp`;
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(tmp, JSON.stringify(data), 'utf-8');
+    await replaceFileAtomic(tmp, target);
+    hasSnapshot = true;
+    try {
+      await unlink(journalPath());
+    } catch {
+      // brak dziennika to normalny stan
+    }
+    journalEntries = 0;
+    return;
+  }
+  if (patches.length === 0) return;
+  const payload = patches.map((patch) => JSON.stringify({ v: 1, patch })).join('\n') + '\n';
+  await appendFile(journalPath(), payload, 'utf-8');
+  journalEntries += patches.length;
 }
 
 export function flushLibraryScanned(): Promise<void> {
@@ -363,7 +464,7 @@ export function flushLibraryScanned(): Promise<void> {
     saveTimer = null;
   }
   if (writeInFlight) {
-    dirty = true;
+    if (snapshotDirty || pendingPatches.length > 0) dirty = true;
     // Współdzielona obietnica, aby shutdown zaczekał na oba zapisy (bieżący
     // i dociągnięty w pętli `do ... while (dirty)`).
     return writeInFlight;
