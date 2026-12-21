@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   getStore: vi.fn(),
   loadPlaylists: vi.fn(),
   savePlaylists: vi.fn(),
+  savePlaylist: vi.fn(),
+  deletePlaylist: vi.fn(),
   writeFile: vi.fn(),
   loggerError: vi.fn(),
   warn: vi.fn(),
@@ -25,7 +27,13 @@ vi.mock('electron', () => ({
 vi.mock('../../cover/cover-cache', () => ({ getStore: state.getStore }));
 vi.mock('../playlist-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../playlist-store')>();
-  return { ...actual, loadPlaylists: state.loadPlaylists, savePlaylists: state.savePlaylists };
+  return {
+    ...actual,
+    loadPlaylists: state.loadPlaylists,
+    savePlaylists: state.savePlaylists,
+    savePlaylist: state.savePlaylist,
+    deletePlaylist: state.deletePlaylist
+  };
 });
 vi.mock('fs/promises', () => ({ writeFile: state.writeFile }));
 vi.mock('../../../../shared/logger', () => ({
@@ -71,6 +79,8 @@ beforeEach(() => {
   state.warn.mockReset();
   state.loadPlaylists.mockReset().mockResolvedValue([]);
   state.savePlaylists.mockReset().mockResolvedValue(undefined);
+  state.savePlaylist.mockReset().mockResolvedValue(undefined);
+  state.deletePlaylist.mockReset().mockResolvedValue(undefined);
   registerPlaylistHandlers();
 });
 
@@ -79,6 +89,8 @@ describe('registration', () => {
     expect([...state.handlers.keys()]).toEqual([
       'playlist:loadAll',
       'playlist:saveAll',
+      'playlist:saveOne',
+      'playlist:delete',
       'smartPlaylists:loadAll',
       'smartPlaylists:saveAll',
       'playlist:export'
@@ -121,6 +133,46 @@ describe('library playlists', () => {
     expect(state.loggerError).toHaveBeenCalledWith(
       'library',
       'savePlaylists failed',
+      expect.any(Error)
+    );
+  });
+
+  it('saves a single playlist and rejects invalid payloads', async () => {
+    const item = playlist();
+    await call('playlist:saveOne', {}, item);
+    expect(state.savePlaylist).toHaveBeenCalledWith(item);
+
+    state.savePlaylist.mockClear();
+    await call('playlist:saveOne', {}, { name: 'broken' });
+    expect(state.savePlaylist).not.toHaveBeenCalled();
+    expect(state.warn).toHaveBeenCalledWith('library', 'savePlaylist rejected invalid payload');
+  });
+
+  it('logs single-playlist save failures', async () => {
+    state.savePlaylist.mockRejectedValueOnce(new Error('disk'));
+    await call('playlist:saveOne', {}, playlist());
+    expect(state.loggerError).toHaveBeenCalledWith(
+      'library',
+      'savePlaylist failed',
+      expect.any(Error)
+    );
+  });
+
+  it('deletes playlists and ignores invalid ids', async () => {
+    await call('playlist:delete', {}, 'p1');
+    expect(state.deletePlaylist).toHaveBeenCalledWith('p1');
+
+    await call('playlist:delete', {}, '');
+    await call('playlist:delete', {}, null);
+    expect(state.deletePlaylist).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs playlist delete failures', async () => {
+    state.deletePlaylist.mockRejectedValueOnce(new Error('disk'));
+    await call('playlist:delete', {}, 'p1');
+    expect(state.loggerError).toHaveBeenCalledWith(
+      'library',
+      'deletePlaylist failed',
       expect.any(Error)
     );
   });

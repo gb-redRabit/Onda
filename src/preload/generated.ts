@@ -176,6 +176,8 @@ export const ALLOWED_INVOKE_CHANNELS: ReadonlySet<string> = new Set([
   'library:updateStats',
   'playlist:loadAll',
   'playlist:saveAll',
+  'playlist:saveOne',
+  'playlist:delete',
   'playlist:export',
   'explorer:create',
   'explorer:tabMoved',

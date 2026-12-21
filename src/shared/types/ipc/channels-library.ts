@@ -86,6 +86,8 @@ export interface LibraryChannels {
   };
   'playlist:loadAll': { args: []; result: IpcPlaylist[] };
   'playlist:saveAll': { args: [playlists: IpcPlaylist[]]; result: void };
+  'playlist:saveOne': { args: [playlist: IpcPlaylist]; result: void };
+  'playlist:delete': { args: [id: string]; result: void };
   'smartPlaylists:loadAll': { args: []; result: SmartPlaylist[] };
   'smartPlaylists:saveAll': { args: [playlists: SmartPlaylist[]]; result: void };
   'playlist:export': {

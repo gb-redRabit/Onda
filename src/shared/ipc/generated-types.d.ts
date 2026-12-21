@@ -176,6 +176,8 @@ export type IpcInvokeChannel =
   | 'library:updateStats'
   | 'playlist:loadAll'
   | 'playlist:saveAll'
+  | 'playlist:saveOne'
+  | 'playlist:delete'
   | 'playlist:export'
   | 'explorer:create'
   | 'explorer:tabMoved'

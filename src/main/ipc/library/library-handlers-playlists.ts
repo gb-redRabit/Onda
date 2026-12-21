@@ -6,7 +6,14 @@ import type { Playlist } from '../../../shared/types/media';
 import type { SmartPlaylist } from '../../../shared/types/smart-playlist';
 import { logger } from '../../../shared/logger';
 import { getStore } from '../cover/cover-cache';
-import { isValidPlaylistArray, loadPlaylists, savePlaylists } from './playlist-store';
+import {
+  deletePlaylist,
+  isValidPlaylist,
+  isValidPlaylistArray,
+  loadPlaylists,
+  savePlaylist,
+  savePlaylists
+} from './playlist-store';
 
 function isValidSmartPlaylistArray(v: unknown): v is SmartPlaylist[] {
   return (
@@ -42,6 +49,27 @@ export function registerPlaylistHandlers(): void {
       await savePlaylists(playlists);
     } catch (err) {
       logger.error('library', 'savePlaylists failed', err);
+    }
+  });
+
+  handleIpc('playlist:saveOne', async (_event, playlist: Playlist): Promise<void> => {
+    if (!isValidPlaylist(playlist)) {
+      logger.warn('library', 'savePlaylist rejected invalid payload');
+      return;
+    }
+    try {
+      await savePlaylist(playlist);
+    } catch (err) {
+      logger.error('library', 'savePlaylist failed', err);
+    }
+  });
+
+  handleIpc('playlist:delete', async (_event, id: string): Promise<void> => {
+    if (typeof id !== 'string' || !id) return;
+    try {
+      await deletePlaylist(id);
+    } catch (err) {
+      logger.error('library', 'deletePlaylist failed', err);
     }
   });
 

@@ -7,12 +7,45 @@ const SAVE_DEBOUNCE_MS = 500;
 export function useLibraryPlaylists() {
   const playlists = ref<Playlist[]>([]);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  // Zmienione i usunięte playlisty od ostatniego zapisu — przy zapisie
+  // wysyłamy tylko je, zamiast klonować i przesyłać całą listę przez IPC.
+  const dirtyIds = new Set<string>();
+  const deletedIds = new Set<string>();
 
-  async function savePlaylists() {
+  function clearTimer(): void {
     if (saveTimer !== null) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+  }
+
+  async function flushPending(): Promise<void> {
+    const dirty = [...dirtyIds];
+    dirtyIds.clear();
+    const deleted = [...deletedIds];
+    deletedIds.clear();
+    for (const id of deleted) {
+      try {
+        await window.api?.invoke('playlist:delete', id);
+      } catch {
+        // niekrytyczne
+      }
+    }
+    for (const id of dirty) {
+      const playlist = playlists.value.find((p) => p.id === id);
+      if (!playlist) continue;
+      try {
+        await window.api?.invoke('playlist:saveOne', clonePlain(playlist));
+      } catch {
+        // niekrytyczne
+      }
+    }
+  }
+
+  async function savePlaylists() {
+    clearTimer();
+    dirtyIds.clear();
+    deletedIds.clear();
     try {
       await window.api?.invoke('playlist:saveAll', clonePlain(playlists.value));
     } catch {
@@ -22,11 +55,17 @@ export function useLibraryPlaylists() {
 
   // Szybkie mutacje (przeciąganie kolejności, edycje tagów) zwijają się w jeden zapis.
   function scheduleSave() {
-    if (saveTimer !== null) clearTimeout(saveTimer);
+    clearTimer();
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      savePlaylists();
+      void flushPending();
     }, SAVE_DEBOUNCE_MS);
+  }
+
+  function markDirty(playlistId: string): void {
+    deletedIds.delete(playlistId);
+    dirtyIds.add(playlistId);
+    scheduleSave();
   }
 
   function createPlaylist(name: string, description?: string): Playlist {
@@ -39,7 +78,7 @@ export function useLibraryPlaylists() {
       updatedAt: Date.now()
     };
     playlists.value.push(playlist);
-    scheduleSave();
+    markDirty(playlist.id);
     return playlist;
   }
 
@@ -63,7 +102,7 @@ export function useLibraryPlaylists() {
       if (!playlist.tracks.some((t) => t.path === track.path)) {
         playlist.tracks.push(track);
         playlist.updatedAt = Date.now();
-        scheduleSave();
+        markDirty(playlistId);
       }
     }
   }
@@ -73,7 +112,7 @@ export function useLibraryPlaylists() {
     if (playlist) {
       playlist.tracks = playlist.tracks.filter((t) => t.path !== trackPath);
       playlist.updatedAt = Date.now();
-      scheduleSave();
+      markDirty(playlistId);
     }
   }
 
@@ -86,7 +125,7 @@ export function useLibraryPlaylists() {
     const [track] = playlist.tracks.splice(fromIdx, 1);
     playlist.tracks.splice(toIdx, 0, track);
     playlist.updatedAt = Date.now();
-    scheduleSave();
+    markDirty(playlistId);
   }
 
   function renamePlaylist(playlistId: string, name: string): void {
@@ -96,12 +135,16 @@ export function useLibraryPlaylists() {
     if (playlist && playlist.name !== cleaned) {
       playlist.name = cleaned;
       playlist.updatedAt = Date.now();
-      scheduleSave();
+      markDirty(playlistId);
     }
   }
 
   function deletePlaylist(playlistId: string) {
+    const before = playlists.value.length;
     playlists.value = playlists.value.filter((p) => p.id !== playlistId);
+    if (playlists.value.length === before) return;
+    dirtyIds.delete(playlistId);
+    deletedIds.add(playlistId);
     scheduleSave();
   }
 

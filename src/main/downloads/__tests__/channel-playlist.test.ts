@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   loadPlaylists: vi.fn(),
-  savePlaylists: vi.fn(),
+  savePlaylist: vi.fn(),
   broadcast: vi.fn(),
   warn: vi.fn(),
   uuid: vi.fn(() => 'uuid-1')
@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('crypto', () => ({ randomUUID: mocks.uuid }));
 vi.mock('../../ipc/library/playlist-store', () => ({
   loadPlaylists: mocks.loadPlaylists,
-  savePlaylists: mocks.savePlaylists
+  savePlaylist: mocks.savePlaylist
 }));
 vi.mock('../../utils/broadcast', () => ({ broadcastToAllWindows: mocks.broadcast }));
 vi.mock('../../../shared/logger', () => ({
@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-13T10:00:00Z'));
   mocks.loadPlaylists.mockReset().mockResolvedValue([]);
-  mocks.savePlaylists.mockReset().mockResolvedValue(undefined);
+  mocks.savePlaylist.mockReset().mockResolvedValue(undefined);
   mocks.broadcast.mockClear();
   mocks.warn.mockClear();
   mocks.uuid.mockClear();
@@ -58,7 +58,7 @@ describe('addToChannelPlaylist', () => {
     await addToChannelPlaylist('Channel A', file as never);
 
     expect(mocks.uuid).toHaveBeenCalledTimes(1);
-    expect(mocks.savePlaylists).toHaveBeenCalledWith([
+    expect(mocks.savePlaylist).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'playlist-uuid-1',
         name: 'Channel A',
@@ -66,7 +66,7 @@ describe('addToChannelPlaylist', () => {
         createdAt: Date.now(),
         updatedAt: Date.now()
       })
-    ]);
+    );
     expect(mocks.broadcast).toHaveBeenCalledWith('library:updated', {});
   });
 
@@ -78,7 +78,7 @@ describe('addToChannelPlaylist', () => {
 
     expect(existing.tracks).toEqual([file]);
     expect(existing.updatedAt).toBe(Date.now());
-    expect(mocks.savePlaylists).toHaveBeenCalledWith([existing]);
+    expect(mocks.savePlaylist).toHaveBeenCalledWith(existing);
     expect(mocks.broadcast).toHaveBeenCalledTimes(1);
   });
 
@@ -89,7 +89,7 @@ describe('addToChannelPlaylist', () => {
     await addToChannelPlaylist('Channel A', file as never);
 
     expect(existing.updatedAt).toBe(5);
-    expect(mocks.savePlaylists).not.toHaveBeenCalled();
+    expect(mocks.savePlaylist).not.toHaveBeenCalled();
     expect(mocks.broadcast).not.toHaveBeenCalled();
   });
 
@@ -103,10 +103,7 @@ describe('addToChannelPlaylist', () => {
 
     await addToChannelPlaylist('Channel A', file as never);
 
-    expect(mocks.savePlaylists).toHaveBeenCalledWith([
-      expect.objectContaining({ id: 'valid' }),
-      expect.objectContaining({ name: 'Channel A' })
-    ]);
+    expect(mocks.savePlaylist).toHaveBeenCalledWith(expect.objectContaining({ name: 'Channel A' }));
   });
 
   it('ignores a non-array playlist value', async () => {
@@ -114,9 +111,7 @@ describe('addToChannelPlaylist', () => {
 
     await addToChannelPlaylist('Channel A', file as never);
 
-    expect(mocks.savePlaylists).toHaveBeenCalledWith([
-      expect.objectContaining({ name: 'Channel A' })
-    ]);
+    expect(mocks.savePlaylist).toHaveBeenCalledWith(expect.objectContaining({ name: 'Channel A' }));
   });
 
   it('logs store failures and does not throw', async () => {
@@ -126,6 +121,6 @@ describe('addToChannelPlaylist', () => {
     await expect(addToChannelPlaylist('Channel A', file as never)).resolves.toBeUndefined();
 
     expect(mocks.warn).toHaveBeenCalledWith('library', 'addToChannelPlaylist failed', error);
-    expect(mocks.savePlaylists).not.toHaveBeenCalled();
+    expect(mocks.savePlaylist).not.toHaveBeenCalled();
   });
 });

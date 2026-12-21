@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { MediaFile, Playlist } from '../../shared/types/media';
-import { loadPlaylists, savePlaylists } from '../ipc/library/playlist-store';
+import { loadPlaylists, savePlaylist } from '../ipc/library/playlist-store';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { logger } from '../../shared/logger';
 
@@ -35,7 +35,7 @@ export async function addToChannelPlaylist(channelTitle: string, file: MediaFile
     if (!playlist.tracks.some((t) => t.path === file.path)) {
       playlist.tracks.push(file);
       playlist.updatedAt = Date.now();
-      await savePlaylists(playlists);
+      await savePlaylist(playlist);
       // Zmieniła się tylko playlista; renderer odświeży playlisty bez reloadu
       // całej biblioteki, bo patch nie zawiera plików ani resetu.
       broadcastToAllWindows('library:updated', {});

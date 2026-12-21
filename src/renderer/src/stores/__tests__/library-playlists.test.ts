@@ -3,7 +3,7 @@ import { useLibraryPlaylists } from '../library-playlists';
 import type { MediaFile } from '@renderer/types/media';
 
 // Playlist mutations are optimistic; saves collapse bursts into one debounced
-// IPC write, while explicit saves cancel a pending timer.
+// IPC write of only the changed playlist, while explicit saves cancel a pending timer.
 
 const invoke = vi.fn();
 
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe('createPlaylist', () => {
-  it('creates a playlist with a generated id and schedules a save', async () => {
+  it('creates a playlist with a generated id and saves it after debounce', async () => {
     const store = useLibraryPlaylists();
 
     const playlist = store.createPlaylist('Road trip', 'driving');
@@ -36,21 +36,33 @@ describe('createPlaylist', () => {
     expect(store.playlists.value).toEqual([playlist]);
 
     await vi.advanceTimersByTimeAsync(500);
-    expect(invoke).toHaveBeenCalledWith('playlist:saveAll', [playlist]);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith(
+      'playlist:saveOne',
+      expect.objectContaining({
+        id: playlist.id,
+        name: 'Road trip',
+        description: 'driving',
+        tracks: []
+      })
+    );
   });
 
-  it('resets the debounce window when several mutations happen quickly', async () => {
+  it('resets the debounce window and saves each new playlist once', async () => {
     const store = useLibraryPlaylists();
-    store.createPlaylist('A');
+    const a = store.createPlaylist('A');
 
     await vi.advanceTimersByTimeAsync(300);
-    store.createPlaylist('B');
+    const b = store.createPlaylist('B');
     await vi.advanceTimersByTimeAsync(300);
     expect(invoke).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(200);
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke.mock.calls[0]![1]).toHaveLength(2);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls.map(([channel, payload]) => [channel, payload.id])).toEqual([
+      ['playlist:saveOne', a.id],
+      ['playlist:saveOne', b.id]
+    ]);
   });
 });
 
@@ -88,6 +100,8 @@ describe('playlist mutations', () => {
     expect(() => store.removeFromPlaylist('missing', '/a.mp3')).not.toThrow();
     expect(() => store.reorderPlaylistTrack('missing', 0, 1)).not.toThrow();
     expect(() => store.renamePlaylist('missing', 'X')).not.toThrow();
+    store.deletePlaylist('missing');
+    expect(store.playlists.value).toEqual([]);
   });
 
   it('removes a track by path', () => {
@@ -140,6 +154,79 @@ describe('playlist mutations', () => {
   });
 });
 
+describe('incremental persistence', () => {
+  it('saves only the changed playlist after a mutation', async () => {
+    const store = useLibraryPlaylists();
+    const a = store.createPlaylist('A');
+    store.createPlaylist('B');
+    await vi.advanceTimersByTimeAsync(500);
+    invoke.mockClear();
+
+    store.addToPlaylist(a.id, track('/a.mp3'));
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith(
+      'playlist:saveOne',
+      expect.objectContaining({
+        id: a.id,
+        tracks: [expect.objectContaining({ path: '/a.mp3' })]
+      })
+    );
+  });
+
+  it('sends delete for removed playlists and skips saving them', async () => {
+    const store = useLibraryPlaylists();
+    const a = store.createPlaylist('A');
+    await vi.advanceTimersByTimeAsync(500);
+    invoke.mockClear();
+
+    store.addToPlaylist(a.id, track('/a.mp3'));
+    store.deletePlaylist(a.id);
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('playlist:delete', a.id);
+  });
+
+  it('deletes a playlist created before its first save', async () => {
+    const store = useLibraryPlaylists();
+    const a = store.createPlaylist('A');
+    store.deletePlaylist(a.id);
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('playlist:delete', a.id);
+  });
+
+  it('skips dirty ids that disappeared from the list before flush', async () => {
+    const store = useLibraryPlaylists();
+    store.createPlaylist('A');
+    store.playlists.value = [];
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('swallows per-playlist IPC failures and continues with the next change', async () => {
+    const store = useLibraryPlaylists();
+    const a = store.createPlaylist('A');
+    const b = store.createPlaylist('B');
+    invoke.mockRejectedValueOnce(new Error('disk full'));
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(invoke.mock.calls.map(([channel, payload]) => [channel, payload.id])).toEqual([
+      ['playlist:saveOne', a.id],
+      ['playlist:saveOne', b.id]
+    ]);
+
+    invoke.mockRejectedValueOnce(new Error('disk full'));
+    store.deletePlaylist(a.id);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invoke).toHaveBeenLastCalledWith('playlist:delete', a.id);
+  });
+});
+
 describe('savePlaylists', () => {
   it('cancels a pending debounce and saves immediately', async () => {
     const store = useLibraryPlaylists();
@@ -148,6 +235,8 @@ describe('savePlaylists', () => {
     await store.savePlaylists();
 
     expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls[0]![0]).toBe('playlist:saveAll');
+    expect(invoke.mock.calls[0]![1]).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(600);
     expect(invoke).toHaveBeenCalledTimes(1);
   });
