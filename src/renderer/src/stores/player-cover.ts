@@ -47,7 +47,38 @@ export function usePlayerCover() {
   // trzymając nieaktualne).
   const coverLastUsed = new Map<string, number>();
   let coverAccessClock = 0;
+  // Bieżące zużycie pamięci cache (suma długości data URL) — dzięki licznikom
+  // eviction nie sumuje wszystkich wpisów przy każdym wstawieniu okładki.
+  let coverCacheBytes = 0;
+  let coverStillCacheBytes = 0;
+  function coverSize(value: CoverResult | undefined): number {
+    return value?.data?.length ?? 0;
+  }
+  function setCoverEntry(key: string, value: CoverResult): void {
+    const previous = coverCache.value[key];
+    if (previous) coverCacheBytes -= coverSize(previous);
+    coverCache.value[key] = value;
+    coverCacheBytes += coverSize(value);
+  }
+  function deleteCoverEntry(key: string): void {
+    if (!Object.prototype.hasOwnProperty.call(coverCache.value, key)) return;
+    coverCacheBytes -= coverSize(coverCache.value[key]);
+    delete coverCache.value[key];
+  }
+  function setStillEntry(key: string, value: CoverResult): void {
+    const previous = coverStillCache.value[key];
+    if (previous) coverStillCacheBytes -= coverSize(previous);
+    coverStillCache.value[key] = value;
+    coverStillCacheBytes += coverSize(value);
+  }
+  function deleteStillEntry(key: string): void {
+    if (!Object.prototype.hasOwnProperty.call(coverStillCache.value, key)) return;
+    coverStillCacheBytes -= coverSize(coverStillCache.value[key]);
+    delete coverStillCache.value[key];
+  }
   function touchCover(path: string): void {
+    // Kolejność Map = kolejność użycia (LRU); delete+set przenosi wpis na koniec.
+    coverLastUsed.delete(path);
     coverLastUsed.set(path, ++coverAccessClock);
   }
 
@@ -108,15 +139,13 @@ export function usePlayerCover() {
 
   function evictStills(): void {
     const keys = Object.keys(coverStillCache.value);
-    let bytes = 0;
-    for (const key of keys) bytes += coverStillCache.value[key]?.data?.length ?? 0;
-    if (keys.length <= STILL_CACHE_MAX && bytes <= STILL_CACHE_MAX_BYTES) return;
+    if (keys.length <= STILL_CACHE_MAX && coverStillCacheBytes <= STILL_CACHE_MAX_BYTES) return;
     const next = { ...coverStillCache.value };
     let remaining = keys.length;
     for (const key of keys) {
-      if (remaining <= STILL_CACHE_MAX && bytes <= STILL_CACHE_MAX_BYTES) break;
+      if (remaining <= STILL_CACHE_MAX && coverStillCacheBytes <= STILL_CACHE_MAX_BYTES) break;
       if (pinnedStills.has(key)) continue;
-      bytes -= next[key]?.data?.length ?? 0;
+      coverStillCacheBytes -= coverSize(next[key]);
       delete next[key];
       // Po eviction musi wrócić możliwość ponownego załadowania klatki.
       stillScheduled.delete(key);
@@ -144,7 +173,7 @@ export function usePlayerCover() {
             stillScheduled.delete(job.key);
             return;
           }
-          coverStillCache.value[job.key] = frame;
+          setStillEntry(job.key, frame);
           evictStills();
           triggerRef(coverStillCache);
         } finally {
@@ -259,19 +288,17 @@ export function usePlayerCover() {
   function evictCoverCache(): void {
     const max = coverCacheMax();
     const keys = Object.keys(coverCache.value);
-    let bytes = 0;
-    for (const key of keys) bytes += coverCache.value[key]?.data?.length ?? 0;
-    if (keys.length <= max && bytes <= COVER_CACHE_MAX_BYTES) return;
-    // Sortuj po czasie ostatniego użycia (starsze = do usunięcia); wpisy bez
-    // znacznika traktuj jako najstarsze. Przypięte (widoczne) są pomijane.
-    const byAge = keys
-      .filter((key) => !pinnedCovers.has(key))
-      .sort((a, b) => (coverLastUsed.get(a) ?? 0) - (coverLastUsed.get(b) ?? 0));
     let remaining = keys.length;
-    for (const key of byAge) {
-      if (remaining <= max && bytes <= COVER_CACHE_MAX_BYTES) break;
-      bytes -= coverCache.value[key]?.data?.length ?? 0;
-      delete coverCache.value[key];
+    if (remaining <= max && coverCacheBytes <= COVER_CACHE_MAX_BYTES) return;
+    // Kolejność LRU bierzemy z `coverLastUsed` (Map przenosi wpis na koniec w
+    // `touchCover`); wpisy bez znacznika traktuj jako najstarsze.
+    const ordered = [...keys.filter((key) => !coverLastUsed.has(key)), ...coverLastUsed.keys()];
+    for (const key of ordered) {
+      if (remaining <= max && coverCacheBytes <= COVER_CACHE_MAX_BYTES) break;
+      if (!Object.prototype.hasOwnProperty.call(coverCache.value, key) || pinnedCovers.has(key)) {
+        continue;
+      }
+      deleteCoverEntry(key);
       coverLastUsed.delete(key);
       remaining--;
     }
@@ -284,21 +311,21 @@ export function usePlayerCover() {
     // `loadCover` kolejkuje wyłącznie lokalne ścieżki i tylko wtedy, gdy wpis
     // nie jest świeżo zapieczętowany — zdalne URL-e i TTL są filtrowane przed
     // wejściem do kolejki, więc worker nie powtarza tu tych decyzji.
-    if (cached) delete coverCache.value[key];
+    if (cached) deleteCoverEntry(key);
     inFlightCovers.add(key);
-    coverCache.value[key] = { type: null, data: null };
+    setCoverEntry(key, { type: null, data: null });
     try {
       const cover = (await window.api?.getCover(filePath, size)) ?? { type: null, data: null };
       if (cover.data) {
-        coverCache.value[key] = cover;
+        setCoverEntry(key, cover);
         coverSealedAt.delete(key);
       } else {
         const frame = await captureVideoFrame(filePath);
-        coverCache.value[key] = frame;
+        setCoverEntry(key, frame);
         if (!frame.data) sealCover(key);
       }
     } catch {
-      delete coverCache.value[key];
+      deleteCoverEntry(key);
       coverSealedAt.delete(key);
     } finally {
       inFlightCovers.delete(key);
@@ -351,13 +378,13 @@ export function usePlayerCover() {
     const prefix = `${filePath}|`;
     for (const key of Object.keys(coverCache.value)) {
       if (key !== filePath && !key.startsWith(prefix)) continue;
-      delete coverCache.value[key];
+      deleteCoverEntry(key);
       coverLastUsed.delete(key);
       coverSealedAt.delete(key);
     }
     for (const key of Object.keys(coverStillCache.value)) {
       if (key !== filePath && !key.startsWith(prefix)) continue;
-      delete coverStillCache.value[key];
+      deleteStillEntry(key);
       stillScheduled.delete(key);
     }
     triggerRef(coverCache);
@@ -419,7 +446,7 @@ export function usePlayerCover() {
     // prosto do cache okładek, więc PlayerBar/AudioView renderują ją natychmiast.
     if (track.type === 'stream') {
       if (track.thumbnail && coverCache.value[track.path]?.data !== track.thumbnail) {
-        coverCache.value[track.path] = { type: 'image', data: track.thumbnail };
+        setCoverEntry(track.path, { type: 'image', data: track.thumbnail });
         touchCover(track.path);
         evictCoverCache();
         triggerRef(coverCache);

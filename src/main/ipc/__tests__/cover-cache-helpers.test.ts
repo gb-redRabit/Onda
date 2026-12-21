@@ -1,8 +1,9 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { SizedMap } from '../../utils/sized-map';
 import {
   evictCache,
   findSiblingVideo,
@@ -66,6 +67,21 @@ describe('evictCache', () => {
     ]);
     evictCache(map, 3, 20, sizeOf);
     expect([...map.keys()]).toEqual(['c', 'd']);
+  });
+
+  it('uses totalBytes from a sized map without rescanning values', () => {
+    const sizeOfSpy = vi.fn(sizeOf);
+    const map = new SizedMap<string, { result: { data: string | null } }>(sizeOfSpy);
+    map.set('a', entry(10));
+    map.set('b', entry(10));
+    map.set('c', entry(10));
+    sizeOfSpy.mockClear();
+
+    evictCache(map, 10, 25, sizeOfSpy);
+
+    expect([...map.keys()]).toEqual(['b', 'c']);
+    // Tylko usunięcie 'a' woła sizeOf (1), bez skanowania całej mapy.
+    expect(sizeOfSpy).toHaveBeenCalledTimes(1);
   });
 });
 

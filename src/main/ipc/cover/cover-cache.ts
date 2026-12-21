@@ -16,6 +16,7 @@ import { runCommand } from '../../utils/exec';
 import { resolveBin } from '../../binaries';
 import { logger } from '../../../shared/logger';
 import { readCoverMap, scheduleCoverMapWrite, writeCoverMap } from './cover-map';
+import { SizedMap } from '../../utils/sized-map';
 
 export { getStore } from './cover-store';
 export { COVER_CACHE_MAP_KEY } from './cover-map';
@@ -34,9 +35,13 @@ interface CachedCover {
 // aby uniknąć wywołania systemowego stat() przy każdym trafieniu okładki.
 const COVER_STAT_TTL_MS = 60_000;
 
+function coverBytes(value: { result: { data: string | null } }): number {
+  return value.result.data?.length ?? 0;
+}
+
 // Nieeksportowane: mapy to szczegół implementacji. Zewnętrzni wywołujący korzystają
 // przez poniższe akcesory, aby nie można było obejść niezmiennika eviction.
-const coverResultCache = new Map<string, CachedCover>();
+const coverResultCache = new SizedMap<string, CachedCover>(coverBytes);
 // Warianty okładek w rozmiarach z `COVER_SIZE_BUCKETS` (klucz `ścieżka|rozmiar`).
 // Kafelki 130–160 px nie muszą trzymać w pamięci okładki 500 px: wariant waży
 // kilkanaście KB zamiast ~184 KB.
@@ -45,7 +50,9 @@ interface CachedCoverVariant {
   mtimeMs: number;
   checkedAt: number;
 }
-const coverVariantCache = new Map<string, CachedCoverVariant>();
+const coverVariantCache = new SizedMap<string, CachedCoverVariant>(
+  (value) => value.result.data.length
+);
 const coverVariantLocks = new Map<
   string,
   Promise<{ type: 'video' | 'image' | null; data: string | null }>
@@ -67,10 +74,6 @@ let cacheMaxSize = DEFAULT_CACHE_MAX_SIZE;
 
 export function applyCoverCacheSettings(maxEntries?: number): void {
   if (typeof maxEntries === 'number' && maxEntries > 0) cacheMaxSize = Math.round(maxEntries);
-}
-
-function coverBytes(value: { result: { data: string | null } }): number {
-  return value.result.data?.length ?? 0;
 }
 
 function cacheSet<T>(
