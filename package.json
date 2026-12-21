@@ -65,7 +65,7 @@
     "@electron-toolkit/eslint-config-ts": "^4.0.0",
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@lucide/vue": "^1.87.0",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-virtual": "^3.13.58",
     "@types/node": "^24.19.4",
@@ -75,13 +75,13 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.13.0",
     "jassub": "^2.5.38",
     "jsdom": "^31.0.1",
     "lfa-ponyfill": "^1.1.1",
     "pinia": "^4.1.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
@@ -90,7 +90,7 @@
     "vue-eslint-parser": "^10.5.1",
     "vue-i18n": "^11.4.25",
     "vue-router": "^5.6.1",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.3"
   },
   "overrides": {
     "electron-updater": {
