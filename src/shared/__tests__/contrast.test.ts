@@ -1,33 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_THEMES, BUILTIN_THEME_NAMES } from '../builtin-themes';
 import { contrastRatio } from '../contrast';
+import type { ColorTokenId } from '../themeModel';
 
-// Pilnuje, że wbudowane motywy nie schodzą poniżej progu WCAG AA (4.5:1) dla dwóch
-// najważniejszych par tekst/tło. Regresja: motyw `dark` miał primary-content/primary
-// ≈ 4.13:1 (edycja `#edf1fe` → `#ffffff`).
+// Pilnuje, że wbudowane motywy nie schodzą poniżej progu WCAG AA (4.5:1) dla
+// wszystkich par treść/tło. Regresja: motyw `dark` miał primary-content/primary
+// ≈ 4.13:1, a `secondaryContent` na `secondary` w dark/light ≈ 3.04:1.
 const AA_NORMAL_TEXT = 4.5;
 
-describe('builtin themes — WCAG AA contrast', () => {
-  it.each(BUILTIN_THEME_NAMES)('%s: base-content on base-100 ≥ 4.5:1', (name) => {
-    const c = BUILTIN_THEMES[name].colors;
-    expect(contrastRatio(c.baseContent, c.base100)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
-  });
-
-  it.each(BUILTIN_THEME_NAMES)('%s: primary-content on primary ≥ 4.5:1', (name) => {
-    const c = BUILTIN_THEMES[name].colors;
-    expect(contrastRatio(c.primaryContent, c.primary)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
-  });
-
+const CONTENT_PAIRS: ReadonlyArray<readonly [ColorTokenId, ColorTokenId]> = [
+  ['baseContent', 'base100'],
+  ['baseContent', 'base200'],
+  ['baseContent', 'base300'],
+  ['primaryContent', 'primary'],
+  ['secondaryContent', 'secondary'],
+  ['accentContent', 'accent'],
+  ['neutralContent', 'neutral'],
+  ['infoContent', 'info'],
+  ['successContent', 'success'],
+  ['warningContent', 'warning'],
+  ['errorContent', 'error'],
   // `primaryText` jest kolorowanym tekstem/ikonami (`text-primary-text`) na powierzchniach
-  // bazowych — inne niż wypełnienie `primary`. Musi przejść AA na base-100 i base-200.
-  it.each(BUILTIN_THEME_NAMES)('%s: primary-text on base-100 ≥ 4.5:1', (name) => {
-    const c = BUILTIN_THEMES[name].colors;
-    expect(contrastRatio(c.primaryText, c.base100)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
-  });
+  // bazowych — inne niż wypełnienie `primary`. Musi przejść AA na wszystkich bazach.
+  ['primaryText', 'base100'],
+  ['primaryText', 'base200'],
+  ['primaryText', 'base300']
+];
 
-  it.each(BUILTIN_THEME_NAMES)('%s: primary-text on base-200 ≥ 4.5:1', (name) => {
+describe.each(BUILTIN_THEME_NAMES)('%s theme — WCAG AA contrast', (name) => {
+  it.each(CONTENT_PAIRS)('%s on %s ≥ 4.5:1', (fg, bg) => {
     const c = BUILTIN_THEMES[name].colors;
-    expect(contrastRatio(c.primaryText, c.base200)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+    expect(contrastRatio(c[fg], c[bg])).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
   });
 });
 
