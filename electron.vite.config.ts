@@ -77,21 +77,11 @@ export default defineConfig({
           'audio-pip': resolve('src/renderer/audio-pip.html'),
           core: resolve('src/renderer/core.html'),
           compact: resolve('src/renderer/compact.html')
-        },
-        output: {
-          // Vite 8/Rolldown nie przyjmuje już obiektu `manualChunks` — funkcja
-          // zachowuje te same chunki vendora (Vue + UI) bez zmiany zachowania.
-          manualChunks(id: string) {
-            if (!id.includes('node_modules')) return undefined;
-            if (/[\\/]node_modules[\\/](vue|vue-router|pinia|vue-i18n)[\\/]/.test(id)) {
-              return 'vendor-vue';
-            }
-            if (/[\\/]node_modules[\\/](@lucide[\\/]vue|@tanstack[\\/]vue-virtual)[\\/]/.test(id)) {
-              return 'vendor-ui';
-            }
-            return undefined;
-          }
         }
+        // Chunking is left to Rolldown. A previous manualChunks split forced every
+        // lucide icon (~190) into one vendor-ui chunk that index.html preloaded on
+        // startup, including icons only used by lazy-loaded views (~180 KB extra
+        // initial JS). Automatic splitting keeps route-only icons in route chunks.
       }
     },
     assetsInclude: ['**/*.wasm']
