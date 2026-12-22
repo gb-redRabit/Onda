@@ -4,6 +4,8 @@ import { clonePlain } from '@renderer/utils/clone';
 import type { useLibraryStore } from '@renderer/stores/library';
 import type { usePlayerStore } from '@renderer/stores/player';
 import type { MediaFile } from '@renderer/types/media';
+import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
+import { extensionOf } from '@renderer/utils/explorerPath';
 
 interface LibraryTagInput {
   title?: string;
@@ -73,6 +75,23 @@ export function useLibraryTagEditor(
       player.invalidateCoverCache(oldPath);
     }
     persistScanned(updated ? [updated] : [], tags.path ? [oldPath] : []);
+    if (updated && tags.path) {
+      notifyExplorerChanges({
+        removed: [oldPath],
+        upserted: [
+          {
+            name: updated.name,
+            path: updated.path,
+            isDirectory: false,
+            size: updated.size,
+            modifiedAt: updated.mtime ?? 0,
+            createdAt: updated.addedAt ?? 0,
+            extension: extensionOf(updated.name),
+            mimeType: updated.mimeType
+          }
+        ]
+      });
+    }
   }
 
   function onMBApply(data: LibraryMbApplyData) {

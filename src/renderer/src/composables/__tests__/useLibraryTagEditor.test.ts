@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   loggerWarn: vi.fn(),
   clone: vi.fn((value: unknown) => value),
   invoke: vi.fn(),
+  send: vi.fn(),
   writeCover: vi.fn(),
   invalidate: vi.fn(),
   updateTrack: vi.fn(),
@@ -43,6 +44,7 @@ beforeEach(() => {
   state.clone.mockImplementation((value: unknown) => value);
   state.invoke.mockReset();
   state.invoke.mockResolvedValue(undefined);
+  state.send.mockReset();
   state.writeCover.mockReset();
   state.writeCover.mockResolvedValue(undefined);
   state.invalidate.mockReset();
@@ -61,6 +63,7 @@ beforeEach(() => {
   state.player = { invalidateCoverCache: state.invalidate };
   (window as unknown as { api?: unknown }).api = {
     invoke: state.invoke,
+    send: state.send,
     writeCover: state.writeCover
   };
 });
@@ -134,6 +137,12 @@ describe('tag edits', () => {
   });
 
   it('moves the file and invalidates its cover', () => {
+    state.library.tracks[0] = track({
+      mtime: 111,
+      addedAt: 222,
+      size: 10,
+      mimeType: 'audio/flac'
+    });
     const editor = setup();
     editor.editingTrack.value = state.library.tracks[0];
 
@@ -142,6 +151,21 @@ describe('tag edits', () => {
     expect(state.library.tracks[0].path).toBe('D:/music/moved.flac');
     expect(state.library.tracks[0].id).toBe('D:/music/moved.flac');
     expect(state.invalidate).toHaveBeenCalledWith('D:/music/song.flac');
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['D:/music/song.flac'],
+      upserted: [
+        {
+          name: 'song.flac',
+          path: 'D:/music/moved.flac',
+          isDirectory: false,
+          size: 10,
+          modifiedAt: 111,
+          createdAt: 222,
+          extension: '.flac',
+          mimeType: 'audio/flac'
+        }
+      ]
+    });
   });
 
   it('persists only the edited track as a patch', () => {

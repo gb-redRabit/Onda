@@ -5,6 +5,7 @@ import type { CuratorCategory, CuratorImageAnalysis } from '@shared/types/curato
 import { isStrictUnder, isUnder, isUnderAny } from '@renderer/utils/curatorPaths';
 import { useLibraryStore } from './library';
 import { usePlayerStore } from './player';
+import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
 
 export type CuratorPhase = 'setup' | 'loading' | 'review' | 'summary';
 
@@ -334,6 +335,7 @@ export const useCuratorStore = defineStore('curator', () => {
       player.pause();
       player.clearTrack();
     }
+    notifyExplorerChanges({ removed: result.deleted });
     advance();
   }
 

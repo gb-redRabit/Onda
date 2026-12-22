@@ -5,7 +5,8 @@ import type { MediaFile } from '@renderer/types/media';
 const state = vi.hoisted(() => ({
   library: null as any,
   player: null as any,
-  invoke: vi.fn()
+  invoke: vi.fn(),
+  send: vi.fn()
 }));
 
 vi.mock('../library', () => ({ useLibraryStore: () => state.library }));
@@ -35,7 +36,8 @@ function image(path: string): MediaFile {
 beforeEach(() => {
   setActivePinia(createPinia());
   state.invoke.mockReset().mockResolvedValue(undefined);
-  (window as unknown as { api: unknown }).api = { invoke: state.invoke };
+  state.send.mockReset();
+  (window as unknown as { api: unknown }).api = { invoke: state.invoke, send: state.send };
   state.library = {
     folders: ['C:/music', 'D:/photos'],
     audioTracks: [
@@ -269,6 +271,10 @@ describe('curator review', () => {
       permanent: false
     });
     expect(state.library.removeTrack).toHaveBeenCalledWith(current.path);
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: [current.path],
+      upserted: []
+    });
     expect(state.library.removeFromPlaylist).toHaveBeenCalledWith('p1', current.path);
     expect(state.library.removeFromPlaylist).toHaveBeenCalledWith('p2', current.path);
     expect(store.deleted).toEqual([current.path]);
