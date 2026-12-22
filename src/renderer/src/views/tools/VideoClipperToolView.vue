@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import { provide, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Layers, Pause, Play, Scissors, Square, Trash2, Video } from '@lucide/vue';
 import EmptyState from '@renderer/components/ui/EmptyState.vue';
@@ -15,13 +15,8 @@ import { CLIP_TRANSPORT_KEY } from '@renderer/components/tools/clip/clip-transpo
 import { useToolBridge } from '@renderer/composables/useToolBridge';
 import { useClipExporter } from '@renderer/composables/useClipExporter';
 import { CLIP_TIMELINE_KEY, useClipTimeline } from '@renderer/composables/useClipTimeline';
-import { getDroppedFilePaths } from '@renderer/utils/fileDrag';
-import { filesForTool, toolContextPaths } from '@shared/tool-input';
-import { VIDEO_TOOL_EXTS } from '@shared/types/tools';
-import { toMediaServerUrl } from '@renderer/utils/mediaUrl';
-import { extensionOf } from '@renderer/utils/videoClipper';
-
-const VIDEO_EXTS = new Set<string>(VIDEO_TOOL_EXTS);
+import { useVideoClipperSource } from '@renderer/composables/useVideoClipperSource';
+import { useVideoClipperControls } from '@renderer/composables/useVideoClipperControls';
 
 const { t } = useI18n();
 const { context } = useToolBridge();
@@ -29,14 +24,12 @@ const videoEl = ref<HTMLVideoElement | null>(null);
 const timelineEl = ref<HTMLElement | null>(null);
 const timelineScrollEl = ref<HTMLElement | null>(null);
 const videoPath = ref('');
-const videoLoading = ref(false);
 const duration = ref(0);
 const videoFps = ref(30);
 const currentTime = ref(0);
 const startSec = ref(0);
 const endSec = ref(0);
 const isPlaying = ref(false);
-const videoUrl = computed(() => (videoPath.value ? toMediaServerUrl(videoPath.value) : ''));
 
 const {
   container,
@@ -163,127 +156,44 @@ void ratioFromEvent;
 void applyDrag;
 void onPointerMove;
 
-async function loadVideo(path: string): Promise<void> {
-  videoLoading.value = path !== '';
-  try {
-    if (path) {
-      try {
-        await window.api.invoke('media:grantAccess', path);
-      } catch {
-        // Podgląd może się nie załadować, ale eksport nadal sprawdzi ścieżkę w main.
-      }
-    }
+const { videoLoading, videoUrl, pickVideo, onDrop, clearVideo } = useVideoClipperSource({
+  t,
+  context,
+  busy,
+  videoEl,
+  videoPath,
+  duration,
+  videoFps,
+  container,
+  currentTime,
+  startSec,
+  endSec,
+  isPlaying,
+  resetExportState,
+  onDurationReset,
+  clearThumbnails: () => {
+    thumbnails.value = [];
+  },
+  cancelThumbnails,
+  cancelFrameStrip
+});
+
+useVideoClipperControls({
+  actions: { togglePlay, seekBy, seekByFrames, setStart, setEnd, zoomBy },
+  onResize: onWindowResize,
+  onUnmount: () => {
+    endDrag();
     cancelThumbnails();
     cancelFrameStrip();
-    thumbnails.value = [];
-    videoPath.value = path;
-    const ext = extensionOf(path);
-    container.value = ext === 'webm' || ext === 'mkv' ? 'mkv' : 'mp4';
-    duration.value = 0;
-    videoFps.value = 30;
-    onDurationReset();
-    currentTime.value = 0;
-    startSec.value = 0;
-    endSec.value = 0;
-    resetExportState();
-    isPlaying.value = false;
-  } finally {
-    videoLoading.value = false;
+    unsubscribeProgress();
+    videoEl.value?.pause();
   }
-}
-
-async function pickVideo(): Promise<void> {
-  if (busy.value) return;
-  const result = (await window.api.invoke('dialog:openFile', {
-    properties: ['openFile'],
-    filters: [{ name: t('tools.video'), extensions: [...VIDEO_EXTS] }]
-  })) as { canceled: boolean; filePaths: string[] };
-  if (!result.canceled && result.filePaths[0]) await loadVideo(result.filePaths[0]);
-}
-
-function onDrop(event: DragEvent): void {
-  if (busy.value) return;
-  const path = getDroppedFilePaths(event.dataTransfer).find((candidate) =>
-    VIDEO_EXTS.has(extensionOf(candidate))
-  );
-  if (path) void loadVideo(path);
-}
-
-function clearVideo(): void {
-  if (busy.value) return;
-  videoEl.value?.pause();
-  void loadVideo('');
-}
-
-let appliedContextKey = '';
-
-// Nowe zaznaczenie w Eksploratorze podmienia wczytany film.
-watch(
-  () => context.value,
-  () => {
-    if (busy.value) return;
-    const path = filesForTool('video-clipper', toolContextPaths(context.value))[0];
-    if (!path || path === appliedContextKey) return;
-    appliedContextKey = path;
-    void loadVideo(path);
-  },
-  { immediate: true }
-);
+});
 
 async function pickOutputDir(): Promise<void> {
   const paths = (await window.api.invoke('dialog:openFolder')) as string[];
   if (paths.length > 0) outputDir.value = paths[0];
 }
-
-function onGlobalKeydown(event: KeyboardEvent): void {
-  const target = event.target as HTMLElement | null;
-  if (target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) return;
-  if (event.code === 'Space') {
-    event.preventDefault();
-    void togglePlay();
-  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-    event.preventDefault();
-    const direction = event.key === 'ArrowLeft' ? -1 : 1;
-    if (event.altKey) {
-      seekByFrames(direction * (event.shiftKey ? 10 : 1));
-    } else {
-      seekBy(direction);
-    }
-  } else if (event.key === '[') {
-    event.preventDefault();
-    setStart();
-  } else if (event.key === ']') {
-    event.preventDefault();
-    setEnd();
-  } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'i') {
-    event.preventDefault();
-    setStart();
-  } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'o') {
-    event.preventDefault();
-    setEnd();
-  } else if (event.key === '+' || event.key === '=') {
-    event.preventDefault();
-    zoomBy(1);
-  } else if (event.key === '-' || event.key === '_') {
-    event.preventDefault();
-    zoomBy(-1);
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('keydown', onGlobalKeydown);
-  window.addEventListener('resize', onWindowResize);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onGlobalKeydown);
-  window.removeEventListener('resize', onWindowResize);
-  endDrag();
-  cancelThumbnails();
-  cancelFrameStrip();
-  unsubscribeProgress();
-  videoEl.value?.pause();
-});
 </script>
 
 <template>

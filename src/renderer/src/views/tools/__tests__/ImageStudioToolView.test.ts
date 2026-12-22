@@ -341,6 +341,17 @@ describe('empty state and loading', () => {
     expect(wrapper!.findAll('[data-testid="image-studio-open"]')).toHaveLength(1);
   });
 
+  it('replaces the loaded image from the editor toolbar', async () => {
+    await mountLoaded();
+    state.invoke.mockClear();
+    state.invoke.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+
+    await wrapper!.get('[data-testid="image-studio-replace"]').trigger('click');
+    await flush();
+
+    expect(state.invoke).toHaveBeenCalledWith('dialog:openImage');
+  });
+
   it('shows a load error thrown by the bridge', async () => {
     state.imageRead.mockRejectedValueOnce(new Error('bridge down'));
     state.invoke.mockResolvedValueOnce({ canceled: false, filePaths: ['C:\\pics\\a.png'] });

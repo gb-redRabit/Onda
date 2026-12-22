@@ -18,12 +18,10 @@ import {
   type StudioTool
 } from '@renderer/composables/useImageStudioInteraction';
 import {
-  drawAnnotations,
-  drawCropOverlay,
-  renderBaseCanvas,
-  renderExportCanvas as renderExportCanvasIn
-} from '@renderer/utils/imageStudioCanvas';
-import { getDroppedFilePaths } from '@renderer/utils/fileDrag';
+  useImageStudioCanvas,
+  type ImageStudioAdjustments
+} from '@renderer/composables/useImageStudioCanvas';
+import { useImageStudioSource } from '@renderer/composables/useImageStudioSource';
 import { filesForTool, toolContextPaths } from '@shared/tool-input';
 import {
   MAX_OUTPUT_DIMENSION,
@@ -45,25 +43,11 @@ const MAX_PREVIEW_H = 540;
 const { t } = useI18n();
 const { context } = useToolBridge();
 
-const sourcePath = ref('');
-const sourceBytes = ref(0);
-const sourceFormat = ref('');
-const sourceWidth = ref(0);
-const sourceHeight = ref(0);
-const image = ref<HTMLImageElement | null>(null);
-const loading = ref(false);
-const errorMsg = ref('');
-
 const rotation = ref(0);
 const flipH = ref(false);
 const flipV = ref(false);
-// Cache bazowego canvasu: `renderPreview` jest wołany na każdym `pointermove`,
-// a buildBaseCanvas + sharpen to pełny przebieg po pikselach. Klucz obejmuje
-// wszystkie parametry, które zmieniają obraz bazowy.
-let baseCache: { key: string; canvas: HTMLCanvasElement } | null = null;
-let imageRevision = 0;
 
-const adjust = reactive({
+const adjust = reactive<ImageStudioAdjustments>({
   brightness: 100,
   contrast: 100,
   saturation: 100,
@@ -81,28 +65,28 @@ const strokeWidth = ref(8);
 const textValue = ref('');
 
 const outputWidth = ref(0);
-const {
-  outputFormat,
-  quality,
-  outputPath,
-  estimatedBytes,
-  savedBytes,
-  savedPath,
-  saving,
-  estimating,
-  coverAudioPath,
-  coverStatus,
-  coverOk,
-  estimateSize,
-  scheduleEstimate,
-  save,
-  pickOutputDir,
-  pickCoverAudio,
-  setAsCover
-} = useImageStudioOutput({ renderCanvas: () => renderExportCanvas(), errorMsg, t });
-
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const selectedId = ref<string | null>(null);
+
+const {
+  sourcePath,
+  sourceBytes,
+  sourceFormat,
+  sourceWidth,
+  sourceHeight,
+  image,
+  loading,
+  errorMsg,
+  loadPath,
+  pickImage,
+  onDropImage
+} = useImageStudioSource({
+  t,
+  onStart: () => {
+    coverStatus.value = '';
+  },
+  onLoaded: onImageLoaded
+});
 
 const orientedW = computed(() =>
   rotation.value % 180 === 0 ? sourceWidth.value : sourceHeight.value
@@ -124,6 +108,51 @@ const hasImage = computed(() => !!image.value);
 const selectedWidth = computed(
   () => annotations.value.find((annotation) => annotation.id === selectedId.value)?.width ?? null
 );
+
+const {
+  outputFormat,
+  quality,
+  outputPath,
+  estimatedBytes,
+  savedBytes,
+  savedPath,
+  saving,
+  estimating,
+  coverAudioPath,
+  coverStatus,
+  coverOk,
+  estimateSize,
+  scheduleEstimate,
+  save,
+  pickOutputDir,
+  pickCoverAudio,
+  setAsCover
+} = useImageStudioOutput({
+  renderCanvas: () => renderExportCanvas(MAX_OUTPUT_DIMENSION),
+  errorMsg,
+  t
+});
+
+const { invalidateBaseCache, renderPreview, renderExportCanvas } = useImageStudioCanvas({
+  canvasRef,
+  image,
+  sourceWidth,
+  sourceHeight,
+  rotation,
+  flipH,
+  flipV,
+  adjust,
+  crop,
+  annotations,
+  selectedId,
+  tool,
+  previewW,
+  previewH,
+  previewScale,
+  orientedW,
+  orientedH,
+  outputWidth
+});
 
 const {
   cropCursor,
@@ -169,68 +198,19 @@ function resetCropToFull(): void {
   outputWidth.value = Math.min(crop.w, MAX_OUTPUT_DIMENSION);
 }
 
-async function loadPath(path: string): Promise<void> {
-  if (!path) return;
-  loading.value = true;
-  errorMsg.value = '';
-  coverStatus.value = '';
-  try {
-    const result: ImageStudioLoadResult = await window.api.imageRead(path);
-    if (!result.success || !result.dataUrl || !result.width || !result.height) {
-      errorMsg.value = result.error || t('tools.imageStudioLoadFailed');
-      return;
-    }
-    sourcePath.value = path;
-    sourceBytes.value = result.bytes ?? 0;
-    sourceFormat.value = result.format ?? '';
-    sourceWidth.value = result.width;
-    sourceHeight.value = result.height;
-    rotation.value = 0;
-    flipH.value = false;
-    flipV.value = false;
-    annotations.value = [];
-    resetCropToFull();
-    outputPath.value = suggestOutputPath(path, outputFormat.value);
-    savedPath.value = '';
-    savedBytes.value = null;
-    estimatedBytes.value = null;
-    const img = await loadImageElement(result.dataUrl);
-    image.value = img;
-    imageRevision++;
-    baseCache = null;
-    await nextTick();
-    renderPreview();
-  } catch (error) {
-    errorMsg.value = error instanceof Error ? error.message : String(error);
-  } finally {
-    loading.value = false;
-  }
-}
-
-function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Image load failed'));
-    img.src = dataUrl;
-  });
-}
-
-async function pickImage(): Promise<void> {
-  const result = (await window.api.invoke('dialog:openImage')) as {
-    canceled: boolean;
-    filePaths: string[];
-  };
-  const path = result.filePaths?.[0];
-  if (!result.canceled && path) await loadPath(path);
-}
-
-function onDropImage(event: DragEvent): void {
-  const paths = getDroppedFilePaths(event.dataTransfer);
-  const imagePath = paths.find((path) =>
-    /\.(png|jpe?g|webp|avif|gif|bmp|tiff?|heic|heif)$/i.test(path)
-  );
-  if (imagePath) void loadPath(imagePath);
+async function onImageLoaded(path: string, _result: ImageStudioLoadResult): Promise<void> {
+  rotation.value = 0;
+  flipH.value = false;
+  flipV.value = false;
+  annotations.value = [];
+  resetCropToFull();
+  outputPath.value = suggestOutputPath(path, outputFormat.value);
+  savedPath.value = '';
+  savedBytes.value = null;
+  estimatedBytes.value = null;
+  invalidateBaseCache();
+  await nextTick();
+  renderPreview();
 }
 
 function applyAspect(): void {
@@ -263,82 +243,6 @@ function toggleFlip(axis: 'h' | 'v'): void {
   annotations.value = [];
   renderPreview();
   scheduleEstimate();
-}
-
-function baseCacheKey(maxDimension?: number): string {
-  return [
-    imageRevision,
-    maxDimension ?? 'full',
-    rotation.value,
-    flipH.value ? 1 : 0,
-    flipV.value ? 1 : 0,
-    adjust.brightness,
-    adjust.contrast,
-    adjust.saturation,
-    adjust.temperature,
-    adjust.sharpen
-  ].join('|');
-}
-
-function buildBaseCanvas(maxDimension?: number): HTMLCanvasElement {
-  const cacheKey = maxDimension ? baseCacheKey(maxDimension) : '';
-  if (maxDimension && baseCache?.key === cacheKey) return baseCache.canvas;
-  const canvas = renderBaseCanvas({
-    image: image.value as HTMLImageElement,
-    sourceWidth: sourceWidth.value,
-    sourceHeight: sourceHeight.value,
-    orientedWidth: orientedW.value,
-    orientedHeight: orientedH.value,
-    rotation: rotation.value,
-    flipH: flipH.value,
-    flipV: flipV.value,
-    adjust,
-    maxDimension
-  });
-  if (maxDimension) baseCache = { key: cacheKey, canvas };
-  return canvas;
-}
-
-function renderPreview(): void {
-  const canvas = canvasRef.value;
-  if (!canvas || !image.value) return;
-  canvas.width = previewW.value;
-  canvas.height = previewH.value;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const base = buildBaseCanvas(Math.max(canvas.width, canvas.height));
-  const baseScale = base.width / orientedW.value;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
-  drawAnnotations(
-    ctx,
-    annotations.value,
-    selectedId.value,
-    base,
-    baseScale,
-    (annotation) => ({
-      x: annotation.x1 * previewScale.value,
-      y: annotation.y1 * previewScale.value,
-      w: (annotation.x2 - annotation.x1) * previewScale.value,
-      h: (annotation.y2 - annotation.y1) * previewScale.value
-    }),
-    previewScale.value
-  );
-  if (tool.value === 'crop') drawCropOverlay(ctx, canvas, crop, previewScale.value);
-}
-
-function renderExportCanvas(): HTMLCanvasElement | null {
-  if (!image.value || !crop.w || !crop.h || !outputWidth.value) return null;
-  return renderExportCanvasIn({
-    base: () => buildBaseCanvas(),
-    orientedWidth: orientedW.value,
-    crop,
-    outputWidth: outputWidth.value,
-    annotations: annotations.value,
-    selectedId: selectedId.value,
-    maxDimension: MAX_OUTPUT_DIMENSION
-  });
 }
 
 watch(

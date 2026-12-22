@@ -221,6 +221,7 @@ describe('loading a video', () => {
     mountView();
 
     expect(wrapper!.get('[data-testid="empty"]').text()).toBe('tools.clipEmpty');
+    expect((wrapper!.vm as unknown as { videoUrl: string }).videoUrl).toBe('');
     await wrapper!.get('[data-testid="clip-pick"]').trigger('click');
     await flush();
 
