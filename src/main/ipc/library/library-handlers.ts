@@ -24,6 +24,7 @@ import {
 import { runLibraryScan, type LibraryScanResult } from './library-handlers-scan';
 import { MAX_INCREMENTAL_CHANGES, planIncrementalScan } from './library-incremental-scan';
 import { precomputeWaveforms } from '../media/waveform';
+import { recordLibraryPatch } from '../../perf-metrics';
 import { registerPlaylistHandlers } from './library-handlers-playlists';
 import { registerLibraryLoudnessHandlers } from './library-handlers-loudness';
 import { registerLibraryScannedHandlers } from './library-handlers-scanned';
@@ -235,11 +236,16 @@ export function registerLibraryHandlers(): void {
       if (plan.added.length === 0 && plan.updated.length === 0 && plan.removed.length === 0) {
         return;
       }
+      const patchStartedAt = performance.now();
       await patchLibraryScanned({
         upsertFiles: [...plan.added, ...plan.updated],
         removePaths: plan.removed,
         folderTypes: plan.folderTypes
       });
+      recordLibraryPatch(
+        performance.now() - patchStartedAt,
+        plan.added.length + plan.updated.length + plan.removed.length
+      );
       if (controller.signal.aborted) return;
       const changedAudio = [...plan.added, ...plan.updated].filter((file) => file.type === 'audio');
       if (changedAudio.length > 0) void precomputeWaveforms(changedAudio, controller.signal);

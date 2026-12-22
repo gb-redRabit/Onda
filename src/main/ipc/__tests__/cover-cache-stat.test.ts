@@ -45,7 +45,8 @@ import {
   extractAndCacheCover,
   getCachedDuration,
   setCachedDuration,
-  deleteCachedDuration
+  deleteCachedDuration,
+  getCoverCacheStats
 } from '../cover/cover-cache';
 
 describe('extractAndCacheCover stat usage', () => {
@@ -63,5 +64,14 @@ describe('extractAndCacheCover stat usage', () => {
     expect(getCachedDuration('/a.mp3')).toEqual({ duration: 5, mtimeMs: 1 });
     deleteCachedDuration('/a.mp3');
     expect(getCachedDuration('/a.mp3')).toBeUndefined();
+  });
+
+  it('reports in-memory cover and variant cache sizes', () => {
+    expect(getCoverCacheStats()).toEqual({
+      entries: expect.any(Number),
+      bytes: expect.any(Number),
+      variantEntries: expect.any(Number),
+      variantBytes: expect.any(Number)
+    });
   });
 });

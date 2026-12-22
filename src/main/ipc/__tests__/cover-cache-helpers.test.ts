@@ -83,6 +83,20 @@ describe('evictCache', () => {
     // Tylko usunięcie 'a' woła sizeOf (1), bez skanowania całej mapy.
     expect(sizeOfSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('evicts a large sized map in time proportional to removed entries', () => {
+    const sizeOfSpy = vi.fn(() => 1);
+    const map = new SizedMap<string, number>(sizeOfSpy);
+    for (let i = 0; i < 10_000; i++) map.set(`k${i}`, i);
+    sizeOfSpy.mockClear();
+
+    evictCache(map, 20_000, 6_000, sizeOfSpy);
+
+    expect(map.size).toBe(6_000);
+    expect(map.totalBytes).toBe(6_000);
+    // Regresja: naiwny skan całej mapy dałby 10 000 wywołań zamiast 4000 usunięć.
+    expect(sizeOfSpy).toHaveBeenCalledTimes(4_000);
+  });
 });
 
 describe('hashPath', () => {

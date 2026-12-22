@@ -79,7 +79,18 @@ const perf = {
   phases: [
     { label: 'main', ms: 100 },
     { label: 'renderer', ms: 50 }
-  ]
+  ],
+  metrics: {
+    library: {
+      scans: 2,
+      patches: 3,
+      lastScanMs: 140,
+      lastScanFiles: 900,
+      lastPatchMs: 8,
+      lastPatchFiles: 4
+    },
+    cache: { entries: 5, bytes: 2048, variantEntries: 7, variantBytes: 1024 }
+  }
 };
 
 function mountDiagnostics() {
@@ -161,6 +172,10 @@ describe('loading', () => {
     expect(wrapper!.text()).toContain('log line');
     expect(wrapper!.text()).toContain('first warning');
     expect(wrapper!.text()).toContain('120 MB');
+    expect(wrapper!.text()).toContain('140 ms / 900');
+    expect(wrapper!.text()).toContain('2 KB (5)');
+    expect(wrapper!.text()).toContain('settings.perfPatchStats');
+    expect(wrapper!.text()).toContain('settings.perfVariantCache');
     expect(wrapper!.text()).toContain('settings.depManaged');
     expect(wrapper!.text()).toContain('settings.depMissing');
   });

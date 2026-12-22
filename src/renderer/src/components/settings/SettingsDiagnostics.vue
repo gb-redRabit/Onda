@@ -233,6 +233,52 @@ async function onFactoryReset(): Promise<void> {
         </div>
         <div class="text-sm font-mono">{{ perf?.processes.length ?? 0 }}</div>
       </div>
+      <div class="p-3 rounded-box bg-base-200/(--glass-alpha) border border-hairline">
+        <div class="text-2xs text-base-content/50 mb-0.5">
+          {{ $t('settings.perfLastScan') }}
+        </div>
+        <div class="text-sm font-mono">
+          {{
+            perf?.metrics
+              ? `${perf.metrics.library.lastScanMs} ms / ${perf.metrics.library.lastScanFiles}`
+              : '-'
+          }}
+        </div>
+      </div>
+      <div class="p-3 rounded-box bg-base-200/(--glass-alpha) border border-hairline">
+        <div class="text-2xs text-base-content/50 mb-0.5">
+          {{ $t('settings.perfCoverCache') }}
+        </div>
+        <div class="text-sm font-mono">
+          {{
+            perf?.metrics
+              ? `${formatBytes(perf.metrics.cache.bytes)} (${perf.metrics.cache.entries})`
+              : '-'
+          }}
+        </div>
+      </div>
+    </div>
+    <div
+      v-if="perf?.metrics"
+      class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-2xs text-base-content/50"
+    >
+      <span>
+        {{
+          $t('settings.perfPatchStats', {
+            patches: perf.metrics.library.patches,
+            ms: perf.metrics.library.lastPatchMs,
+            files: perf.metrics.library.lastPatchFiles
+          })
+        }}
+      </span>
+      <span>
+        {{
+          $t('settings.perfVariantCache', {
+            size: formatBytes(perf.metrics.cache.variantBytes),
+            entries: perf.metrics.cache.variantEntries
+          })
+        }}
+      </span>
     </div>
     <div v-if="perf && perf.phases.length" class="mt-3 space-y-1">
       <div class="text-2xs text-base-content/50 mb-1.5">

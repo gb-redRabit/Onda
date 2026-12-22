@@ -4,6 +4,8 @@ import { join } from 'path';
 import { readLogTail, clearLogFile, copyLogTo, getEnvironmentInfo } from '../log-file';
 import { getRecentWarnings } from '../warnings';
 import { getPerfSnapshot } from '../boot-timeline';
+import { getLibraryPerfMetrics } from '../perf-metrics';
+import { getCoverCacheStats } from './cover/cover-cache';
 import { logger } from '../../shared/logger';
 import { errMsg } from '../../shared/helpers';
 import { handleIpc } from './typed-handle';
@@ -53,7 +55,13 @@ export function registerDiagnosticsHandlers(): void {
 
   handleIpc('diagnostics:getWarnings', () => getRecentWarnings());
 
-  handleIpc('diagnostics:getPerf', () => getPerfSnapshot());
+  handleIpc('diagnostics:getPerf', () => ({
+    ...getPerfSnapshot(),
+    metrics: {
+      library: getLibraryPerfMetrics(),
+      cache: getCoverCacheStats()
+    }
+  }));
 
   handleIpc(
     'diagnostics:downloadLog',

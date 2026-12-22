@@ -22,10 +22,32 @@ export interface IpcPerfProcess {
   cpuPercent: number;
 }
 
+export interface IpcPerfLibraryMetrics {
+  scans: number;
+  patches: number;
+  lastScanMs: number;
+  lastScanFiles: number;
+  lastPatchMs: number;
+  lastPatchFiles: number;
+}
+
+export interface IpcPerfCacheMetrics {
+  entries: number;
+  bytes: number;
+  variantEntries: number;
+  variantBytes: number;
+}
+
+export interface IpcPerfMetrics {
+  library: IpcPerfLibraryMetrics;
+  cache: IpcPerfCacheMetrics;
+}
+
 export interface IpcPerfSnapshot {
   phases: IpcPerfPhase[];
   mainRssMb: number;
   processes: IpcPerfProcess[];
+  metrics?: IpcPerfMetrics;
 }
 
 export interface DepToolStatus {

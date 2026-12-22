@@ -13,6 +13,15 @@ const state = vi.hoisted(() => ({
   copyLog: vi.fn(),
   warnings: vi.fn(() => [{ id: 1 }]),
   perf: vi.fn(() => ({ fps: 60 })),
+  libraryMetrics: vi.fn(() => ({
+    scans: 2,
+    patches: 3,
+    lastScanMs: 120,
+    lastScanFiles: 900,
+    lastPatchMs: 8,
+    lastPatchFiles: 4
+  })),
+  cacheStats: vi.fn(() => ({ entries: 5, bytes: 2048, variantEntries: 7, variantBytes: 1024 })),
   loggerWarn: vi.fn()
 }));
 
@@ -35,6 +44,8 @@ vi.mock('../../log-file', () => ({
 }));
 vi.mock('../../warnings', () => ({ getRecentWarnings: state.warnings }));
 vi.mock('../../boot-timeline', () => ({ getPerfSnapshot: state.perf }));
+vi.mock('../../perf-metrics', () => ({ getLibraryPerfMetrics: state.libraryMetrics }));
+vi.mock('../cover/cover-cache', () => ({ getCoverCacheStats: state.cacheStats }));
 vi.mock('../../../shared/logger', () => ({
   logger: { warn: state.loggerWarn, info: vi.fn(), error: vi.fn() }
 }));
@@ -84,7 +95,20 @@ describe('registration', () => {
     expect(call('app:getInfo')).toEqual({ version: '1' });
     expect(call('diagnostics:clearLogs')).toBeUndefined();
     expect(call('diagnostics:getWarnings')).toEqual([{ id: 1 }]);
-    expect(call('diagnostics:getPerf')).toEqual({ fps: 60 });
+    expect(call('diagnostics:getPerf')).toEqual({
+      fps: 60,
+      metrics: {
+        library: {
+          scans: 2,
+          patches: 3,
+          lastScanMs: 120,
+          lastScanFiles: 900,
+          lastPatchMs: 8,
+          lastPatchFiles: 4
+        },
+        cache: { entries: 5, bytes: 2048, variantEntries: 7, variantBytes: 1024 }
+      }
+    });
     expect(state.environment).toHaveBeenCalled();
     expect(state.clearLog).toHaveBeenCalled();
   });

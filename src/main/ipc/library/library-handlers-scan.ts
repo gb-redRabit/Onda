@@ -11,6 +11,7 @@ import {
 import { loadLibraryScanned, setLibraryScanned } from './library-store';
 import { sanitizeFolderPaths } from './library-handlers-paths';
 import { precomputeWaveforms } from '../media/waveform';
+import { recordLibraryScan } from '../../perf-metrics';
 
 export const MAX_SCANNED_FILES = 50000;
 
@@ -41,6 +42,7 @@ export async function runLibraryScan(
   broadcast = false,
   fastScan = false
 ): Promise<LibraryScanResult> {
+  const scanStartedAt = performance.now();
   // Budżet jest współdzielony między folderami, więc limit dotyczy całego skanowania
   // i przejście zatrzymuje się tam, gdzie limit zostaje osiągnięty, zamiast czytać
   // wszystko i odrzucać większość potem.
@@ -121,6 +123,7 @@ export async function runLibraryScan(
     );
   }
 
+  if (!signal.aborted) recordLibraryScan(performance.now() - scanStartedAt, allFiles.length);
   logger.info('library', `scan completed: ${allFiles.length} files`);
   return {
     count: allFiles.length,

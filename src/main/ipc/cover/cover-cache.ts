@@ -105,6 +105,21 @@ export function getCachedDuration(filePath: string): CachedDuration | undefined 
   return durationCache.get(filePath);
 }
 
+/** Rozmiar obu pamięciowych cache okładek — eksponowany w Diagnostyce. */
+export function getCoverCacheStats(): {
+  entries: number;
+  bytes: number;
+  variantEntries: number;
+  variantBytes: number;
+} {
+  return {
+    entries: coverResultCache.size,
+    bytes: coverResultCache.totalBytes,
+    variantEntries: coverVariantCache.size,
+    variantBytes: coverVariantCache.totalBytes
+  };
+}
+
 export function setCachedDuration(filePath: string, value: CachedDuration): void {
   cacheSet(durationCache, filePath, value);
 }
