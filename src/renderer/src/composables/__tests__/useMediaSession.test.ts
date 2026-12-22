@@ -95,6 +95,7 @@ function installApi(): void {
 }
 
 async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();

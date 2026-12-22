@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import type { IpcUpdaterEvent, UpdaterState } from '@shared/types/ipc';
+import { scheduleIdle } from '@renderer/utils/scheduleIdle';
 
 // Globalny stan auto-aktualizacji (singleton modułu). Main wysyła `updater:event`
 // (oraz odtwarza ostatnie przy `app:rendererReady`), a baner w App.vue czyta ten stan —
@@ -53,8 +54,9 @@ export function useUpdater() {
   }
   if (!hydrated) {
     hydrated = true;
-    const pending = window.api?.getUpdaterState();
-    if (pending) {
+    scheduleIdle(() => {
+      const pending = window.api?.getUpdaterState();
+      if (!pending) return;
       void pending
         .then((s) => {
           if (!s) return;
@@ -68,7 +70,7 @@ export function useUpdater() {
         .catch(() => {
           // best-effort: brak stanu updatera (np. dev) nie jest błędem — baner zostaje ukryty.
         });
-    }
+    });
   }
 
   return {

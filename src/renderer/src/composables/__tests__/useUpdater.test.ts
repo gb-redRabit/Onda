@@ -13,7 +13,8 @@ const getUpdaterState = vi.fn(async () => ({
   enabled: true
 }));
 
-beforeEach(() => {
+beforeEach(async () => {
+  await flushIdle();
   __resetUpdater();
   handler = null;
   downloadUpdate.mockClear();
@@ -29,6 +30,8 @@ beforeEach(() => {
     installUpdate
   };
 });
+
+const flushIdle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('useUpdater', () => {
   it('shows the banner and tracks the version when an update is available', () => {
@@ -100,9 +103,9 @@ describe('updater edge events', () => {
 
   it('subscribes and hydrates only once', async () => {
     useUpdater();
-    await Promise.resolve();
+    await flushIdle();
     useUpdater();
-    await Promise.resolve();
+    await flushIdle();
 
     expect(getUpdaterState).toHaveBeenCalledTimes(1);
   });
@@ -116,13 +119,13 @@ describe('updater edge events', () => {
   it('ignores empty or failing updater state', async () => {
     getUpdaterState.mockResolvedValueOnce(null as never);
     const u = useUpdater();
-    await Promise.resolve();
+    await flushIdle();
     expect(u.status.value).toBe('idle');
 
     __resetUpdater();
     getUpdaterState.mockRejectedValueOnce(new Error('down'));
     const u2 = useUpdater();
-    await Promise.resolve();
+    await flushIdle();
     expect(u2.status.value).toBe('idle');
   });
 });

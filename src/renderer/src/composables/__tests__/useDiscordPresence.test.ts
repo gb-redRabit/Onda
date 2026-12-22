@@ -31,6 +31,8 @@ let wrapper: VueWrapper | null = null;
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
 function track(overrides: Record<string, unknown> = {}) {
@@ -197,8 +199,7 @@ describe('configuration and push', () => {
     mountPresence();
     await flush();
     const pushes = state.update.mock.calls.length;
-
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(state.update.mock.calls.length).toBeGreaterThan(pushes);
 
     state.settings.general.discordRichPresence = false;

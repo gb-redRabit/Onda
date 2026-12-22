@@ -4,6 +4,7 @@ import { audioEngine } from '@renderer/modules/audioEngine';
 import { isCoreShell } from '@renderer/utils/runtimeMode';
 import { currentTime, duration } from '@renderer/composables/useAudioPlayer';
 import { getPlayerVideoElement } from '@renderer/utils/playerVideoElement';
+import { scheduleIdle } from '@renderer/utils/scheduleIdle';
 
 // Media Session: metadane, kontrolki systemowe i pozycja dla ekranu blokady,
 // klawiszy mediów i Bluetooth. W trybie Core-shell oba shelle żyją równolegle,
@@ -154,13 +155,16 @@ export function useMediaSession(): MediaSessionControls {
 
   watch([currentTime, duration], () => updatePosition());
 
-  if (window.api) {
-    void window.api
-      .invoke('app:getShellActive')
-      .then((isActive) => setActive(isActive === true))
-      .catch(() => setActive(true));
-    stopActiveListener = window.api.on('app:shellActive', (isActive: unknown) => {
+  const api = window.api;
+  if (api) {
+    stopActiveListener = api.on('app:shellActive', (isActive: unknown) => {
       setActive(isActive === true);
+    });
+    scheduleIdle(() => {
+      void api
+        .invoke('app:getShellActive')
+        .then((isActive) => setActive(isActive === true))
+        .catch(() => setActive(true));
     });
   } else {
     setActive(true);

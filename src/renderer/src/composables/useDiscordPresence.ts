@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { usePlayerStore } from '@renderer/stores/player';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { isCoreShell } from '@renderer/utils/runtimeMode';
+import { scheduleIdle } from '@renderer/utils/scheduleIdle';
 import { splitTitle } from '@shared/discord-title';
 import type { MediaFile } from '@shared/types/media';
 import type { DiscordCoverQuery, PresenceState } from '@shared/types/discord';
@@ -159,7 +160,7 @@ export function useDiscordPresence(options: DiscordPresenceOptions = {}): void {
   }
 
   if (options.headless) sync();
-  else onMounted(sync);
+  else onMounted(() => scheduleIdle(sync));
 
   watch(
     () => [player.currentTrack?.path, player.isPlaying],
