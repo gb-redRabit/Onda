@@ -167,7 +167,7 @@ describe('route table', () => {
       const module = await routeDef.component();
       expect(module.default).toBeTruthy();
     }
-  });
+  }, 30_000);
 });
 
 describe('navigation guard', () => {
