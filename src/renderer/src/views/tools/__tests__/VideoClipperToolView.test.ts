@@ -333,6 +333,20 @@ describe('metadata and range', () => {
 
   it('seeks with buttons, frames and the loop toggle', async () => {
     const video = await mountLoaded(120);
+    const overlay = wrapper!
+      .findAll('button')
+      .find(
+        (button) =>
+          button.attributes('aria-label') === 'tools.clipPlay' && !button.attributes('data-testid')
+      )!;
+    await overlay.trigger('click');
+    await flush();
+    expect(video.play).toHaveBeenCalled();
+    await overlay.trigger('click');
+    expect(video.pause).toHaveBeenCalled();
+    (video.play as ReturnType<typeof vi.fn>).mockClear();
+    (video.pause as ReturnType<typeof vi.fn>).mockClear();
+
     await wrapper!.get('[data-testid="clip-snap"]').trigger('click');
 
     await wrapper!.get('[data-testid="clip-next-frame"]').trigger('click');
@@ -419,6 +433,14 @@ describe('export options', () => {
   it('forces exact mode for GIF, mute, rotation and target size', async () => {
     await mountLoaded(120);
     const mode = () => select('clip-mode').props('modelValue');
+
+    const settings = wrapper!.findComponent({ name: 'ClipExportSettings' });
+    settings.vm.$emit('update:clipMode', 'exact');
+    await flush();
+    expect(mode()).toBe('exact');
+    settings.vm.$emit('update:clipMode', 'copy');
+    await flush();
+    expect(mode()).toBe('copy');
 
     select('clip-format').vm.$emit('update:modelValue', 'gif');
     await flush();

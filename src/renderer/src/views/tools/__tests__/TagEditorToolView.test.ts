@@ -518,7 +518,7 @@ describe('tag editor guards and fallbacks', () => {
 });
 
 describe('drag targets', () => {
-  it('prevents the browser default on both drop zones', () => {
+  it('prevents the browser default on both drop zones', async () => {
     mountEditor();
     const header = wrapper!.findAll('div').find((node) => node.classes().includes('flex-wrap'))!;
 
@@ -527,5 +527,12 @@ describe('drag targets', () => {
       zone.element.dispatchEvent(event);
       expect(event.defaultPrevented).toBe(true);
     }
+
+    state.dropped.mockReturnValue(['C:\\header.mp3']);
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    header.element.dispatchEvent(drop);
+    await flush();
+    expect(drop.defaultPrevented).toBe(true);
+    expect(state.tagEditorRead).toHaveBeenCalledWith(['C:\\header.mp3']);
   });
 });

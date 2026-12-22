@@ -249,6 +249,8 @@ describe('items', () => {
     await wrapper!.get('[data-testid="providers-view-cover"]').setValue(false);
     await wrapper!.vm.$nextTick();
     expect(wrapper!.findAll('img')).toHaveLength(0);
+    await wrapper!.findAll('[data-testid="providers-play"]')[0].trigger('click');
+    expect(state.store.play).toHaveBeenCalled();
 
     await wrapper!.get('[data-testid="providers-view-list"]').trigger('click');
     await wrapper!.vm.$nextTick();

@@ -689,6 +689,9 @@ describe('ExplorerView drag and dialog wiring', () => {
     await wrapper!.vm.$nextTick();
 
     expect(duplicates.props('open')).toBe(true);
+    duplicates.vm.$emit('update:open', false);
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.find('[data-testid="duplicates"]').exists()).toBe(false);
     expect(prompt.props('value')).toBe('typed');
   });
 });
