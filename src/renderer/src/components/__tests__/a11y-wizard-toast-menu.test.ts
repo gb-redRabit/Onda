@@ -11,6 +11,7 @@ const read = (relative: string): string => readFileSync(join(ROOT, relative), 'u
 const WIZARD = read('src/renderer/src/components/FirstRunWizard.vue');
 const TOASTS = read('src/renderer/src/components/ToastNotification.vue');
 const MENU = read('src/renderer/src/components/ContextMenu.vue');
+const MENU_LOGIC = read('src/renderer/src/composables/useContextMenuInteraction.ts');
 
 describe('FirstRunWizard dialog semantics', () => {
   it('declares itself a modal dialog with a label', () => {
@@ -43,9 +44,9 @@ describe('ContextMenu menu semantics', () => {
   it('marks toggleable items and restores focus on Escape', () => {
     expect(MENU).toMatch(/menuitemcheckbox/);
     expect(MENU).toMatch(/aria-checked/);
-    expect(MENU).toMatch(/restoreFocus\(/);
-    expect(MENU).toMatch(/'Home'/);
-    expect(MENU).toMatch(/'End'/);
-    expect(MENU).toMatch(/onTypeAhead\(/);
+    expect(MENU_LOGIC).toMatch(/restoreFocus\(/);
+    expect(MENU_LOGIC).toMatch(/'Home'/);
+    expect(MENU_LOGIC).toMatch(/'End'/);
+    expect(MENU_LOGIC).toMatch(/onTypeAhead\(/);
   });
 });

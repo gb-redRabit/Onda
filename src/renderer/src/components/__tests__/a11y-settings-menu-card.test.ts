@@ -10,6 +10,7 @@ const ROW = read('src/renderer/src/components/settings/SettingsRow.vue');
 const TOGGLE = read('src/renderer/src/components/settings/SettingsToggle.vue');
 const ROW_LABEL = read('src/renderer/src/components/settings/settingsRowLabel.ts');
 const MENU = read('src/renderer/src/components/ContextMenu.vue');
+const MENU_LOGIC = read('src/renderer/src/composables/useContextMenuInteraction.ts');
 const CARD = read('src/renderer/src/components/library/LibraryTrackCard.vue');
 
 describe('settings toggle accessible name', () => {
@@ -26,7 +27,7 @@ describe('context menu keyboard support', () => {
     expect(MENU).toMatch(/aria-haspopup/);
     expect(MENU).toMatch(/aria-expanded/);
     expect(MENU).toMatch(/openSubKeyboard/);
-    expect(MENU).toMatch(/ArrowRight/);
+    expect(MENU_LOGIC).toMatch(/ArrowRight/);
     expect(MENU).toMatch(/role="menu"/); // submenu też jest menu
   });
 });
