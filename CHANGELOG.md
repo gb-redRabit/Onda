@@ -8,6 +8,53 @@ na `main` wersję ostatnio opublikowanego release'a; wersję podnosi wyłącznie
 `chore(main): release X.Y.Z` z PR-a release-please. Ręczne `npm version` na `main`
 jest błędem — pilnują tego `npm run version:check` i `npm run check:artifacts` w CI.
 
+## [1.7.0](https://github.com/gb-redRabit/Onda/compare/v1.6.0...v1.7.0) (2026-12-22)
+
+
+### Features
+
+* **curator:** add escape exit and defer action ([3e2531d](https://github.com/gb-redRabit/Onda/commit/3e2531d093aea0b32ee4d6a75b9e0fc69ee0b0be))
+* **curator:** add folder tree and music playback ([7d3ebdd](https://github.com/gb-redRabit/Onda/commit/7d3ebddb189e501e26acfa06d2b4b45675fa892b))
+* **curator:** add swipe-based library review page ([d6743b8](https://github.com/gb-redRabit/Onda/commit/d6743b8e29f874afe5a0707d96d0c4c552aac156))
+* **diagnostics:** expose library scan and cover cache metrics ([9383a61](https://github.com/gb-redRabit/Onda/commit/9383a61703736356221565326d600cccb19452aa))
+* **library:** create playlists from whole albums ([54b734c](https://github.com/gb-redRabit/Onda/commit/54b734c9b3dd8f7aa9d702aa7ef8435e020c9c84))
+* **security:** pin yt-dlp DNS through a local proxy ([8cc48a7](https://github.com/gb-redRabit/Onda/commit/8cc48a75757b817b43c1217386a3b2dfa6a9a6f8))
+* **updater:** require explicit install for unsigned builds ([0d47da6](https://github.com/gb-redRabit/Onda/commit/0d47da6ed684b13ca0d1db5409a12c403ba739d8))
+
+
+### Bug Fixes
+
+* **ci:** accept DMG license prompt in installer smoke ([ff5a237](https://github.com/gb-redRabit/Onda/commit/ff5a237f1f7cc3f3f59617977130d5229bb9aa87))
+* **ci:** verify DMG app signature and architecture ([3f5cb32](https://github.com/gb-redRabit/Onda/commit/3f5cb32869d0ef6797535e094a56ef63380370c1))
+* **curator:** hide scrollbars while dragging cards ([65db7cd](https://github.com/gb-redRabit/Onda/commit/65db7cd2d3d76970a9b278631ac972ceb4a5cc93))
+* **explorer:** update file lists in place after mutations ([080f9b4](https://github.com/gb-redRabit/Onda/commit/080f9b46dd82a0a875aff271c579e741ceb2a215))
+* **library:** sequence journal patches to ignore stale entries ([bdc8fb3](https://github.com/gb-redRabit/Onda/commit/bdc8fb37c46e4cecc2d317e42d5ce8e99fd7b0a7))
+* **library:** sync renames and curator deletions to explorer windows ([8fc4f69](https://github.com/gb-redRabit/Onda/commit/8fc4f69e28b5223c2817bf9c9029c5a9a0891c3e))
+* **player:** drop queued duplicates when playing now ([d4cf26f](https://github.com/gb-redRabit/Onda/commit/d4cf26fb36b69f5de4b3383eef6bf3a2c69520ad))
+* **player:** prevent queue replay and reload video subtitles ([0d020bc](https://github.com/gb-redRabit/Onda/commit/0d020bc7a3a43b22cf45d5a5d3c5f070e1ab4410))
+* **security:** allowlist provider login popups ([651608d](https://github.com/gb-redRabit/Onda/commit/651608da88f6bab149ac2141526ebcc092f42dd1))
+* **security:** drop meta-only frame-ancestors directive ([f7384e1](https://github.com/gb-redRabit/Onda/commit/f7384e170aea685f46598507283c315dffbe3d4b))
+* **security:** harden fatal errors, external links and fs metadata ([0136d85](https://github.com/gb-redRabit/Onda/commit/0136d85a01fcfb8b60be869c49f9e82523de03ef))
+* **security:** narrow frame-src to YouTube embeds ([f15ce73](https://github.com/gb-redRabit/Onda/commit/f15ce7336008e011d1fd52ac40011e27bee4b612))
+* **security:** restrict subtitle I/O to allowed media roots ([6f2fbc3](https://github.com/gb-redRabit/Onda/commit/6f2fbc3cef413219fc6ef6ed7f42352f0e6dd21d))
+* stop waveform precompute on shutdown ([925b3d0](https://github.com/gb-redRabit/Onda/commit/925b3d0d758cba8f16fbd67af7fa60ec37eb10ce))
+* **themes:** enforce WCAG AA contrast across all builtin themes ([f453a09](https://github.com/gb-redRabit/Onda/commit/f453a09b86cb2c1a9a2d81e4dc1bea93f35f0779))
+
+
+### Performance Improvements
+
+* **build:** stop preloading route-only lucide icons ([3b5e6bc](https://github.com/gb-redRabit/Onda/commit/3b5e6bcb0a4fac56efcfa930a1af619f6139636b))
+* **cover:** track cache bytes incrementally and use LRU order ([bb254d4](https://github.com/gb-redRabit/Onda/commit/bb254d4d8d1971d4a3f4bc15753b648971c33221))
+* **curator:** analyze images in one pass with progress and cancel ([5d69d10](https://github.com/gb-redRabit/Onda/commit/5d69d10db66aa6908de0dd434474e6f866173ebd))
+* **library:** apply watcher changes incrementally ([1bc2640](https://github.com/gb-redRabit/Onda/commit/1bc26408d51f7060f10ce624ad1bcc1f874ecd83))
+* **library:** journal watcher patches instead of rewriting snapshot ([2ff5294](https://github.com/gb-redRabit/Onda/commit/2ff529481603a7fce3376f8726749d7cd1d13c0a))
+* **library:** persist playlists per file and save only changes ([4dc0eda](https://github.com/gb-redRabit/Onda/commit/4dc0eda024e9f44a8d13dcfbe6d8c753afe05aa6))
+* **library:** store playlists in a dedicated JSON file ([90f8219](https://github.com/gb-redRabit/Onda/commit/90f82195912cefe5fdf99b80ac0aa8539747057e))
+* **library:** update stats incrementally on scan patches ([1a86aa5](https://github.com/gb-redRabit/Onda/commit/1a86aa5c8c91b7f3bd4ff86d2d95783c9bc1b4b5))
+* precompute waveforms after library scan ([b9d00b9](https://github.com/gb-redRabit/Onda/commit/b9d00b931e7ee795c5af6c27fcbc0245292cc755))
+* share cover observers, lazy-load JASSUB and trim scan work ([9d412b9](https://github.com/gb-redRabit/Onda/commit/9d412b9afc021b4b6d8eac1af8c011fa982537d4))
+* **startup:** defer non-critical renderer IPC work to idle time ([3f28888](https://github.com/gb-redRabit/Onda/commit/3f28888e14102f4dc0f7c87e0186567c81c45fac))
+
 ## [1.6.0](https://github.com/gb-redRabit/Onda/compare/v1.5.0...v1.6.0) (2026-12-08)
 
 
