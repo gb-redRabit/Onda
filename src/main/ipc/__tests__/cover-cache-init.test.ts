@@ -8,15 +8,17 @@ import { describe, it, expect } from 'vitest';
 
 const ROOT = process.cwd();
 const coverCache = readFileSync(join(ROOT, 'src/main/ipc/cover/cover-cache.ts'), 'utf8');
+const coverPersistent = readFileSync(join(ROOT, 'src/main/ipc/cover/cover-persistent.ts'), 'utf8');
 const index = readFileSync(join(ROOT, 'src/main/index.ts'), 'utf8');
 // Sekwencja startowa (seed korzeni/serwera mediów) została wydzielona z index.ts.
 const seedRoots = readFileSync(join(ROOT, 'src/main/bootstrap/seed-roots.ts'), 'utf8');
 
 describe('cover cache initialisation', () => {
   it('exposes an explicit initCoverCache and has no import side effect', () => {
-    expect(coverCache).toMatch(/export async function initCoverCache\(/);
+    expect(coverCache).toMatch(/export \{[^}]*initCoverCache[^}]*\} from '\.\/cover-persistent'/);
+    expect(coverPersistent).toMatch(/export async function initCoverCache\(/);
     // Brak najwyższego poziomu fire-and-forget async IIFE (stare czyszczenie w czasie importu).
-    expect(coverCache).not.toMatch(/^\(async \(\) => \{/m);
+    expect(coverPersistent).not.toMatch(/^\(async \(\) => \{/m);
   });
 
   it('runs initCoverCache from the app boot sequence', () => {

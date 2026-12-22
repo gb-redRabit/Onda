@@ -1,29 +1,32 @@
-import { readFile, writeFile, mkdir, unlink, stat } from 'fs/promises';
-import { join, extname } from 'path';
+import { stat } from 'fs/promises';
+import { extname } from 'path';
 import { loadMusicMetadata } from '../../utils/lazy-music-metadata';
 import { notifyMissingFile } from '../../utils/missing-file-notifier';
 import { loadSharp } from '../../utils/lazy-sharp';
-import os from 'os';
 import {
   AUDIO_EXTS,
   VIDEO_EXTS,
   DEFAULT_COVER_SIZE,
   normaliseCoverSize
 } from '../../../shared/constants';
-import { evictCache, hashPath, uniqueId, findSiblingVideo, isEnoent } from './cover-cache-helpers';
+import { evictCache, findSiblingVideo, isEnoent } from './cover-cache-helpers';
 import { clearDirContents } from '../../utils/clear-dir';
-import { runCommand } from '../../utils/exec';
-import { resolveBin } from '../../binaries';
 import { logger } from '../../../shared/logger';
-import { readCoverMap, scheduleCoverMapWrite, writeCoverMap } from './cover-map';
+import { writeCoverMap } from './cover-map';
 import { SizedMap } from '../../utils/sized-map';
+import {
+  PERSISTENT_COVER_DIR,
+  getPersistentCover,
+  getPersistentEntry,
+  savePersistentCover,
+  savePersistentEntry
+} from './cover-persistent';
+import { extractEmbeddedCover, extractVideoFrame, resizeCoverDataUrl } from './cover-extract';
+
+export { getTempDir, PERSISTENT_COVER_DIR, initCoverCache } from './cover-persistent';
 
 export { getStore } from './cover-store';
 export { COVER_CACHE_MAP_KEY } from './cover-map';
-
-export function getTempDir(): string {
-  return join(os.tmpdir(), 'onda-covers');
-}
 
 interface CachedCover {
   result: { type: 'video' | 'image' | null; data: string | null };
@@ -128,73 +131,6 @@ export function deleteCachedDuration(filePath: string): void {
   durationCache.delete(filePath);
 }
 
-export const PERSISTENT_COVER_DIR = join(getTempDir(), 'persistent');
-
-async function getPersistentEntry(
-  mapKey: string,
-  sourcePath: string
-): Promise<{ type: 'video' | 'image' | null; data: string | null } | null> {
-  try {
-    const cacheMap = await readCoverMap();
-    const entry = cacheMap[mapKey];
-    if (!entry) return null;
-
-    const s = await stat(sourcePath).catch(() => null);
-    if (!s || s.mtimeMs > entry.mtime) {
-      delete cacheMap[mapKey];
-      await writeCoverMap(cacheMap);
-      return null;
-    }
-
-    const cachePath = join(PERSISTENT_COVER_DIR, entry.cacheFile);
-    const buf = await readFile(cachePath).catch(() => null);
-    if (!buf) return null;
-
-    const isJpeg = entry.cacheFile.endsWith('.jpg');
-    const dataUrl = isJpeg
-      ? `data:image/jpeg;base64,${buf.toString('base64')}`
-      : `data:image/png;base64,${buf.toString('base64')}`;
-    return { type: 'image', data: dataUrl };
-  } catch (e) {
-    logger.warn('cover', `getPersistentCover failed for ${mapKey}`, e);
-    return null;
-  }
-}
-
-async function getPersistentCover(
-  filePath: string
-): Promise<{ type: 'video' | 'image' | null; data: string | null } | null> {
-  return getPersistentEntry(filePath, filePath);
-}
-
-async function savePersistentEntry(
-  mapKey: string,
-  binary: Buffer,
-  ext: string,
-  sourcePath: string
-): Promise<void> {
-  try {
-    await mkdir(PERSISTENT_COVER_DIR, { recursive: true });
-    const hash = hashPath(mapKey);
-    const cacheFile = `${hash}.${ext}`;
-    const cachePath = join(PERSISTENT_COVER_DIR, cacheFile);
-    await writeFile(cachePath, binary);
-
-    const cacheMap = await readCoverMap();
-    const s = await stat(sourcePath).catch(() => null);
-    cacheMap[mapKey] = { cacheFile, mtime: s?.mtimeMs ?? Date.now() };
-    // Debounce: mapa rośnie z biblioteką, więc pełna serializacja po każdej
-    // okładce była O(n²) przy pierwszym przeglądaniu dużej kolekcji.
-    scheduleCoverMapWrite(cacheMap);
-  } catch (e) {
-    logger.warn('cover', `savePersistentCover failed for ${mapKey}`, e);
-  }
-}
-
-async function savePersistentCover(filePath: string, binary: Buffer, ext: string): Promise<void> {
-  return savePersistentEntry(filePath, binary, ext, filePath);
-}
-
 async function extractAudioCover(filePath: string): Promise<string | null> {
   try {
     const { parseFile } = await loadMusicMetadata();
@@ -234,62 +170,6 @@ async function extractAudioCover(filePath: string): Promise<string | null> {
   return extractEmbeddedCover(filePath);
 }
 
-async function extractVideoFrame(filePath: string, time = '00:00:00.5'): Promise<string | null> {
-  try {
-    const ffmpeg = (await resolveBin('ffmpeg')) || 'ffmpeg';
-    await mkdir(getTempDir(), { recursive: true });
-    const outPath = join(getTempDir(), `frame_${uniqueId()}.jpg`);
-    await runCommand(
-      ffmpeg,
-      [
-        '-v',
-        'quiet',
-        '-ss',
-        time,
-        '-i',
-        filePath,
-        '-vframes',
-        '1',
-        '-q:v',
-        '2',
-        '-update',
-        '1',
-        outPath,
-        '-y'
-      ],
-      { timeout: 15000 }
-    );
-    const buf = await readFile(outPath);
-    await unlink(outPath).catch(() => {
-      /* best-effort */
-    });
-    return `data:image/jpeg;base64,${buf.toString('base64')}`;
-  } catch (e) {
-    logger.warn('cover', `extractVideoFrame failed for ${filePath}`, e);
-    return null;
-  }
-}
-
-async function extractEmbeddedCover(filePath: string): Promise<string | null> {
-  try {
-    const ffmpeg = (await resolveBin('ffmpeg')) || 'ffmpeg';
-    await mkdir(getTempDir(), { recursive: true });
-    const outPath = join(getTempDir(), `cover_${uniqueId()}.jpg`);
-    await runCommand(
-      ffmpeg,
-      ['-v', 'quiet', '-i', filePath, '-vframes', '1', '-q:v', '2', '-update', '1', outPath, '-y'],
-      { timeout: 15000 }
-    );
-    const buf = await readFile(outPath);
-    await unlink(outPath).catch(() => {
-      /* best-effort */
-    });
-    return `data:image/jpeg;base64,${buf.toString('base64')}`;
-  } catch {
-    return null;
-  }
-}
-
 function waitForCoverLock(filePath: string): Promise<void> {
   return new Promise<void>((resolve) => {
     coverCacheLocks.get(filePath)?.push(resolve);
@@ -312,25 +192,6 @@ function rememberMissing(filePath: string): void {
   missingCache.set(filePath, Date.now());
   while (missingCache.size > MISSING_MAX) {
     missingCache.delete(missingCache.keys().next().value as string);
-  }
-}
-
-async function resizeCoverDataUrl(
-  dataUrl: string,
-  size: number,
-  filePath: string
-): Promise<string | null> {
-  try {
-    const sharp = await loadSharp();
-    const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    const buf = await sharp(Buffer.from(base64, 'base64'))
-      .resize(size, size, { fit: 'cover', position: 'centre', withoutEnlargement: true })
-      .jpeg({ quality: 85 })
-      .toBuffer();
-    return `data:image/jpeg;base64,${buf.toString('base64')}`;
-  } catch (e) {
-    logger.warn('cover', `cover resize failed for ${filePath}`, e);
-    return null;
   }
 }
 
@@ -588,37 +449,5 @@ export async function clearCoverCache(): Promise<{ removed: number; bytesFreed: 
   } catch (e) {
     logger.warn('cover', 'clearCoverCache failed', e);
     return { removed: 0, bytesFreed: 0 };
-  }
-}
-
-// Wersja trwałego cache. v3: okładki audio są kadrowane do kwadratu
-// (`fit: cover`), bo stare wpisy 500×281 z 16:9 rozciągały się na kwadratowych
-// kafelkach. v2 czyściło wpisy sprzed zwracania ścieżki towarzyszącego wideo.
-// Cache jest wyłącznie optymalizacją — po wyczyszczeniu odbuduje się sam.
-const COVER_CACHE_VERSION_KEY = '__v3_square_cover__';
-
-/**
- * Jednorazowa migracja trwałego cache okładek. Musi być wywołana jawnie przy
- * starcie aplikacji (po gotowości store) — nigdy jako efekt uboczny importu,
- * który kiedyś usuwał pliki tylko dlatego, że moduł został zaimportowany.
- */
-export async function initCoverCache(): Promise<void> {
-  try {
-    const cacheMap = await readCoverMap();
-    if (cacheMap[COVER_CACHE_VERSION_KEY]) return; // already cleaned
-    const { readdir, rm } = await import('fs/promises');
-    const entries = await readdir(PERSISTENT_COVER_DIR).catch(() => [] as string[]);
-    for (const entry of entries) {
-      if (entry === '.' || entry === '..') continue;
-      await rm(join(PERSISTENT_COVER_DIR, entry), { force: true }).catch(() => {
-        /* best-effort */
-      });
-    }
-    await writeCoverMap({
-      [COVER_CACHE_VERSION_KEY]: { cacheFile: '', mtime: Date.now() }
-    });
-    logger.info('cover', 'persistent cover cache cleared for square cover migration');
-  } catch (e) {
-    logger.warn('cover', 'stale cache cleanup failed', e);
   }
 }
