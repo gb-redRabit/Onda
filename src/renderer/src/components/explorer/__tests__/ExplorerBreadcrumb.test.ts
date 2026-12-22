@@ -62,7 +62,8 @@ beforeEach(() => {
     goForward: vi.fn(),
     goUp: vi.fn(),
     navigateTo: vi.fn(),
-    loadFiles: vi.fn()
+    loadFiles: vi.fn(),
+    applyTransfer: vi.fn()
   });
   state.settings = { explorer: reactive({ confirmBeforeMove: false }) };
   state.segments = [
@@ -202,14 +203,22 @@ describe('dropping files', () => {
   it('moves files by default and refreshes the explorer', async () => {
     setup();
     const dt = { getData: vi.fn(() => 'a\nb') };
+    state.invoke.mockResolvedValueOnce([
+      { from: 'a', to: 'C:\\Music\\a', item: { path: 'C:\\Music\\a', name: 'a' } }
+    ]);
 
     crumb(1).element.dispatchEvent(drag('drop', { dataTransfer: dt }));
     await flush();
 
     expect(dt.getData).toHaveBeenCalledWith('text/plain');
+    const changes = [{ from: 'a', to: 'C:\\Music\\a', item: { path: 'C:\\Music\\a', name: 'a' } }];
     expect(state.invoke).toHaveBeenCalledWith('fs:move', ['a', 'b'], 'C:\\Music');
-    expect(state.explorer.loadFiles).toHaveBeenCalledWith('C:\\Music');
-    expect(state.send).toHaveBeenCalledWith('explorer:refreshAll');
+    expect(state.explorer.applyTransfer).toHaveBeenCalledWith(changes, 'move');
+    expect(state.explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['a'],
+      upserted: [changes[0].item]
+    });
     expect(crumb(1).classes()).not.toContain('ring-2');
   });
 

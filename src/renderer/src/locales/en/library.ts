@@ -227,6 +227,7 @@ export default {
     openInTerminal: 'Open in terminal',
     copyPath: 'Copy path',
     rename: 'Rename',
+    renameError: 'Could not rename the item',
     openImage: 'Open image',
     openWithDefaultApp: 'Open with default app',
     tools: 'Tools',

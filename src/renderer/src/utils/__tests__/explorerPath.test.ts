@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTabLabel, isDrivePath, parentPath } from '../explorerPath';
+import { extensionOf, formatTabLabel, isDrivePath, parentPath } from '../explorerPath';
 
 describe('isDrivePath', () => {
   it('recognizes empty and drive-root paths', () => {
@@ -36,6 +36,14 @@ describe('parentPath', () => {
     expect(parentPath('/foo/bar/baz')).toBe('/foo/bar');
     expect(parentPath('\\foo')).toBe('');
     expect(parentPath('folder')).toBe('');
+  });
+});
+
+describe('extensionOf', () => {
+  it('returns a lowercase extension with a dot and ignores dotless names', () => {
+    expect(extensionOf('Song.MP3')).toBe('.mp3');
+    expect(extensionOf('archive.tar.gz')).toBe('.gz');
+    expect(extensionOf('README')).toBe('');
   });
 });
 

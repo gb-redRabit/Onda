@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n';
 import { FolderOpen, FileText, X } from '@lucide/vue';
 import { logger } from '@shared/logger';
 import { formatFileSize } from '@renderer/utils/formatters';
+import { joinPath } from '@renderer/utils/path';
+import { parentPath } from '@renderer/utils/explorerPath';
 import type { FileItem } from '@renderer/types/explorer';
 import { useUIStore } from '@renderer/stores/ui';
 
@@ -29,7 +31,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  renamed: [];
+  renamed: [{ oldPath: string; newPath: string; name: string }];
 }>();
 
 const propertiesData = ref<PropertiesData | null>(null);
@@ -65,8 +67,14 @@ function closeProperties() {
 async function applyProperties() {
   const newName = propertiesName.value.trim();
   if (newName && newName !== props.item.name) {
-    await window.api?.invoke('media:renameFile', props.item.path, newName);
-    emit('renamed');
+    const result = (await window.api?.invoke('media:renameFile', props.item.path, newName)) as
+      { success: boolean; error?: string; newPath?: string } | undefined;
+    if (!result?.success) {
+      ui.notify('error', t('explorer.renameError'), result?.error);
+      return;
+    }
+    const newPath = result.newPath || joinPath(parentPath(props.item.path), newName);
+    emit('renamed', { oldPath: props.item.path, newPath, name: newName });
   }
   closeProperties();
 }

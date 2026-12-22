@@ -240,6 +240,110 @@ describe('explorer IPC', () => {
   });
 });
 
+describe('explorer change broadcast', () => {
+  it('sanitizes and forwards incremental changes to all explorer surfaces', () => {
+    const extra = createWindow();
+    const dead = createWindow();
+    dead.destroyed = true;
+    deps.getExplorerWindows.mockReturnValue([extra, dead]);
+
+    state.listeners.get('explorer:changed')!(
+      {},
+      {
+        removed: ['C:/a', '', 42, 'x'.repeat(4097)],
+        upserted: [
+          {
+            name: 'a.mp3',
+            path: 'C:/a',
+            isDirectory: false,
+            size: 1,
+            modifiedAt: 2,
+            createdAt: 3,
+            extension: '.mp3',
+            mimeType: 'audio/mpeg',
+            thumbnail: 'thumb'
+          },
+          {
+            name: 'b',
+            path: 'C:/b',
+            isDirectory: true,
+            size: 0,
+            modifiedAt: 0,
+            createdAt: 0
+          },
+          { name: 'bad', path: '', isDirectory: false, size: 1, modifiedAt: 2, createdAt: 3 },
+          { name: 'bad2', path: 'C:/x', isDirectory: 'no', size: 1, modifiedAt: 2, createdAt: 3 },
+          null,
+          42
+        ]
+      }
+    );
+
+    const expected = {
+      removed: ['C:/a'],
+      upserted: [
+        {
+          name: 'a.mp3',
+          path: 'C:/a',
+          isDirectory: false,
+          size: 1,
+          modifiedAt: 2,
+          createdAt: 3,
+          extension: '.mp3',
+          mimeType: 'audio/mpeg',
+          thumbnail: 'thumb'
+        },
+        {
+          name: 'b',
+          path: 'C:/b',
+          isDirectory: true,
+          size: 0,
+          modifiedAt: 0,
+          createdAt: 0
+        }
+      ]
+    };
+    expect(win.webContents.send).toHaveBeenCalledWith('explorer:changes', expected);
+    expect(extra.webContents.send).toHaveBeenCalledWith('explorer:changes', expected);
+    expect(dead.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it('ignores malformed or empty change payloads', () => {
+    const listener = state.listeners.get('explorer:changed')!;
+    listener({}, null);
+    listener({}, 42);
+    listener({}, 'text');
+    listener({}, { removed: 'x', upserted: 'y' });
+    listener({}, { removed: [42], upserted: [null, { name: 'a' }] });
+    listener({}, { removed: [], upserted: [] });
+
+    expect(win.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it('skips destroyed targets but still reaches remaining windows', () => {
+    const extra = createWindow();
+    state.main = null;
+    deps.getExplorerWindows.mockReturnValue([extra, win]);
+    win.destroyed = true;
+
+    state.listeners.get('explorer:changed')!({}, { removed: ['C:/a'] });
+
+    expect(win.webContents.send).not.toHaveBeenCalled();
+    expect(extra.webContents.send).toHaveBeenCalledWith('explorer:changes', {
+      removed: ['C:/a'],
+      upserted: []
+    });
+  });
+
+  it('skips the explorer list when the main window is the only surface', () => {
+    const extra = createWindow();
+    state.main = null;
+    deps.getExplorerWindows.mockReturnValue([extra]);
+    state.listeners.get('explorer:refreshAll')!();
+    expect(extra.webContents.send).toHaveBeenCalledWith('explorer:refresh');
+  });
+});
+
 describe('window appearance IPC', () => {
   it('rejects an unknown background material', () => {
     setPlatform('win32');

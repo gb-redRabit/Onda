@@ -1,6 +1,6 @@
 import { readdir, stat, lstat, unlink, rm, copyFile, cp, rename, realpath } from 'fs/promises';
 import { join, basename } from 'path';
-import { stripDuplicateSuffix, fileHash, uniqueDestPath } from './fs-utils';
+import { stripDuplicateSuffix, fileHash, uniqueDestPath, getFileItem } from './fs-utils';
 import { isSafeAbsolutePath, isSafeStringArray } from '../../utils/validate';
 import {
   isProtectedDestructivePath,
@@ -11,6 +11,7 @@ import {
 } from '../../path-policy';
 import { isProtectedAppDataPath } from '../../utils/app-data';
 import { logger } from '../../../shared/logger';
+import type { FsTransferChange } from '../../../shared/types/explorer';
 
 // `fs:findDuplicates` hash'uje pliki-kandydatów. Przypadek użycia explorera to
 // folder mediów, więc te limity są znacznie powyżej normalnej biblioteki i istnieją
@@ -169,22 +170,33 @@ export async function validateTransferArgs(
   return { sources, destination };
 }
 
+async function describeTransfer(from: string, to: string): Promise<FsTransferChange | null> {
+  try {
+    const stats = await stat(to);
+    return { from, to, item: getFileItem(to, stats, basename(to)) };
+  } catch (e) {
+    logger.warn('fs', `transfer metadata failed for ${to}`, e);
+    return null;
+  }
+}
+
 /** Przenosi pliki/katalogi (rename z fallbackiem copy+delete) do `destination`. */
 export async function moveItems(
   paths: unknown,
   destination: unknown,
   extraRoots: readonly string[] = []
-): Promise<void> {
+): Promise<FsTransferChange[]> {
   const args = await validateTransferArgs(paths, destination, 'move', extraRoots);
-  if (!args) return;
+  const changes: FsTransferChange[] = [];
+  if (!args) return changes;
   for (const src of args.sources) {
     try {
       const name = basename(src);
       const dest = await uniqueDestPath(join(args.destination, name));
-      if (src.toLowerCase() === dest.toLowerCase()) {
-        continue;
-      }
+      if (src.toLowerCase() === dest.toLowerCase()) continue;
       await rename(src, dest);
+      const change = await describeTransfer(src, dest);
+      if (change) changes.push(change);
     } catch {
       try {
         const name = basename(src);
@@ -197,11 +209,14 @@ export async function moveItems(
           await copyFile(src, dest);
           await unlink(src);
         }
+        const change = await describeTransfer(src, dest);
+        if (change) changes.push(change);
       } catch (err2) {
         logger.error('fs', `fs:move failed for ${src}`, err2);
       }
     }
   }
+  return changes;
 }
 
 /** Kopiuje pliki/katalogi do `destination`. */
@@ -209,9 +224,10 @@ export async function copyItems(
   paths: unknown,
   destination: unknown,
   extraRoots: readonly string[] = []
-): Promise<void> {
+): Promise<FsTransferChange[]> {
   const args = await validateTransferArgs(paths, destination, 'copy', extraRoots);
-  if (!args) return;
+  const changes: FsTransferChange[] = [];
+  if (!args) return changes;
   for (const src of args.sources) {
     try {
       const name = basename(src);
@@ -222,8 +238,11 @@ export async function copyItems(
       } else {
         await copyFile(src, dest);
       }
+      const change = await describeTransfer(src, dest);
+      if (change) changes.push(change);
     } catch (err) {
       logger.error('fs', `fs:copy failed for ${src}`, err);
     }
   }
+  return changes;
 }

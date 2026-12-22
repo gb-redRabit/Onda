@@ -5,6 +5,7 @@ import { useExplorerStore } from '@renderer/stores/explorer';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { useI18n } from 'vue-i18n';
 import { buildSegments } from './segments';
+import { applyExplorerTransfer } from '@renderer/utils/explorerSync';
 
 const explorer = useExplorerStore();
 const settings = useSettingsStore();
@@ -56,10 +57,16 @@ async function onDrop(e: DragEvent, targetPath: string) {
     );
     if (!ok) return;
   }
-  const method = ctrl ? 'fs:copy' : 'fs:move';
-  await window.api?.invoke(method, paths, targetPath);
-  explorer.loadFiles(explorer.currentPath);
-  window.api?.send('explorer:refreshAll');
+  const mode = ctrl ? 'copy' : 'move';
+  const changes = await window.api?.invoke(
+    mode === 'copy' ? 'fs:copy' : 'fs:move',
+    paths,
+    targetPath
+  );
+  applyExplorerTransfer(explorer, changes, mode, () => {
+    explorer.loadFiles(explorer.currentPath);
+    window.api?.send('explorer:refreshAll');
+  });
 }
 </script>
 

@@ -1,4 +1,5 @@
 import { ipcMain, BrowserWindow } from 'electron';
+import type { ExplorerChangeSet, FileItem } from '../../shared/types/explorer';
 import { handleIpc } from '../ipc/typed-handle';
 import type { PipManager } from '../pip/pip-manager';
 import type { AudioPipManager } from '../pip/audio-pip-manager';
@@ -113,6 +114,56 @@ function rememberWindowMaterial(win: BrowserWindow, material: WindowBackgroundMa
   });
 }
 
+function sanitizeFileItem(raw: unknown): FileItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  if (
+    typeof item.name !== 'string' ||
+    typeof item.path !== 'string' ||
+    typeof item.isDirectory !== 'boolean' ||
+    typeof item.size !== 'number' ||
+    typeof item.modifiedAt !== 'number' ||
+    typeof item.createdAt !== 'number' ||
+    !item.path ||
+    item.path.length > 4096
+  ) {
+    return null;
+  }
+  const clean: FileItem = {
+    name: item.name.slice(0, 1024),
+    path: item.path,
+    isDirectory: item.isDirectory,
+    size: item.size,
+    modifiedAt: item.modifiedAt,
+    createdAt: item.createdAt
+  };
+  if (typeof item.extension === 'string') clean.extension = item.extension.slice(0, 64);
+  if (typeof item.mimeType === 'string') clean.mimeType = item.mimeType.slice(0, 256);
+  if (typeof item.thumbnail === 'string') clean.thumbnail = item.thumbnail.slice(0, 4096);
+  return clean;
+}
+
+function sanitizeExplorerChanges(raw: unknown): ExplorerChangeSet | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const input = raw as Record<string, unknown>;
+  const removed = Array.isArray(input.removed)
+    ? input.removed
+        .filter(
+          (path): path is string =>
+            typeof path === 'string' && path.length > 0 && path.length <= 4096
+        )
+        .slice(0, 2000)
+    : [];
+  const upserted = Array.isArray(input.upserted)
+    ? input.upserted
+        .map(sanitizeFileItem)
+        .filter((item): item is FileItem => item !== null)
+        .slice(0, 2000)
+    : [];
+  if (removed.length === 0 && upserted.length === 0) return null;
+  return { removed, upserted };
+}
+
 export function registerWindowHandlers(context: {
   getMainWindow: () => BrowserWindow | null;
   preFullscreenBounds: { current: Electron.Rectangle | null };
@@ -166,14 +217,23 @@ export function registerWindowHandlers(context: {
     }
   });
 
-  ipcMain.on('explorer:refreshAll', () => {
+  const sendToExplorerSurfaces = (channel: string, ...args: unknown[]): void => {
     const mainWindow = getMainWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('explorer:refresh');
+      mainWindow.webContents.send(channel, ...args);
     }
     for (const w of getExplorerWindows()) {
-      if (!w.isDestroyed()) w.webContents.send('explorer:refresh');
+      if (!w.isDestroyed()) w.webContents.send(channel, ...args);
     }
+  };
+
+  ipcMain.on('explorer:refreshAll', () => {
+    sendToExplorerSurfaces('explorer:refresh');
+  });
+
+  ipcMain.on('explorer:changed', (_event, raw: unknown) => {
+    const changes = sanitizeExplorerChanges(raw);
+    if (changes) sendToExplorerSurfaces('explorer:changes', changes);
   });
 
   handleIpc('app:setBackgroundMaterial', (event, material: string) => {

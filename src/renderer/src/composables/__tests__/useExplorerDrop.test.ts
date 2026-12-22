@@ -6,12 +6,13 @@ const h = vi.hoisted(() => ({
   handleTabDrop: vi.fn(async () => false),
   explorer: {
     currentPath: 'D:/current',
-    loadFiles: vi.fn()
+    loadFiles: vi.fn(),
+    applyTransfer: vi.fn()
   },
   settings: {
     explorer: { confirmBeforeMove: true }
   },
-  invoke: vi.fn(async () => undefined),
+  invoke: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined),
   send: vi.fn()
 }));
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   h.handleTabDrop.mockResolvedValue(false);
   h.explorer.currentPath = 'D:/current';
   h.explorer.loadFiles.mockReset();
+  h.explorer.applyTransfer.mockReset();
   h.settings.explorer.confirmBeforeMove = true;
   h.invoke.mockReset();
   h.invoke.mockResolvedValue(undefined);
@@ -129,6 +131,11 @@ describe('drop', () => {
   });
 
   it('asks for confirmation and moves into the hovered folder', async () => {
+    const changes = [
+      { from: 'D:/a.mp3', to: 'D:/target/a.mp3', item: { path: 'D:/target/a.mp3', name: 'a.mp3' } },
+      { from: 'D:/b.mp3', to: 'D:/target/b.mp3', item: { path: 'D:/target/b.mp3', name: 'b.mp3' } }
+    ];
+    h.invoke.mockResolvedValueOnce(changes);
     const drop = useExplorerDrop(h.explorer as never, h.settings as never, showConfirm);
     drop.hoveredFolderPath.value = 'D:/target';
     const e = event({ dataTransfer: dataTransfer('D:/a.mp3\nD:/b.mp3') });
@@ -138,8 +145,12 @@ describe('drop', () => {
     expect(h.t).toHaveBeenCalledWith('explorer.moveConfirm', { n: 2, dir: 'D:/target' });
     expect(showConfirm).toHaveBeenCalledWith('explorer.moveConfirm');
     expect(h.invoke).toHaveBeenCalledWith('fs:move', ['D:/a.mp3', 'D:/b.mp3'], 'D:/target');
-    expect(h.explorer.loadFiles).toHaveBeenCalledWith('D:/current');
-    expect(h.send).toHaveBeenCalledWith('explorer:refreshAll');
+    expect(h.explorer.applyTransfer).toHaveBeenCalledWith(changes, 'move');
+    expect(h.explorer.loadFiles).not.toHaveBeenCalled();
+    expect(h.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['D:/a.mp3', 'D:/b.mp3'],
+      upserted: [changes[0].item, changes[1].item]
+    });
     expect(drop.hoveredFolderPath.value).toBeNull();
   });
 

@@ -3,6 +3,7 @@ import { ref, watch, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Copy, X, Check, Trash2, FileText } from '@lucide/vue';
 import { useExplorerStore } from '@renderer/stores/explorer';
+import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
 import Loader from '@renderer/components/layout/Loader.vue';
 
 interface DupGroup {
@@ -87,10 +88,28 @@ async function deleteSelectedDuplicates() {
   if (paths.length === 0) return;
   const ok = await showConfirm(t('explorer.duplicatesDeleteConfirm', { n: paths.length }));
   if (!ok) return;
-  await Promise.all(paths.map((p) => window.api?.invoke('fs:delete', p)));
-  dupSelected.value = new Set();
-  await runDuplicatesScan();
-  explorer.loadFiles(explorer.currentPath);
+  const results = await Promise.all(
+    paths.map(async (path) => ({
+      path,
+      ok: await window.api?.invoke('fs:delete', path)
+    }))
+  );
+  const deleted = new Set(
+    results.filter((result) => result.ok === true).map((result) => result.path)
+  );
+  if (deleted.size === 0) return;
+  const failed = new Set(paths.filter((path) => !deleted.has(path)));
+  // Usuwamy tylko skasowane pliki z lokalnych grup — bez ponownego skanowania
+  // katalogu i bez przeładowania listy Eksploratora.
+  dupGroups.value = dupGroups.value
+    .map((group) => ({
+      ...group,
+      duplicates: group.duplicates.filter((dup) => !deleted.has(dup))
+    }))
+    .filter((group) => group.duplicates.length > 0);
+  dupSelected.value = failed;
+  explorer.removeFiles([...deleted]);
+  notifyExplorerChanges({ removed: [...deleted] });
 }
 
 function basenameOf(p: string): string {

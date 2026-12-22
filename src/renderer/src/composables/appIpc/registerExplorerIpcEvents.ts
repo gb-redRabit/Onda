@@ -15,6 +15,10 @@ export function registerExplorerIpcEvents(route: RouteLocationNormalizedLoaded):
     const explorerStore = useExplorerStore();
     explorerStore.loadFiles(explorerStore.currentPath);
   });
+  listen('explorer:changes', (payload: unknown) => {
+    const explorerStore = useExplorerStore();
+    explorerStore.applyRemoteChanges?.(payload as never);
+  });
   listen('explorer:remove-tab', (path: unknown) => {
     if (typeof path !== 'string') return;
     claimTabDrag(path);

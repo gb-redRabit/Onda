@@ -300,6 +300,7 @@ export const ALLOWED_INVOKE_CHANNELS: ReadonlySet<string> = new Set([
 
 export const ALLOWED_SEND_CHANNELS: ReadonlySet<string> = new Set([
   'explorer:refreshAll',
+  'explorer:changed',
   'app:session-handoff-ready',
   'plugins:shutdown-done',
   'audio-pip:vizData',
@@ -378,6 +379,7 @@ export const ALLOWED_RECEIVE_CHANNELS: ReadonlySet<string> = new Set([
   'open-files',
   'explorer:add-tab',
   'explorer:refresh',
+  'explorer:changes',
   'explorer:remove-tab',
   'imageViewer:files',
   'compact:hidden',

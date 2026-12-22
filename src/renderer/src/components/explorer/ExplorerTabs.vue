@@ -14,6 +14,7 @@ import {
 import { encodeTabPayload, parseTabPayload, handleTabDrop } from '@renderer/utils/explorerTabDrop';
 import { getDroppedFilePaths } from '@renderer/utils/fileDrag';
 import { getCachedWindowId, getWindowId } from '@renderer/utils/windowId';
+import { applyExplorerTransfer } from '@renderer/utils/explorerSync';
 
 const explorer = useExplorerStore();
 const settings = useSettingsStore();
@@ -161,11 +162,17 @@ async function onTabDrop(e: DragEvent, idx: number) {
     );
     if (!ok) return;
   }
-  const method = ctrl ? 'fs:copy' : 'fs:move';
-  await window.api?.invoke(method, paths, targetPath);
-  explorer.loadFiles(targetPath);
-  explorer.switchTab(idx);
-  window.api?.send('explorer:refreshAll');
+  const mode = ctrl ? 'copy' : 'move';
+  const changes = await window.api?.invoke(
+    mode === 'copy' ? 'fs:copy' : 'fs:move',
+    paths,
+    targetPath
+  );
+  applyExplorerTransfer(explorer, changes, mode, () => {
+    explorer.loadFiles(explorer.currentPath);
+    window.api?.send('explorer:refreshAll');
+  });
+  if (idx !== explorer.activeTabIndex) explorer.switchTab(idx);
 }
 </script>
 

@@ -64,7 +64,8 @@ beforeEach(() => {
   state.explorer = reactive({
     currentPath: 'C:/Users/me/Desktop',
     navigateTo: vi.fn(),
-    loadFiles: vi.fn()
+    loadFiles: vi.fn(),
+    applyTransfer: vi.fn()
   });
   state.library = reactive({ folders: ['C:/Music', 'D:\\Library', 'E:/'] });
   state.settings = reactive({ explorer: { confirmBeforeMove: false } });
@@ -79,6 +80,7 @@ beforeEach(() => {
       return Promise.resolve(arg === 'desktop' ? 'C:/Users/me/Desktop' : 'C:/Users/me/Downloads');
     }
     if (channel === 'fs:getDriveUsage') return Promise.resolve(drives);
+    if (channel === 'fs:move' || channel === 'fs:copy') return Promise.resolve([]);
     return Promise.resolve(true);
   });
   (window as { api?: unknown }).api = { invoke: state.invoke, send: state.send };
@@ -294,9 +296,33 @@ describe('drag and drop', () => {
     const folder = folderButtons()[1];
     const dt = dataTransfer('C:/a.mp3\nC:/b.mp3');
 
+    const changes = [
+      {
+        from: 'C:/a.mp3',
+        to: 'D:\\Library\\a.mp3',
+        item: { path: 'D:\\Library\\a.mp3', name: 'a.mp3' }
+      }
+    ];
+    state.invoke.mockImplementationOnce(async () => changes);
     await folder.trigger('drop', { dataTransfer: dt, ctrlKey: false });
     expect(state.showConfirm).not.toHaveBeenCalled();
     expect(state.invoke).toHaveBeenCalledWith('fs:move', ['C:/a.mp3', 'C:/b.mp3'], 'D:\\Library');
+    expect(state.explorer.applyTransfer).toHaveBeenCalledWith(changes, 'move');
+    expect(state.explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['C:/a.mp3'],
+      upserted: [changes[0].item]
+    });
+  });
+
+  it('reloads and refreshes other windows when the bridge returns no changes', async () => {
+    mountPane();
+    await flushPromises();
+    const folder = folderButtons()[1];
+    state.invoke.mockImplementationOnce(async () => undefined);
+
+    await folder.trigger('drop', { dataTransfer: dataTransfer('C:/a.mp3') });
+
     expect(state.explorer.loadFiles).toHaveBeenCalledWith('C:/Users/me/Desktop');
     expect(state.send).toHaveBeenCalledWith('explorer:refreshAll');
   });

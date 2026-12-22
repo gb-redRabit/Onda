@@ -227,6 +227,7 @@ export default {
     openInTerminal: 'Otwórz w terminalu',
     copyPath: 'Kopiuj ścieżkę',
     rename: 'Zmień nazwę',
+    renameError: 'Nie udało się zmienić nazwy',
     openImage: 'Otwórz obraz',
     openWithDefaultApp: 'Otwórz domyślną aplikacją',
     tools: 'Narzędzia',

@@ -149,8 +149,8 @@ beforeEach(() => {
   state.getStore.mockResolvedValue({ get: () => undefined });
   state.trashItem.mockResolvedValue(undefined);
   state.findDuplicates.mockResolvedValue([{ original: 'a', duplicates: ['b'] }]);
-  state.moveItems.mockResolvedValue(undefined);
-  state.copyItems.mockResolvedValue(undefined);
+  state.moveItems.mockResolvedValue([]);
+  state.copyItems.mockResolvedValue([]);
   state.showItemInFolder.mockResolvedValue(undefined);
   state.openTerminal.mockResolvedValue(undefined);
   state.openWithDefault.mockResolvedValue(undefined);

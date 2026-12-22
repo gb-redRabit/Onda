@@ -151,6 +151,9 @@ test.describe('explorer file operations', () => {
       await expect(page.getByTestId('explorer-duplicate-group')).toHaveCount(0, {
         timeout: 10_000
       });
+      // Lista Eksploratora aktualizuje się lokalnie (bez ponownego przeładowania).
+      await expect(page.getByTestId('explorer-item-song - Copy.mp3')).toHaveCount(0);
+      await expect(page.getByTestId('explorer-item-song.mp3')).toBeVisible();
       await expect
         .poll(() => existsSync(join(dir, 'song - Copy.mp3')), { timeout: 10_000 })
         .toBe(false);

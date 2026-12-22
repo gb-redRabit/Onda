@@ -48,6 +48,17 @@ function setup(overrides: Record<string, unknown> = {}) {
     currentPath: '/dir',
     navigateTo: vi.fn(),
     loadFiles: vi.fn(),
+    removeFiles: vi.fn(),
+    applyTransfer: vi.fn(),
+    renameFile: vi.fn((_oldPath: string, name: string, newPath: string) => ({
+      name,
+      path: newPath,
+      isDirectory: false,
+      size: 10,
+      modifiedAt: 0,
+      createdAt: 0,
+      extension: '.mp3'
+    })),
     clearSelection: vi.fn(() => selectedFiles.clear())
   };
   const fileClipboard = {
@@ -196,16 +207,34 @@ describe('deleting', () => {
     expect(showConfirm).not.toHaveBeenCalled();
   });
 
-  it('confirms a single deletion and reloads the folder', async () => {
+  it('confirms a single deletion and removes it in place', async () => {
     const { actions, explorer, showConfirm } = setup();
     explorer.selectedFiles.add('/dir/a.mp3');
     showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValue(true);
 
     await actions.deleteSelected();
 
     expect(showConfirm).toHaveBeenCalledWith(expect.stringContaining('explorer.deleteConfirm'));
     expect(state.invoke).toHaveBeenCalledWith('fs:delete', '/dir/a.mp3');
-    expect(explorer.loadFiles).toHaveBeenCalledWith('/dir');
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3']);
+    expect(explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['/dir/a.mp3'],
+      upserted: []
+    });
+  });
+
+  it('keeps files that failed to delete', async () => {
+    const { actions, explorer, showConfirm } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValue(false);
+
+    await actions.deleteSelected();
+
+    expect(explorer.removeFiles).not.toHaveBeenCalled();
+    expect(state.send).not.toHaveBeenCalled();
   });
 
   it('confirms multiple deletions and stops when canceled', async () => {
@@ -220,32 +249,112 @@ describe('deleting', () => {
     expect(state.invoke).not.toHaveBeenCalled();
 
     showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValue(true);
     await actions.deleteSelected();
     expect(state.invoke).toHaveBeenCalledTimes(2);
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3', '/dir/b.jpg']);
   });
 
   it('deletes one item after confirmation', async () => {
     const { actions, explorer, showConfirm } = setup();
     showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValue(true);
 
     await actions.deleteItem(item('a.mp3'));
 
     expect(state.invoke).toHaveBeenCalledWith('fs:delete', '/dir/a.mp3');
-    expect(explorer.loadFiles).toHaveBeenCalled();
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3']);
+    expect(explorer.loadFiles).not.toHaveBeenCalled();
   });
 });
 
 describe('renaming', () => {
+  it('keeps a single item that failed to delete', async () => {
+    const { actions, explorer, showConfirm } = setup();
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValue(false);
+
+    await actions.deleteItem(item('a.mp3'));
+
+    expect(explorer.removeFiles).not.toHaveBeenCalled();
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it('derives the renamed path when the bridge omits it', async () => {
+    const { actions, explorer, showPrompt } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showPrompt.mockResolvedValue('renamed.mp3');
+    state.invoke.mockResolvedValue({ success: true });
+
+    await actions.renameSelected();
+
+    expect(explorer.renameFile).toHaveBeenCalledWith(
+      '/dir/a.mp3',
+      'renamed.mp3',
+      '/dir/renamed.mp3'
+    );
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['/dir/a.mp3'],
+      upserted: [expect.objectContaining({ path: '/dir/renamed.mp3' })]
+    });
+  });
+
+  it('does not broadcast a rename when the item is not in the list', async () => {
+    const { actions, explorer, showPrompt } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showPrompt.mockResolvedValue('renamed.mp3');
+    state.invoke.mockResolvedValue({ success: true });
+    explorer.renameFile.mockReturnValueOnce(undefined as never);
+
+    await actions.renameSelected();
+
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it('ignores rename failures without an error message', async () => {
+    const { actions, explorer, showPrompt, ui } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showPrompt.mockResolvedValue('renamed.mp3');
+    state.invoke.mockResolvedValue(undefined);
+
+    await actions.renameSelected();
+
+    expect(explorer.renameFile).not.toHaveBeenCalled();
+    expect(ui.notify).not.toHaveBeenCalled();
+  });
+
   it('renames the selected file', async () => {
     const { actions, explorer, showPrompt } = setup();
     explorer.selectedFiles.add('/dir/a.mp3');
     showPrompt.mockResolvedValue('renamed.mp3');
+    state.invoke.mockResolvedValue({ success: true, newPath: '/dir/renamed.mp3' });
 
     await actions.renameSelected();
 
     expect(showPrompt).toHaveBeenCalledWith(expect.stringContaining('explorer.rename'), 'a.mp3');
     expect(state.invoke).toHaveBeenCalledWith('media:renameFile', '/dir/a.mp3', 'renamed.mp3');
-    expect(explorer.loadFiles).toHaveBeenCalled();
+    expect(explorer.renameFile).toHaveBeenCalledWith(
+      '/dir/a.mp3',
+      'renamed.mp3',
+      '/dir/renamed.mp3'
+    );
+    expect(explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['/dir/a.mp3'],
+      upserted: [expect.objectContaining({ path: '/dir/renamed.mp3' })]
+    });
+  });
+
+  it('reports a failed rename without touching the list', async () => {
+    const { actions, explorer, showPrompt, ui } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showPrompt.mockResolvedValue('renamed.mp3');
+    state.invoke.mockResolvedValue({ success: false, error: 'locked' });
+
+    await actions.renameSelected();
+
+    expect(ui.notify).toHaveBeenCalledWith('error', 'explorer.renameError', 'locked');
+    expect(explorer.renameFile).not.toHaveBeenCalled();
   });
 
   it('ignores missing selection and unchanged names', async () => {
@@ -273,28 +382,55 @@ describe('paste', () => {
     expect(state.invoke).not.toHaveBeenCalled();
   });
 
-  it('copies files without clearing the clipboard', async () => {
+  it('copies files in place without clearing the clipboard', async () => {
     const { actions, explorer, fileClipboard } = setup();
     fileClipboard.items = [{ path: '/x/a' }, { path: '/x/b' }];
     fileClipboard.action = 'copy';
+    const changes = [
+      { from: '/x/a', to: '/dir/a', item: { path: '/dir/a', name: 'a' } },
+      { from: '/x/b', to: '/dir/b', item: { path: '/dir/b', name: 'b' } }
+    ];
+    state.invoke.mockResolvedValue(changes);
 
     await actions.pasteClipboard();
 
     expect(state.invoke).toHaveBeenCalledWith('fs:copy', ['/x/a', '/x/b'], '/dir');
     expect(fileClipboard.clear).not.toHaveBeenCalled();
-    expect(explorer.loadFiles).toHaveBeenCalledWith('/dir');
-    expect(state.send).toHaveBeenCalledWith('explorer:refreshAll');
+    expect(explorer.applyTransfer).toHaveBeenCalledWith(changes, 'copy');
+    expect(explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: [],
+      upserted: [changes[0].item, changes[1].item]
+    });
   });
 
   it('moves files and clears the clipboard', async () => {
-    const { actions, fileClipboard } = setup();
+    const { actions, explorer, fileClipboard } = setup();
     fileClipboard.items = [{ path: '/x/a' }];
     fileClipboard.action = 'cut';
+    const changes = [{ from: '/x/a', to: '/dir/a', item: { path: '/dir/a', name: 'a' } }];
+    state.invoke.mockResolvedValue(changes);
 
     await actions.pasteClipboard();
 
     expect(state.invoke).toHaveBeenCalledWith('fs:move', ['/x/a'], '/dir');
     expect(fileClipboard.clear).toHaveBeenCalled();
+    expect(explorer.applyTransfer).toHaveBeenCalledWith(changes, 'move');
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['/x/a'],
+      upserted: [changes[0].item]
+    });
+  });
+
+  it('falls back to reloading when the bridge returns no transfer result', async () => {
+    const { actions, explorer, fileClipboard } = setup();
+    fileClipboard.items = [{ path: '/x/a' }];
+    fileClipboard.action = 'copy';
+
+    await actions.pasteClipboard();
+
+    expect(explorer.loadFiles).toHaveBeenCalledWith('/dir');
+    expect(state.send).toHaveBeenCalledWith('explorer:refreshAll');
   });
 });
 

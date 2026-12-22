@@ -319,6 +319,7 @@ export const INVOKE_CHANNELS = [
 
 export const SEND_CHANNELS = [
   'explorer:refreshAll',
+  'explorer:changed',
   'app:session-handoff-ready',
   'plugins:shutdown-done',
   'audio-pip:vizData',
@@ -397,6 +398,7 @@ export const RECEIVE_CHANNELS = [
   'open-files',
   'explorer:add-tab',
   'explorer:refresh',
+  'explorer:changes',
   'explorer:remove-tab',
   'imageViewer:files',
   'compact:hidden',

@@ -4,7 +4,11 @@ import { createI18n } from 'vue-i18n';
 import { reactive, nextTick } from 'vue';
 
 const h = vi.hoisted(() => ({
-  explorer: {} as { currentPath: string; loadFiles: (path: string) => void },
+  explorer: {} as {
+    currentPath: string;
+    loadFiles: (path: string) => void;
+    removeFiles: (paths: string[]) => void;
+  },
   invoke: vi.fn(),
   confirm: vi.fn(async () => true)
 }));
@@ -36,7 +40,11 @@ function mountPanel(open = false, options: { confirm?: boolean } = {}) {
 
 describe('ExplorerDuplicatesPanel', () => {
   beforeEach(() => {
-    h.explorer = reactive({ currentPath: '/music/a', loadFiles: vi.fn() });
+    h.explorer = reactive({
+      currentPath: '/music/a',
+      loadFiles: vi.fn(),
+      removeFiles: vi.fn()
+    });
     h.invoke.mockReset();
     h.invoke.mockResolvedValue([]);
     h.confirm.mockReset();
@@ -128,7 +136,11 @@ async function openWithGroups() {
 
 describe('ExplorerDuplicatesPanel results', () => {
   beforeEach(() => {
-    h.explorer = reactive({ currentPath: '/music/a', loadFiles: vi.fn() });
+    h.explorer = reactive({
+      currentPath: '/music/a',
+      loadFiles: vi.fn(),
+      removeFiles: vi.fn()
+    });
     h.invoke.mockReset();
     h.invoke.mockResolvedValue([]);
     h.confirm.mockReset();
@@ -204,15 +216,51 @@ describe('ExplorerDuplicatesPanel results', () => {
     expect(deleteButton.attributes('disabled')).toBeUndefined();
     expect(deleteButton.text()).toContain('explorer.duplicatesDelete');
 
-    h.invoke.mockResolvedValue([]);
+    h.invoke.mockClear();
+    h.invoke.mockImplementation(async (channel: string) => (channel === 'fs:delete' ? true : []));
     await deleteButton.trigger('click');
     await flushPromises();
 
     expect(h.confirm).toHaveBeenCalledTimes(1);
     expect(h.invoke).toHaveBeenCalledWith('fs:delete', '/music/a/dup1.mp3');
     expect(h.invoke).toHaveBeenCalledWith('fs:delete', '/music/a/dup2.mp3');
-    expect(h.invoke).toHaveBeenCalledWith('fs:findDuplicates', '/music/a');
-    expect(h.explorer.loadFiles).toHaveBeenCalledWith('/music/a');
+    expect(h.invoke).not.toHaveBeenCalledWith('fs:findDuplicates', '/music/a');
+    expect(h.explorer.removeFiles).toHaveBeenCalledWith(['/music/a/dup1.mp3', '/music/a/dup2.mp3']);
+    expect(h.explorer.loadFiles).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('explorer.duplicatesNone');
+  });
+
+  it('removes only successfully deleted duplicates and keeps failed ones selected', async () => {
+    const wrapper = await openWithGroups();
+    await wrapper.get('[data-testid="explorer-duplicates-select-all"]').trigger('click');
+    h.invoke.mockClear();
+    h.invoke.mockImplementation(async (channel: string, path?: unknown) => {
+      if (channel !== 'fs:delete') return [];
+      return path === '/music/a/dup1.mp3';
+    });
+
+    await wrapper.get('[data-testid="explorer-duplicates-delete"]').trigger('click');
+    await flushPromises();
+
+    expect(h.explorer.removeFiles).toHaveBeenCalledWith(['/music/a/dup1.mp3']);
+    expect(wrapper.text()).toContain('dup2.mp3');
+    expect(wrapper.text()).not.toContain('dup1.mp3');
+    const checkbox = wrapper.get('[data-testid="explorer-duplicate-check"]');
+    expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('keeps the panel unchanged when every deletion fails', async () => {
+    const wrapper = await openWithGroups();
+    await wrapper.get('[data-testid="explorer-duplicates-select-all"]').trigger('click');
+    h.invoke.mockClear();
+    h.invoke.mockImplementation(async (channel: string) => (channel === 'fs:delete' ? false : []));
+
+    await wrapper.get('[data-testid="explorer-duplicates-delete"]').trigger('click');
+    await flushPromises();
+
+    expect(h.explorer.removeFiles).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('dup1.mp3');
+    expect(wrapper.text()).toContain('dup2.mp3');
   });
 
   it('deletes with the built-in confirmation when no provider is installed', async () => {
@@ -222,12 +270,14 @@ describe('ExplorerDuplicatesPanel results', () => {
     await flushPromises();
     await wrapper.get('[data-testid="explorer-duplicates-select-all"]').trigger('click');
 
-    h.invoke.mockResolvedValue([]);
+    h.invoke.mockClear();
+    h.invoke.mockImplementation(async (channel: string) => (channel === 'fs:delete' ? true : []));
     await wrapper.get('[data-testid="explorer-duplicates-delete"]').trigger('click');
     await flushPromises();
 
     expect(h.invoke).toHaveBeenCalledWith('fs:delete', '/music/a/dup1.mp3');
-    expect(h.invoke).toHaveBeenCalledWith('fs:findDuplicates', '/music/a');
+    expect(h.invoke).not.toHaveBeenCalledWith('fs:findDuplicates', '/music/a');
+    expect(h.explorer.removeFiles).toHaveBeenCalledWith(['/music/a/dup1.mp3', '/music/a/dup2.mp3']);
   });
 
   it('keeps files when the confirmation is cancelled', async () => {
@@ -239,6 +289,7 @@ describe('ExplorerDuplicatesPanel results', () => {
     await flushPromises();
 
     expect(h.invoke).not.toHaveBeenCalledWith('fs:delete', expect.anything());
+    expect(h.explorer.removeFiles).not.toHaveBeenCalled();
     expect(h.explorer.loadFiles).not.toHaveBeenCalled();
   });
 
@@ -268,6 +319,7 @@ describe('ExplorerDuplicatesPanel empty deletion', () => {
     await flushPromises();
 
     expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.explorer.removeFiles).not.toHaveBeenCalled();
     expect(h.explorer.loadFiles).not.toHaveBeenCalled();
   });
 });

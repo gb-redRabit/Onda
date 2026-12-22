@@ -22,6 +22,7 @@ import { useUIStore } from '@renderer/stores/ui';
 import { usePromptDialog } from '@renderer/composables/usePromptDialog';
 import { useAlwaysOnTop } from '@renderer/composables/useAlwaysOnTop';
 import { handleTabDrop } from '@renderer/utils/explorerTabDrop';
+import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
 import { IMAGE_EXTS } from '@shared/constants';
 import ExplorerNavPane from '@renderer/components/explorer/ExplorerNavPane.vue';
 import ExplorerToolbar from '@renderer/components/explorer/ExplorerToolbar.vue';
@@ -173,8 +174,11 @@ function openProperties(item: FileItem) {
   propertiesItem.value = item;
 }
 
-function onPropertiesRenamed() {
-  explorer.loadFiles(explorer.currentPath);
+function onPropertiesRenamed(change: { oldPath: string; newPath: string; name: string }) {
+  const updated = explorer.renameFile(change.oldPath, change.name, change.newPath);
+  if (updated) {
+    notifyExplorerChanges({ removed: [change.oldPath], upserted: [updated] });
+  }
 }
 
 const actions = useExplorerActions({
@@ -197,7 +201,9 @@ async function createNewFolder() {
   if (!name || !name.trim()) return;
   const path = joinPath(explorer.currentPath, name.trim());
   const ok = await window.api?.invoke('fs:mkdir', path);
-  if (ok) explorer.loadFiles(explorer.currentPath);
+  if (!ok) return;
+  const item = explorer.addDirectory(path, name.trim());
+  if (item) notifyExplorerChanges({ upserted: [item] });
 }
 
 async function openInWindow() {

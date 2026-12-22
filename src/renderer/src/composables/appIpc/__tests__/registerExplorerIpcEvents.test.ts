@@ -35,7 +35,8 @@ beforeEach(() => {
     currentPath: 'D:/current',
     tabs: [{ path: 'D:/a' }, { path: 'D:/b' }],
     closeTab: vi.fn(),
-    navigateTo: vi.fn()
+    navigateTo: vi.fn(),
+    applyRemoteChanges: vi.fn()
   };
   h.claimTabDrag.mockClear();
   h.listen.mockClear();
@@ -51,6 +52,7 @@ describe('registerExplorerIpcEvents', () => {
     expect(h.listen.mock.calls.map(([name]) => name)).toEqual([
       'explorer:add-tab',
       'explorer:refresh',
+      'explorer:changes',
       'explorer:remove-tab'
     ]);
     expect(dispose).toBe(h.dispose);
@@ -66,6 +68,13 @@ describe('registerExplorerIpcEvents', () => {
 
     expect(h.store.addTab).toHaveBeenCalledTimes(1);
     expect(h.store.addTab).toHaveBeenCalledWith('D:/new');
+  });
+
+  it('applies incremental changes from other windows', () => {
+    registerExplorerIpcEvents(route('home'));
+    const changes = { removed: ['D:/old'], upserted: [] };
+    handler('explorer:changes')(changes);
+    expect(h.store.applyRemoteChanges).toHaveBeenCalledWith(changes);
   });
 
   it('reloads the current path on refresh', () => {

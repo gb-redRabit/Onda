@@ -19,3 +19,9 @@ export function parentPath(p: string): string {
 export function formatTabLabel(path: string): string {
   return path ? path.split(/[\\/]/).filter(Boolean).pop() || path : '';
 }
+
+/** Rozszerzenie z kropką (jak `path.extname`), małymi literami. */
+export function extensionOf(name: string): string {
+  const index = name.lastIndexOf('.');
+  return index >= 0 ? name.slice(index).toLowerCase() : '';
+}

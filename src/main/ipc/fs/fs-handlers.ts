@@ -301,17 +301,17 @@ export function registerFsHandlers(): void {
   handleIpc('fs:move', async (_event, paths: unknown, destination: unknown) => {
     if (touchesAppData(paths) || touchesAppData(destination)) {
       logger.warn('fs', 'move rejected app data target');
-      return;
+      return [];
     }
-    await moveItems(paths, destination, destructiveRoots());
+    return moveItems(paths, destination, destructiveRoots());
   });
 
   handleIpc('fs:copy', async (_event, paths: unknown, destination: unknown) => {
     if (touchesAppData(paths) || touchesAppData(destination)) {
       logger.warn('fs', 'copy rejected app data target');
-      return;
+      return [];
     }
-    await copyItems(paths, destination, destructiveRoots());
+    return copyItems(paths, destination, destructiveRoots());
   });
 
   handleIpc('fs:findDuplicates', async (_event, directory: unknown) => {

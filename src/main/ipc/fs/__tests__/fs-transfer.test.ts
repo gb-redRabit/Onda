@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   stripDuplicateSuffix: vi.fn(),
   fileHash: vi.fn(),
   uniqueDestPath: vi.fn(),
+  getFileItem: vi.fn(),
   isSafeAbsolutePath: vi.fn(),
   isSafeStringArray: vi.fn(),
   isProtectedDestructivePath: vi.fn(),
@@ -41,7 +42,8 @@ vi.mock('fs/promises', () => ({
 vi.mock('../fs-utils', () => ({
   stripDuplicateSuffix: state.stripDuplicateSuffix,
   fileHash: state.fileHash,
-  uniqueDestPath: state.uniqueDestPath
+  uniqueDestPath: state.uniqueDestPath,
+  getFileItem: state.getFileItem
 }));
 vi.mock('../../../utils/validate', () => ({
   isSafeAbsolutePath: state.isSafeAbsolutePath,
@@ -87,6 +89,7 @@ beforeEach(() => {
     state.stripDuplicateSuffix,
     state.fileHash,
     state.uniqueDestPath,
+    state.getFileItem,
     state.isSafeAbsolutePath,
     state.isSafeStringArray,
     state.isProtectedDestructivePath,
@@ -106,6 +109,15 @@ beforeEach(() => {
   state.parentOf.mockReturnValue('');
   state.stripDuplicateSuffix.mockImplementation((name: string) => name);
   state.uniqueDestPath.mockImplementation(async (path: string) => path);
+  state.getFileItem.mockImplementation((path: string, stats: { size?: number }) => ({
+    name: path.split(/[\\/]/).pop() || path,
+    path,
+    isDirectory: false,
+    size: stats.size ?? 0,
+    modifiedAt: 0,
+    createdAt: 0,
+    extension: ''
+  }));
   state.fileHash.mockResolvedValue('hash');
   state.stat.mockResolvedValue(fileStats());
   state.lstat.mockResolvedValue(fileStats());
@@ -346,10 +358,14 @@ describe('validateTransferArgs', () => {
 describe('moveItems', () => {
   it('renames each source and skips same destinations', async () => {
     state.uniqueDestPath.mockImplementation(async (path: string) => path);
-    await moveItems(['C:/a', 'C:/b'], 'C:/dst');
+    const changes = await moveItems(['C:/a', 'C:/b'], 'C:/dst');
 
     expect(state.rename).toHaveBeenCalledWith('C:/a', join('C:/dst', 'a'));
     expect(state.rename).toHaveBeenCalledWith('C:/b', join('C:/dst', 'b'));
+    expect(changes.map((change) => [change.from, change.to])).toEqual([
+      ['C:/a', join('C:/dst', 'a')],
+      ['C:/b', join('C:/dst', 'b')]
+    ]);
   });
 
   it('skips case-insensitive identical destinations', async () => {
@@ -388,6 +404,19 @@ describe('moveItems', () => {
     );
   });
 
+  it('skips change metadata when the destination disappears', async () => {
+    state.stat.mockRejectedValueOnce(new Error('gone'));
+
+    const changes = await moveItems(['C:/a'], 'C:/dst');
+
+    expect(changes).toEqual([]);
+    expect(state.warn).toHaveBeenCalledWith(
+      'fs',
+      `transfer metadata failed for ${join('C:/dst', 'a')}`,
+      expect.any(Error)
+    );
+  });
+
   it('does nothing for rejected arguments', async () => {
     state.isSafeStringArray.mockReturnValue(false);
     await moveItems(null, 'C:/dst');
@@ -399,10 +428,11 @@ describe('copyItems', () => {
   it('copies directories and files', async () => {
     state.lstat.mockResolvedValueOnce(dirStats()).mockResolvedValueOnce(fileStats());
 
-    await copyItems(['C:/dir', 'C:/file.txt'], 'C:/dst');
+    const changes = await copyItems(['C:/dir', 'C:/file.txt'], 'C:/dst');
 
     expect(state.cp).toHaveBeenCalledWith('C:/dir', join('C:/dst', 'dir'), { recursive: true });
     expect(state.copyFile).toHaveBeenCalledWith('C:/file.txt', join('C:/dst', 'file.txt'));
+    expect(changes).toHaveLength(2);
   });
 
   it('logs copy failures and skips rejected arguments', async () => {

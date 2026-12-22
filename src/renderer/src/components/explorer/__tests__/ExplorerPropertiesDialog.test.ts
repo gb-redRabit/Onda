@@ -74,7 +74,7 @@ beforeEach(() => {
   h.overlay.mockReset();
   h.guard = null;
   h.invoke.mockReset();
-  h.invoke.mockImplementation(async (channel: string) => {
+  h.invoke.mockImplementation(async (channel: string, ...args: unknown[]) => {
     if (channel === 'fs:getProperties') {
       return {
         name: 'Music',
@@ -88,6 +88,10 @@ beforeEach(() => {
         dirCount: 2,
         fileCount: 3
       };
+    }
+    if (channel === 'media:renameFile') {
+      const newName = args[1] as string;
+      return { success: true, newPath: `D:/music/${newName}` };
     }
     return undefined;
   });
@@ -167,8 +171,30 @@ describe('renaming', () => {
     await settle();
 
     expect(h.invoke).toHaveBeenCalledWith('media:renameFile', 'D:/music/song.mp3', 'new name.mp3');
-    expect(wrapper!.emitted('renamed')).toHaveLength(1);
+    expect(wrapper!.emitted('renamed')).toEqual([
+      [{ oldPath: 'D:/music/song.mp3', newPath: 'D:/music/new name.mp3', name: 'new name.mp3' }]
+    ]);
     expect(wrapper!.emitted('close')).toHaveLength(1);
+  });
+
+  it('reports a failed rename and keeps the dialog open', async () => {
+    h.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:getProperties') return null;
+      if (channel === 'media:renameFile') return { success: false, error: 'locked' };
+      return undefined;
+    });
+    setup();
+    await settle();
+    await wrapper!.get('input').setValue('new name.mp3');
+    await wrapper!
+      .findAll('button')
+      .find((button) => button.text() === 'common.ok')!
+      .trigger('click');
+    await settle();
+
+    expect(h.notify).toHaveBeenCalledWith('error', 'explorer.renameError', 'locked');
+    expect(wrapper!.emitted('renamed')).toBeUndefined();
+    expect(wrapper!.emitted('close')).toBeUndefined();
   });
 
   it('closes without renaming when the name is unchanged', async () => {
@@ -190,6 +216,26 @@ describe('renaming', () => {
     expect(wrapper!.emitted('close')).toHaveLength(1);
   });
 
+  it('derives the new path when the bridge omits it', async () => {
+    h.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:getProperties') return null;
+      if (channel === 'media:renameFile') return { success: true };
+      return undefined;
+    });
+    setup();
+    await settle();
+    await wrapper!.get('input').setValue('renamed.mp3');
+    await wrapper!
+      .findAll('button')
+      .find((button) => button.text() === 'common.ok')!
+      .trigger('click');
+    await settle();
+
+    expect(wrapper!.emitted('renamed')).toEqual([
+      [{ oldPath: 'D:/music/song.mp3', newPath: 'D:/music/renamed.mp3', name: 'renamed.mp3' }]
+    ]);
+  });
+
   it('applies on Enter in the name field', async () => {
     setup();
     await settle();
@@ -199,7 +245,9 @@ describe('renaming', () => {
     await settle();
 
     expect(h.invoke).toHaveBeenCalledWith('media:renameFile', 'D:/music/song.mp3', 'renamed.mp3');
-    expect(wrapper!.emitted('renamed')).toHaveLength(1);
+    expect(wrapper!.emitted('renamed')).toEqual([
+      [{ oldPath: 'D:/music/song.mp3', newPath: 'D:/music/renamed.mp3', name: 'renamed.mp3' }]
+    ]);
   });
 });
 

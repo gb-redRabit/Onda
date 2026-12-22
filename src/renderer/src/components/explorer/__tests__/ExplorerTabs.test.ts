@@ -110,7 +110,8 @@ beforeEach(() => {
     addTab: vi.fn(),
     navigateTo: vi.fn(),
     reorderTab: vi.fn(),
-    loadFiles: vi.fn()
+    loadFiles: vi.fn(),
+    applyTransfer: vi.fn()
   });
   state.settings = reactive({ explorer: { confirmBeforeMove: false } });
   state.route = reactive({ name: 'main' });
@@ -405,6 +406,14 @@ describe('drops', () => {
   });
 
   it('copies dropped files after confirmation', async () => {
+    const changes = [
+      {
+        from: 'C:\\file.mp3',
+        to: 'C:\\two\\file.mp3',
+        item: { path: 'C:\\two\\file.mp3', name: 'file.mp3' }
+      }
+    ];
+    state.invoke.mockResolvedValueOnce(changes);
     state.getDroppedFilePaths.mockReturnValue(['C:\\file.mp3']);
     state.settings.explorer.confirmBeforeMove = true;
     mountTabs();
@@ -419,9 +428,13 @@ describe('drops', () => {
     });
     await vi.waitFor(() => expect(state.invoke).toHaveBeenCalled());
     expect(state.invoke).toHaveBeenCalledWith('fs:copy', ['C:\\file.mp3'], 'C:\\two');
-    expect(state.explorer.loadFiles).toHaveBeenCalledWith('C:\\two');
+    expect(state.explorer.applyTransfer).toHaveBeenCalledWith(changes, 'copy');
+    expect(state.explorer.loadFiles).not.toHaveBeenCalled();
     expect(state.explorer.switchTab).toHaveBeenCalledWith(1);
-    expect(state.send).toHaveBeenCalledWith('explorer:refreshAll');
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: [],
+      upserted: [changes[0].item]
+    });
   });
 
   it('moves files and stops when confirmation is declined', async () => {

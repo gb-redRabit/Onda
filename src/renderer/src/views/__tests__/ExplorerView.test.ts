@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   handleTabDrop: vi.fn(),
   reveal: vi.fn(),
   invoke: vi.fn(),
+  send: vi.fn(),
   grantMediaAccess: vi.fn()
 }));
 
@@ -177,6 +178,7 @@ beforeEach(() => {
   state.reveal.mockReset();
   state.invoke.mockReset();
   state.invoke.mockResolvedValue(true);
+  state.send.mockReset();
   state.grantMediaAccess.mockReset();
   state.grantMediaAccess.mockResolvedValue(undefined);
   state.ui = { notify: vi.fn() };
@@ -188,6 +190,26 @@ beforeEach(() => {
     sortedFiles: [],
     addTab: vi.fn(),
     loadFiles: vi.fn().mockResolvedValue(undefined),
+    removeFiles: vi.fn(),
+    applyTransfer: vi.fn(),
+    addDirectory: vi.fn((path: string, name: string) => ({
+      name,
+      path,
+      isDirectory: true,
+      size: 0,
+      modifiedAt: 0,
+      createdAt: 0,
+      extension: ''
+    })),
+    renameFile: vi.fn((_oldPath: string, name: string, newPath: string) => ({
+      name,
+      path: newPath,
+      isDirectory: false,
+      size: 1,
+      modifiedAt: 0,
+      createdAt: 0,
+      extension: '.mp3'
+    })),
     navigateTo: vi.fn(),
     prevViewMode: vi.fn(),
     nextViewMode: vi.fn()
@@ -212,7 +234,8 @@ beforeEach(() => {
   };
   (window as { api?: unknown }).api = {
     invoke: state.invoke,
-    grantMediaAccess: state.grantMediaAccess
+    grantMediaAccess: state.grantMediaAccess,
+    send: state.send
   };
 });
 
@@ -344,7 +367,12 @@ describe('toolbar actions', () => {
 
     expect(state.showPrompt).toHaveBeenCalledWith('explorer.newFolder');
     expect(state.invoke).toHaveBeenCalledWith('fs:mkdir', 'C:/dir/New Folder');
-    expect(state.explorer.loadFiles).toHaveBeenCalledWith('C:/dir');
+    expect(state.explorer.addDirectory).toHaveBeenCalledWith('C:/dir/New Folder', 'New Folder');
+    expect(state.explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: [],
+      upserted: [expect.objectContaining({ name: 'New Folder', path: 'C:/dir/New Folder' })]
+    });
   });
 
   it('skips folder creation for empty names or failed invokes', async () => {
@@ -359,6 +387,7 @@ describe('toolbar actions', () => {
     await button('explorer-new-folder').trigger('click');
     await Promise.resolve();
     expect(state.invoke).toHaveBeenCalledWith('fs:mkdir', 'C:/dir/Folder');
+    expect(state.explorer.addDirectory).not.toHaveBeenCalled();
     expect(state.explorer.loadFiles).not.toHaveBeenCalled();
   });
 
@@ -446,13 +475,27 @@ describe('details pane', () => {
     expect(wrapper!.find('[data-testid="properties"]').exists()).toBe(false);
   });
 
-  it('reloads files after the properties dialog renames an item', async () => {
+  it('renames an item in place after the properties dialog succeeds', async () => {
     localStorage.setItem('onda-explorer-details', '1');
     await mountView();
     wrapper!.findComponent({ name: 'explorer-details' }).vm.$emit('properties', file());
     await flushAsync();
-    wrapper!.findComponent({ name: 'explorer-properties' }).vm.$emit('renamed');
-    expect(state.explorer.loadFiles).toHaveBeenCalledWith('C:/dir');
+    wrapper!.findComponent({ name: 'explorer-properties' }).vm.$emit('renamed', {
+      oldPath: 'C:/dir/file.mp3',
+      newPath: 'C:/dir/renamed.mp3',
+      name: 'renamed.mp3'
+    });
+
+    expect(state.explorer.renameFile).toHaveBeenCalledWith(
+      'C:/dir/file.mp3',
+      'renamed.mp3',
+      'C:/dir/renamed.mp3'
+    );
+    expect(state.explorer.loadFiles).not.toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith('explorer:changed', {
+      removed: ['C:/dir/file.mp3'],
+      upserted: [expect.objectContaining({ path: 'C:/dir/renamed.mp3' })]
+    });
   });
 });
 

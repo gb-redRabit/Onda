@@ -57,7 +57,7 @@ describe('registerAppIpc', () => {
     const deps = makeDeps();
     const cleanup = registerAppIpc(deps);
 
-    // Kompozycja czterech domen: media (7), PiP (4), eksplorator (3), system (2).
+    // Kompozycja czterech domen: media (7), PiP (4), eksplorator (4), system (2).
     expect([...handlers.keys()]).toEqual(
       expect.arrayContaining([
         'media:playPause',
@@ -73,17 +73,18 @@ describe('registerAppIpc', () => {
         'pip:restore',
         'explorer:add-tab',
         'explorer:refresh',
+        'explorer:changes',
         'explorer:remove-tab',
         'open-files',
         'providers:limit'
       ])
     );
-    expect(handlers.size).toBe(16);
+    expect(handlers.size).toBe(17);
 
     handlers.get('media:playPause')!();
     expect(deps.player.togglePlay).toHaveBeenCalledTimes(1);
 
     cleanup();
-    expect(unsubscribe).toHaveBeenCalledTimes(16);
+    expect(unsubscribe).toHaveBeenCalledTimes(17);
   });
 });

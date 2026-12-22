@@ -8,6 +8,9 @@ import { IMAGE_EXTS, AUDIO_EXTS, VIDEO_EXTS } from '@shared/constants';
 import type { FileItem } from '@renderer/types/explorer';
 import type { MediaFile } from '@renderer/types/media';
 import { buildMediaFile } from '@renderer/utils/explorerMedia';
+import { notifyExplorerChanges, applyExplorerTransfer } from '@renderer/utils/explorerSync';
+import { joinPath } from '@renderer/utils/path';
+import { parentPath } from '@renderer/utils/explorerPath';
 import { logger } from '@shared/logger';
 import type { useRouter } from 'vue-router';
 
@@ -80,15 +83,27 @@ export function useExplorerActions(ctx: ExplorerActionsCtx) {
         : t('explorer.deleteMultipleConfirm', { count: items.length });
     const ok = await ctx.showConfirm(msg);
     if (!ok) return;
-    await Promise.all(items.map((f) => window.api?.invoke('fs:delete', f.path)));
-    explorer.loadFiles(explorer.currentPath);
+    const results = await Promise.all(
+      items.map(async (f) => ({
+        path: f.path,
+        ok: await window.api?.invoke('fs:delete', f.path)
+      }))
+    );
+    const deleted = results.filter((result) => result.ok === true).map((result) => result.path);
+    if (deleted.length > 0) {
+      explorer.removeFiles(deleted);
+      notifyExplorerChanges({ removed: deleted });
+    }
   }
 
   async function deleteItem(item: FileItem) {
     const ok = await ctx.showConfirm(t('explorer.deleteConfirm', { name: item.name }));
     if (!ok) return;
-    await window.api?.invoke('fs:delete', item.path);
-    explorer.loadFiles(explorer.currentPath);
+    const deleted = await window.api?.invoke('fs:delete', item.path);
+    if (deleted === true) {
+      explorer.removeFiles([item.path]);
+      notifyExplorerChanges({ removed: [item.path] });
+    }
   }
 
   async function renameSelected() {
@@ -99,9 +114,18 @@ export function useExplorerActions(ctx: ExplorerActionsCtx) {
 
   async function renameItem(item: FileItem) {
     const newName = await ctx.showPrompt(t('explorer.rename') + ':', item.name);
-    if (newName && newName !== item.name) {
-      await window.api?.invoke('media:renameFile', item.path, newName);
-      explorer.loadFiles(explorer.currentPath);
+    if (!newName || newName.trim() === '' || newName === item.name) return;
+    const result = (await window.api?.invoke('media:renameFile', item.path, newName)) as
+      { success: boolean; error?: string; newPath?: string } | undefined;
+    if (result?.success) {
+      const trimmed = newName.trim();
+      const newPath = result.newPath || joinPath(parentPath(item.path), trimmed);
+      const updated = explorer.renameFile(item.path, trimmed, newPath);
+      if (updated) {
+        notifyExplorerChanges({ removed: [item.path], upserted: [updated] });
+      }
+    } else if (result?.error) {
+      ctx.ui.notify('error', t('explorer.renameError'), result.error);
     }
   }
 
@@ -129,14 +153,15 @@ export function useExplorerActions(ctx: ExplorerActionsCtx) {
     if (!explorer.currentPath) return;
     const paths = fileClipboard.items.map((i) => i.path);
     const dest = explorer.currentPath;
-    if (fileClipboard.action === 'copy') {
-      await window.api?.invoke('fs:copy', paths, dest);
-    } else {
-      await window.api?.invoke('fs:move', paths, dest);
+    const mode: 'copy' | 'move' = fileClipboard.action === 'copy' ? 'copy' : 'move';
+    const changes = await window.api?.invoke(mode === 'copy' ? 'fs:copy' : 'fs:move', paths, dest);
+    if (mode === 'move') {
       fileClipboard.clear();
     }
-    explorer.loadFiles(dest);
-    window.api?.send('explorer:refreshAll');
+    applyExplorerTransfer(explorer, changes, mode, () => {
+      explorer.loadFiles(dest);
+      window.api?.send('explorer:refreshAll');
+    });
   }
 
   function onKeydown(e: KeyboardEvent) {

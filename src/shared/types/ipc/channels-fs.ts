@@ -1,6 +1,9 @@
 import type { IpcFileItem, OpenFileOptions } from './media';
+import type { ExplorerChangeSet, FsTransferChange } from '../explorer';
 
 // Kanały systemu plików, dialogów i powłoki (wydzielone z byłego `channels-system.ts`).
+export type { ExplorerChangeSet, FsTransferChange };
+
 export interface FsChannels {
   'fs:getDrives': { args: []; result: IpcFileItem[] };
   'fs:getDriveUsage': {
@@ -13,8 +16,8 @@ export interface FsChannels {
   };
   'fs:mkdir': { args: [dirPath: string]; result: boolean };
   'fs:delete': { args: [filePath: string]; result: boolean };
-  'fs:move': { args: [paths: string[], destination: string]; result: void };
-  'fs:copy': { args: [paths: string[], destination: string]; result: void };
+  'fs:move': { args: [paths: string[], destination: string]; result: FsTransferChange[] };
+  'fs:copy': { args: [paths: string[], destination: string]; result: FsTransferChange[] };
   'fs:findDuplicates': {
     args: [directory: string];
     result: { original: string; duplicates: string[] }[];

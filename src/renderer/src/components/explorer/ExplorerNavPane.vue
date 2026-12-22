@@ -6,6 +6,7 @@ import { useExplorerStore } from '@renderer/stores/explorer';
 import { useLibraryStore } from '@renderer/stores/library';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { formatFileSize } from '@renderer/utils/formatters';
+import { applyExplorerTransfer } from '@renderer/utils/explorerSync';
 
 defineProps<{ overlay?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
@@ -130,10 +131,12 @@ async function onNavDrop(e: DragEvent, path: string) {
     const ok = await showConfirm(t(key, { n: paths.length, dir: path.split('\\').pop() || path }));
     if (!ok) return;
   }
-  const method = ctrl ? 'fs:copy' : 'fs:move';
-  await window.api?.invoke(method, paths, path);
-  explorer.loadFiles(explorer.currentPath);
-  window.api?.send('explorer:refreshAll');
+  const mode = ctrl ? 'copy' : 'move';
+  const changes = await window.api?.invoke(mode === 'copy' ? 'fs:copy' : 'fs:move', paths, path);
+  applyExplorerTransfer(explorer, changes, mode, () => {
+    explorer.loadFiles(explorer.currentPath);
+    window.api?.send('explorer:refreshAll');
+  });
 }
 </script>
 

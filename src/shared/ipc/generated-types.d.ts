@@ -299,6 +299,7 @@ export type IpcInvokeChannel =
 
 export type IpcSendChannel =
   | 'explorer:refreshAll'
+  | 'explorer:changed'
   | 'app:session-handoff-ready'
   | 'plugins:shutdown-done'
   | 'audio-pip:vizData'
@@ -376,6 +377,7 @@ export type IpcReceiveChannel =
   | 'open-files'
   | 'explorer:add-tab'
   | 'explorer:refresh'
+  | 'explorer:changes'
   | 'explorer:remove-tab'
   | 'imageViewer:files'
   | 'compact:hidden'

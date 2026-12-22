@@ -4,6 +4,7 @@ import { useExplorerStore } from '@renderer/stores/explorer';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { getDroppedFilePaths } from '@renderer/utils/fileDrag';
 import { handleTabDrop } from '@renderer/utils/explorerTabDrop';
+import { applyExplorerTransfer } from '@renderer/utils/explorerSync';
 
 export function useExplorerDrop(
   explorer: ReturnType<typeof useExplorerStore>,
@@ -52,10 +53,16 @@ export function useExplorerDrop(
       );
       if (!ok) return;
     }
-    const method = ctrl ? 'fs:copy' : 'fs:move';
-    await window.api?.invoke(method, paths, targetDir);
-    explorer.loadFiles(explorer.currentPath);
-    window.api?.send('explorer:refreshAll');
+    const mode = ctrl ? 'copy' : 'move';
+    const changes = await window.api?.invoke(
+      mode === 'copy' ? 'fs:copy' : 'fs:move',
+      paths,
+      targetDir
+    );
+    applyExplorerTransfer(explorer, changes, mode, () => {
+      explorer.loadFiles(explorer.currentPath);
+      window.api?.send('explorer:refreshAll');
+    });
   }
 
   return {

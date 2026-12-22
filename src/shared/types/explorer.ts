@@ -10,6 +10,19 @@ export interface FileItem {
   thumbnail?: string;
 }
 
+/** Wynik operacji przenoszenia/kopiowania pliku wraz z metadanymi celu. */
+export interface FsTransferChange {
+  from: string;
+  to: string;
+  item: FileItem;
+}
+
+/** Zbiór zmian przekazywany między oknami Eksploratora (bez pełnego przeładowania). */
+export interface ExplorerChangeSet {
+  removed?: string[];
+  upserted?: FileItem[];
+}
+
 export type ViewMode = 'extraSmall' | 'small' | 'medium' | 'large' | 'extraLarge' | 'details';
 export type SortBy = 'name' | 'size' | 'modified' | 'type';
 export type SortOrder = 'asc' | 'desc';
