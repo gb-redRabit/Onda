@@ -289,6 +289,34 @@ describe('handleStreamProxy upstream', () => {
     expect(res.status).toBe(502);
   });
 
+  it('settles a bad-status body when the upstream is aborted or closed', async () => {
+    const aborted = upstream({ statusCode: 500 });
+    const closed = upstream({ statusCode: 500 });
+    const ok = upstream({ statusCode: 200, headers: {} });
+    state.upstreams = [aborted, closed, ok];
+    const res = makeResponse();
+
+    const pending = handleStreamProxy(makeRequest(), res, 'https://cdn.example/a');
+    await vi.waitFor(
+      () => {
+        if (aborted.listenerCount('aborted') < 1) throw new Error('aborted listener missing');
+      },
+      { timeout: 2000, interval: 5 }
+    );
+    aborted.emit('aborted');
+    await vi.waitFor(
+      () => {
+        if (closed.listenerCount('close') < 1) throw new Error('close listener missing');
+      },
+      { timeout: 2000, interval: 5 }
+    );
+    closed.emit('close');
+    await pending;
+
+    expect(state.get).toHaveBeenCalledTimes(3);
+    expect(res.status).toBe(200);
+  });
+
   it('destroys the downstream response when the upstream errors mid-stream', async () => {
     const up = upstream({ statusCode: 200, headers: { 'content-type': 'audio/mpeg' } });
     state.upstreams = [up];

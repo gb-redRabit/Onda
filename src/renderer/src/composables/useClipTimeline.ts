@@ -8,7 +8,6 @@ import {
   TRACK_SPAN_PCT,
   ZOOM_LEVELS,
   buildTimelineTicks,
-  fileNameOf,
   formatTimecode as formatTimecodeOf,
   frameStripCovers as frameStripCoversOf,
   percentageOf,
@@ -148,10 +147,6 @@ export function useClipTimeline(options: ClipTimelineOptions) {
 
   function trackPct(value: number): number {
     return trackPctOf(value);
-  }
-
-  function fileName(path: string): string {
-    return fileNameOf(path);
   }
 
   function formatTimecode(seconds: number): string {
@@ -486,7 +481,6 @@ export function useClipTimeline(options: ClipTimelineOptions) {
     updateTimelineMetrics,
     onTimelineScroll,
     trackPct,
-    fileName,
     formatTimecode,
     snapTime,
     onMetadata,

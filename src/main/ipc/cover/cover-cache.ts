@@ -382,12 +382,7 @@ async function getCoverVariant(
       mtimeMs: s?.mtimeMs ?? Date.now(),
       checkedAt: Date.now()
     });
-    evictCache(
-      coverVariantCache,
-      cacheMaxSize,
-      VARIANT_CACHE_MAX_BYTES,
-      (value) => value.result.data.length
-    );
+    evictCache(coverVariantCache, cacheMaxSize, VARIANT_CACHE_MAX_BYTES);
     return result;
   })();
   coverVariantLocks.set(key, job);

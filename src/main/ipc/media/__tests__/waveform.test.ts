@@ -332,6 +332,25 @@ describe('precomputeWaveforms', () => {
     expect(loader).not.toHaveBeenCalledWith('c.mp3', expect.anything(), expect.anything());
   });
 
+  it('ignores loader failures and continues with the next file', async () => {
+    const { precomputeWaveforms } = await load();
+    const loader = vi.fn(async (filePath: string) => {
+      if (filePath === 'bad.mp3') throw new Error('ffmpeg failed');
+      return [1];
+    });
+
+    await precomputeWaveforms(
+      [
+        { path: 'bad.mp3', type: 'audio', duration: 1 },
+        { path: 'good.mp3', type: 'audio', duration: 1 }
+      ] as never,
+      undefined,
+      loader
+    );
+
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
   it('stops before the next file when the scan is aborted', async () => {
     const { precomputeWaveforms } = await load();
     const controller = new AbortController();

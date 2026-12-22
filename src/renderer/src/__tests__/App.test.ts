@@ -349,6 +349,8 @@ describe('boot', () => {
     expect(state.library.loadFromDisk).not.toHaveBeenCalled();
     expect(state.audioEngine.warmUp).not.toHaveBeenCalled();
     expect(state.session.restore).not.toHaveBeenCalled();
+    state.handlers['app:prepare-session-handoff']();
+    expect(state.send).toHaveBeenCalledWith('app:session-handoff-ready');
     expect(state.markReady).toHaveBeenCalled();
   });
 

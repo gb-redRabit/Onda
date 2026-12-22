@@ -339,6 +339,42 @@ describe('installFfmpegManaged', () => {
       );
     });
 
+    it('keeps a raw binary install when temporary cleanup fails', async () => {
+      mocks.ffmpegKind.mockReturnValue('binary');
+      mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');
+      mocks.ffmpegSha256.mockReturnValue('a'.repeat(64));
+      mocks.ffmpegProbeUrl.mockReturnValue('https://example.com/ffprobe-arm64');
+      mocks.ffmpegProbeSha256.mockReturnValue('b'.repeat(64));
+      mocks.downloadFile.mockImplementation(async (_url: string, dest: string) => {
+        writeFileSync(dest, 'binary');
+      });
+      fsState.failRm = true;
+
+      const result = await installFfmpegManaged(sender);
+
+      expect(result).toEqual({
+        success: true,
+        path: join(binDir, `ffmpeg${exe}`),
+        managed: true
+      });
+    });
+
+    it('reports a corrupted raw binary even when cleanup fails', async () => {
+      mocks.ffmpegKind.mockReturnValue('binary');
+      mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');
+      mocks.ffmpegSha256.mockReturnValue('a'.repeat(64));
+      mocks.downloadFile.mockImplementation(async (_url: string, dest: string) => {
+        writeFileSync(dest, 'bad');
+      });
+      mocks.verifyFileSha256.mockRejectedValueOnce(new Error('Checksum mismatch'));
+      fsState.failRm = true;
+
+      const result = await installFfmpegManaged(sender);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('uszkodzony');
+    });
+
     it('reports a missing pinned ffprobe for raw binaries', async () => {
       mocks.ffmpegKind.mockReturnValue('binary');
       mocks.ffmpegDownloadUrl.mockReturnValue('https://example.com/ffmpeg-arm64');

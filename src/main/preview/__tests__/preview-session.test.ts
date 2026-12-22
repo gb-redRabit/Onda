@@ -43,6 +43,7 @@ describe('installWebviewGuard', () => {
           params: Record<string, string>
         ) => void)
       | undefined;
+    let navigateListener: ((ev: { preventDefault: () => void }, url: string) => void) | undefined;
 
     h.createdListeners[0](
       {},
@@ -51,6 +52,7 @@ describe('installWebviewGuard', () => {
         setWindowOpenHandler,
         on: (ev: string, fn: typeof attachListener) => {
           if (ev === 'will-attach-webview') attachListener = fn;
+          if (ev === 'will-navigate') navigateListener = fn as never;
         }
       }
     );
@@ -73,6 +75,13 @@ describe('installWebviewGuard', () => {
     const ev2 = { preventDefault: vi.fn() };
     attachListener!(ev2, {}, { src: 'file:///C:/Windows/win.ini' });
     expect(ev2.preventDefault).toHaveBeenCalledOnce();
+
+    const allowedNav = { preventDefault: vi.fn() };
+    navigateListener!(allowedNav, 'https://player.example/watch');
+    expect(allowedNav.preventDefault).not.toHaveBeenCalled();
+    const blockedNav = { preventDefault: vi.fn() };
+    navigateListener!(blockedNav, 'file:///C:/Windows/win.ini');
+    expect(blockedNav.preventDefault).toHaveBeenCalledOnce();
   });
 
   it('blocks a different webview partition but allows the preview one', () => {

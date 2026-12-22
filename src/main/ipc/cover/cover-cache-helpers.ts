@@ -26,7 +26,7 @@ export function evictCache<T>(
       i++;
     }
   }
-  if (!maxBytes || !sizeOf) return;
+  if (!maxBytes) return;
   // `SizedMap` utrzymuje sumę na bieżąco — bez skanowania całej mapy przy każdym wpisie.
   const sized = map as Map<string, T> & { readonly totalBytes?: number };
   if (typeof sized.totalBytes === 'number') {
@@ -36,6 +36,7 @@ export function evictCache<T>(
     }
     return;
   }
+  if (!sizeOf) return;
   let total = 0;
   for (const value of map.values()) total += sizeOf(value);
   for (const [key, value] of map) {

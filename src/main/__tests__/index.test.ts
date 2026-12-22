@@ -74,6 +74,10 @@ const state = vi.hoisted(() => ({
   unregisterAll: vi.fn(),
   startWatchdog: vi.fn(),
   graceful: vi.fn(),
+  performShutdownTasks: vi.fn(
+    async (_options: { getMediaServer: () => unknown; requestPluginShutdown: () => unknown }) =>
+      undefined
+  ),
   initLocale: vi.fn(),
   setAppId: vi.fn(),
   watchShortcuts: vi.fn(),
@@ -265,7 +269,10 @@ vi.mock('../i18n-main', () => ({
     loadFailedDevHint: ' dev hint'
   })
 }));
-vi.mock('../bootstrap/shutdown', () => ({ installGracefulShutdown: state.graceful }));
+vi.mock('../bootstrap/shutdown', () => ({
+  installGracefulShutdown: state.graceful,
+  performShutdownTasks: state.performShutdownTasks
+}));
 vi.mock('../bootstrap/seed-roots', () => ({
   seedMediaServerAndSettings: async () => state.seed
 }));
@@ -694,6 +701,37 @@ describe('window modes', () => {
       restoreSessionOnce: true
     });
     expect(state.relaunch).toHaveBeenCalledWith(300, expect.any(Function));
+    const cleanup = state.relaunch.mock.calls[0][1] as () => Promise<void>;
+    await cleanup();
+    expect(state.performShutdownTasks).toHaveBeenCalledWith({
+      getMediaServer: expect.any(Function),
+      requestPluginShutdown: expect.any(Function)
+    });
+    const cleanupOptions = state.performShutdownTasks.mock.calls[0][0];
+    expect(cleanupOptions.getMediaServer()).toBe(state.server);
+  });
+
+  it('wires compact recovery when the compact window is created on demand', async () => {
+    process.env.ONDA_CORE_SHELL = '1';
+    await boot();
+
+    await state.ipcHandlers['app:setWindowMode']({}, 'compact');
+    await flush();
+    const compact = state.compactCreated[0];
+    expect(compact).toBeTruthy();
+
+    const recovery = state.recovery.mock.calls.find(
+      (call: any[]) => call[0] === compact && call[2]?.onExhausted
+    );
+    expect(recovery).toBeTruthy();
+    state.saveCompact.mockClear();
+    await recovery![2].onExhausted();
+    await flush();
+    expect(state.logger.warn).toHaveBeenCalledWith(
+      'compact',
+      'renderer recovery exhausted - opening full window'
+    );
+    expect(state.saveCompact).toHaveBeenCalledWith({ mode: 'main' });
   });
 
   it('hides the previous shell audio PiP when switching', async () => {

@@ -89,10 +89,6 @@ export function useClipExporter(options: ClipExporterOptions) {
       endSec.value - startSec.value >= 0.05
   );
 
-  function setRotation(value: string | number | undefined): void {
-    rotation.value = Number(value) as VideoClipRotation;
-  }
-
   // GIF, wyciszenie, obrót i limit rozmiaru wymagają re-enkodowania — tryb
   // "copy" nie potrafi ich obsłużyć, więc przeskakujemy na "exact".
   watch(
@@ -347,7 +343,6 @@ export function useClipExporter(options: ClipExporterOptions) {
     cancelRequested,
     clips,
     canExport,
-    setRotation,
     resetExportState,
     addClip,
     removeClip,

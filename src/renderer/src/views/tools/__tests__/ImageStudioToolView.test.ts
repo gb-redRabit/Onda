@@ -509,6 +509,7 @@ describe('crop and orientation', () => {
     await pointer('pointerdown', 200, 150);
     await pointer('pointermove', 400, 300);
     await pointer('pointerup', 400, 300);
+    await pointer('pointercancel', 400, 300);
     expect(canvasEl().getAttribute('data-annotation-count')).toBe('1');
 
     await wrapper!.get('[data-testid="image-studio-rotate-right"]').trigger('click');
@@ -651,13 +652,17 @@ describe('adjustments and output', () => {
     expect(wrapper!.text()).toContain('→ 240 px');
   });
 
-  it('applies temperature and sharpening', async () => {
+  it('applies contrast, saturation, temperature and sharpening', async () => {
+    slider('tools.imageStudioContrast').vm.$emit('update:modelValue', 150);
+    slider('tools.imageStudioSaturation').vm.$emit('update:modelValue', 140);
     slider('tools.imageStudioTemperature').vm.$emit('update:modelValue', 60);
     slider('tools.imageStudioSharpen').vm.$emit('update:modelValue', 50);
     await flush();
     await vi.advanceTimersByTimeAsync(600);
     await flush();
 
+    expect(wrapper!.text()).toContain('150');
+    expect(wrapper!.text()).toContain('140');
     expect(state.ctx.fillRect).toHaveBeenCalledWith(0, 0, 640, 480);
     expect(state.ctx.putImageData).toHaveBeenCalled();
     expect(state.imageEstimate).toHaveBeenCalled();
