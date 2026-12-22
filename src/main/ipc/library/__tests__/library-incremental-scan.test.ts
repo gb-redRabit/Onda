@@ -389,4 +389,33 @@ describe('planIncrementalScan', () => {
       planIncrementalScan(new Map([['C:/music/a.mp3', 'upsert']]), [], audioRoot, false)
     ).resolves.toBeNull();
   });
+
+  it('handles a 50k-file library by scanning only the changed path', async () => {
+    const files = Array.from({ length: 50_000 }, (_, index) =>
+      media(`C:/music/track-${index}.mp3`)
+    );
+    const data: LibraryScannedData = {
+      files,
+      folderTypes: { 'C:/music': 'audio' }
+    };
+    const changed = { ...files[12_345], size: 2 };
+    state.scanFilePaths.mockResolvedValueOnce([changed]);
+
+    const startedAt = performance.now();
+    const plan = await planIncrementalScan(
+      new Map([[changed.path, 'upsert']]),
+      ['C:/music'],
+      data,
+      false
+    );
+    const elapsed = performance.now() - startedAt;
+
+    expect(plan?.updated).toEqual([changed]);
+    expect(plan?.added).toEqual([]);
+    expect(plan?.removed).toEqual([]);
+    expect(state.scanFilePaths).toHaveBeenCalledTimes(1);
+    expect(state.scanFilePaths).toHaveBeenCalledWith([changed.path], expect.any(Map), false);
+    // Regresja wydajności: 50k wpisów nie może wymagać pełnego skanu ani kwadratowego merge'a.
+    expect(elapsed).toBeLessThan(5000);
+  });
 });

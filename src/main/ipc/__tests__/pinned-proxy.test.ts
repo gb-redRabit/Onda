@@ -109,6 +109,19 @@ describe('pipeSockets', () => {
     expect(destroyUpstream).toHaveBeenCalled();
     expect(destroyClient).toHaveBeenCalled();
   });
+
+  it('destroys the peer when either side closes', () => {
+    const client = new PassThrough();
+    const upstream = new PassThrough();
+    const destroyClient = vi.spyOn(client, 'destroy');
+    const destroyUpstream = vi.spyOn(upstream, 'destroy');
+
+    pipeSockets(client, upstream);
+    client.emit('close');
+    expect(destroyUpstream).toHaveBeenCalled();
+    upstream.emit('close');
+    expect(destroyClient).toHaveBeenCalled();
+  });
 });
 
 describe('pinned proxy', () => {
@@ -145,6 +158,34 @@ describe('pinned proxy', () => {
     socket.write(`GET /tunnel HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
     await once(socket, 'close');
     expect(received).toContain('ok:/tunnel');
+  });
+
+  it('forwards early tunnel bytes sent with the CONNECT request', async () => {
+    const { port } = await startTarget();
+    const proxy = await startProxy(true);
+    const socket = connect(proxyPort(proxy), '127.0.0.1');
+    await once(socket, 'connect');
+    let received = '';
+    socket.on('data', (chunk) => {
+      received += chunk.toString();
+    });
+    socket.write(
+      `CONNECT 127.0.0.1:${port} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n` +
+        `GET /early HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`
+    );
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('CONNECT timeout')), 3000);
+      const check = (): void => {
+        if (received.includes('ok:/early')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      socket.on('data', check);
+      check();
+    });
+    socket.destroy();
+    expect(received).toContain('200 Connection Established');
   });
 
   it('rejects private targets by default', async () => {
