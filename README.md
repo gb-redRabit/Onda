@@ -8,7 +8,7 @@
 <img src="https://img.shields.io/badge/Vue.js-3.5-4FC08D?style=flat&logo=vue.js&logoColor=white" alt="Vue 3" />
 <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
 <img src="https://img.shields.io/badge/Tailwind_CSS-4.3-38B2AC?style=flat&logo=tailwind-css&logoColor=white" alt="Tailwind CSS" />
-<img src="https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat&logo=playwright&logoColor=white" alt="Playwright" />
+<img src="https://img.shields.io/badge/Playwright-1.66-2EAD33?style=flat&logo=playwright&logoColor=white" alt="Playwright" />
 <img src="https://img.shields.io/github/v/release/gb-redRabit/Onda?style=flat&label=version&color=605dff" alt="Version" />
 
 **[⬇ Download the latest release](https://github.com/gb-redRabit/Onda/releases)**
@@ -127,8 +127,8 @@
 | -------------- | ----------------------------------------------------------- |
 | Runtime        | Electron 45 (sandbox, contextIsolation, no nodeIntegration) |
 | UI             | Vue 3.5 (Composition API, `<script setup>`)                 |
-| Language       | TypeScript 5.9 (strict)                                     |
-| Build          | electron-vite 6 + Vite 8.3                                  |
+| Language       | TypeScript 6.0 (strict)                                     |
+| Build          | electron-vite 6 + Vite 8.4                                  |
 | Styling        | Tailwind CSS 4.3 + daisyUI theme values                     |
 | State          | Pinia 4                                                     |
 | Routing        | vue-router 5 (hash history, lazy loading)                   |
@@ -138,7 +138,7 @@
 | Images         | sharp (libvips)                                             |
 | Subtitles      | jassub (WASM)                                               |
 | File watching  | chokidar                                                    |
-| Testing        | Vitest 5 + jsdom 31, Playwright 1.65 (E2E)                  |
+| Testing        | Vitest 5 + jsdom 31, Playwright 1.66 (E2E)                  |
 | Packaging      | electron-builder (NSIS / DMG / AppImage / deb / rpm)        |
 
 ### External dependencies (not bundled)
@@ -167,7 +167,7 @@ Onda/
 │  │  ├─ views/             Home, Library, Explorer, Online, Webcast, Downloads, Player, Audio, Tools, Settings, Sources
 │  │  ├─ modules/           ModuleManager + Player/Explorer/Library/Online/Home/Settings/Sources/Tools
 │  │  ├─ stores/            Pinia stores (player, library, settings, ui, online, sources …)
-│  │  ├─ composables/       ~106 reusable composables
+│  │  ├─ composables/       ~112 reusable composables
 │  │  ├─ components/        layout, library, online, webcast, downloads, player, tools, settings, audio, explorer, sources, ui, wizard …
 │  │  ├─ utils/             ~139 helpers (formatters, caches, media, search …)
 │  │  └─ locales/           en.ts / pl.ts
@@ -190,7 +190,7 @@ npm run dev
 Quality gates:
 
 ```bash
-npm test           # 12,885 unit tests (Vitest)
+npm test           # 13,000+ unit tests (Vitest)
 npm run typecheck  # tsc (main/preload) + vue-tsc (renderer)
 npm run lint       # ESLint
 npm run e2e        # Playwright + Electron (run `npm run build` first)
@@ -225,14 +225,14 @@ Onda is built to stay smooth on large libraries and slow disks.
 | **Work off the main thread**     | JASSUB subtitles run in a Web Worker (WASM); plugins are sandboxed in workers with hard CPU/message budgets.                                                                                                                |
 | **Resource safety**              | `AbortController` for cancelling scans/downloads, pinned DNS to prevent SSRF, download concurrency capped at 8, atomic queue persistence, spawn semaphore for subtitle extraction, LRU eviction for cover/thumbnail caches. |
 | **Race-free selection & search** | Request-id/token guards make stale async responses (search pagination, cover loads, module switches, library scans) no-ops.                                                                                                 |
-| **Quality gates**                | 12,885 unit tests + 119 Playwright E2E tests + lint + typecheck + IPC codegen + a11y check run on every change.                                                                                                             |
+| **Quality gates**                | 13,000+ unit tests + 120 Playwright E2E tests + lint + typecheck + IPC codegen + a11y check run on every change.                                                                                                            |
 
 ### Security
 
 Onda treats the renderer as untrusted and enforces its boundaries in the main process:
 
 - **Process isolation** — `sandbox`, `contextIsolation`, `nodeIntegration: false`, `webSecurity: true`; a single window factory applies them everywhere.
-- **IPC contract** — every channel is declared in one source of truth (`src/shared/ipc/contract.ts`), allowlisted in the preload, and verified by a compile-time guard plus tests (invoke ↔ `ipcMain.handle`, send ↔ `ipcMain.on`). The `/metrics` of the codegen: **287 invoke / 23 send / 61 receive**.
+- **IPC contract** — every channel is declared in one source of truth (`src/shared/ipc/contract.ts`), allowlisted in the preload, and verified by a compile-time guard plus tests (invoke ↔ `ipcMain.handle`, send ↔ `ipcMain.on`). The `/metrics` of the codegen: **294 invoke / 24 send / 63 receive**.
 - **Per-window IPC roles** — Core, compact, image-viewer and tool windows get their own narrow preload allowlist (usually no `send` channels at all); the Explorer keeps full file operations by design. Compromising one window no longer exposes destructive channels from another.
 - **SSRF defense** — outbound fetches resolve through a pinned-DNS guard that blocks loopback/private/metadata ranges and validates **every** redirect hop (media, sources, remote images, SoundCloud artwork).
 - **Secrets never reach the renderer** — API keys are encrypted at rest via `safeStorage`; `settings:get` returns only a masked preview, and writes merge by id so the stored secret survives round-trips.
@@ -365,8 +365,8 @@ Onda is **source-available**, not open source: you may use, modify and share it 
 | -------------- | ------------------------------------------------------------- |
 | Runtime        | Electron 45 (sandbox, contextIsolation, brak nodeIntegration) |
 | UI             | Vue 3.5 (Composition API, `<script setup>`)                   |
-| Język          | TypeScript 5.9 (strict)                                       |
-| Build          | electron-vite 6 + Vite 8.3                                    |
+| Język          | TypeScript 6.0 (strict)                                       |
+| Build          | electron-vite 6 + Vite 8.4                                    |
 | Style          | Tailwind CSS 4.3 + wartości motywu daisyUI                    |
 | Stan           | Pinia 4                                                       |
 | Routing        | vue-router 5 (hash history, lazy loading)                     |
@@ -376,7 +376,7 @@ Onda is **source-available**, not open source: you may use, modify and share it 
 | Obrazy         | sharp (libvips)                                               |
 | Napisy         | jassub (WASM)                                                 |
 | Watcher plików | chokidar                                                      |
-| Testy          | Vitest 5 + jsdom 31, Playwright 1.65 (E2E)                    |
+| Testy          | Vitest 5 + jsdom 31, Playwright 1.66 (E2E)                    |
 | Pakiety        | electron-builder (NSIS / DMG / AppImage / deb / rpm)          |
 
 ### Zależności zewnętrzne (nie-NPM)
@@ -405,7 +405,7 @@ Onda/
 │  │  ├─ views/             Home, Library, Explorer, Online, Webcast, Downloads, Player, Audio, Tools, Settings, Sources
 │  │  ├─ modules/           ModuleManager + Player/Explorer/Library/Online/Home/Settings/Sources/Tools
 │  │  ├─ stores/            store'y Pinia (player, library, settings, ui, online, sources …)
-│  │  ├─ composables/       ~106 reużywalnych composables
+│  │  ├─ composables/       ~112 reużywalnych composables
 │  │  ├─ components/        layout, library, online, webcast, downloads, player, tools, settings, audio, explorer, sources, ui, wizard …
 │  │  ├─ utils/             ~139 helperów (formattery, cache, media, wyszukiwanie …)
 │  │  └─ locales/           en.ts / pl.ts
@@ -428,7 +428,7 @@ npm run dev
 Bramki jakości:
 
 ```bash
-npm test           # 12 885 testów jednostkowych (Vitest)
+npm test           # 13 000+ testów jednostkowych (Vitest)
 npm run typecheck  # tsc (main/preload) + vue-tsc (renderer)
 npm run lint       # ESLint
 npm run e2e        # Playwright + Electron (najpierw `npm run build`)
@@ -463,14 +463,14 @@ Onda jest zaprojektowana tak, by pozostać płynna przy dużych bibliotekach i w
 | **Praca poza wątkiem głównym**                   | Napisy JASSUB w Web Workerze (WASM); wtyczki w sandboxie workera z twardymi budżetami.                                                                                                                               |
 | **Bezpieczeństwo zasobów**                       | `AbortController` do anulowania skanów/pobrań, przypięty DNS przeciw SSRF, limit współbieżności pobrań 8, atomowa persystencja kolejki, semafor spawnu przy ekstrakcji napisów, ewiction LRU cache okładek/miniatur. |
 | **Wolne od wyścigów zaznaczanie i wyszukiwanie** | Tokeny/request-id sprawiają, że przedawnione odpowiedzi (paginacja wyszukiwania, ładowanie okładek, przełączenia modułów, skany biblioteki) są no-opami.                                                             |
-| **Bramki jakości**                               | 12 885 testów jednostkowych + 119 testów E2E + lint + typecheck + check codegenu IPC + check a11y przy każdej zmianie.                                                                                               |
+| **Bramki jakości**                               | 13 000+ testów jednostkowych + 120 testów E2E + lint + typecheck + check codegenu IPC + check a11y przy każdej zmianie.                                                                                              |
 
 ### Bezpieczeństwo
 
 Onda traktuje renderer jako niezaufany i egzekwuje granice w procesie głównym:
 
 - **Izolacja procesu** — `sandbox`, `contextIsolation`, `nodeIntegration: false`, `webSecurity: true`; jedna fabryka okien stosuje to wszędzie.
-- **Kontrakt IPC** — każdy kanał zadeklarowany w jednym źródle prawdy (`src/shared/ipc/contract.ts`), na allowliście preloadu i pilnowany strażnikiem czasu kompilacji oraz testami (invoke ↔ `ipcMain.handle`, send ↔ `ipcMain.on`). Stan codegenu: **287 invoke / 23 send / 61 receive**.
+- **Kontrakt IPC** — każdy kanał zadeklarowany w jednym źródle prawdy (`src/shared/ipc/contract.ts`), na allowliście preloadu i pilnowany strażnikiem czasu kompilacji oraz testami (invoke ↔ `ipcMain.handle`, send ↔ `ipcMain.on`). Stan codegenu: **294 invoke / 24 send / 63 receive**.
 - **Role IPC per okno** — Core, compact, podgląd obrazów i okna narzędzi mają własne, wąskie allowlisty preloadu (często bez żadnego kanału `send`); Eksplorator świadomie zachowuje pełne operacje plikowe. Kompromitacja jednego okna nie daje kanałów destrukcyjnych z innego.
 - **Obrona przed SSRF** — wychodzące żądania przechodzą przez guard z przypiętym DNS, który blokuje zakresy loopback/prywatne/metadanych i waliduje **każdy** hop przekierowania (media, źródła, zdalne obrazy, okładki SoundCloud).
 - **Sekrety nie trafiają do renderera** — klucze API są szyfrowane w spoczynku przez `safeStorage`; `settings:get` zwraca tylko zamaskowany podgląd, a zapis scala po `id`, więc zapisany sekret przetrwa rundy zapisu.
