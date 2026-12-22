@@ -25,6 +25,7 @@ const controls = [];
 const withoutType = [];
 const images = [];
 const dialogs = [];
+const clickables = [];
 for (const file of walk(ROOT)) {
   const source = readFileSync(file, 'utf8');
   const rows = scanSource(source, file);
@@ -33,6 +34,7 @@ for (const file of walk(ROOT)) {
   withoutType.push(...rows.withoutType);
   images.push(...rows.images);
   dialogs.push(...rows.dialogs);
+  clickables.push(...rows.clickables);
 }
 
 let baseline = {};
@@ -92,5 +94,12 @@ const okDialogs = report(
   baseline.unnamedDialogs,
   'Dodaj `aria-label`/`aria-labelledby` do `role="dialog"`.'
 );
+const okClickables = report(
+  'klikalne elementy bez semantyki',
+  clickables,
+  baseline.clickableWithoutSemantics,
+  'Dodaj `v-activate`, `role` + `tabindex` + `@keydown`, albo użyj `<button>`.'
+);
 
-if (!okButtons || !okControls || !okTypes || !okImages || !okDialogs) process.exit(1);
+if (!okButtons || !okControls || !okTypes || !okImages || !okDialogs || !okClickables)
+  process.exit(1);

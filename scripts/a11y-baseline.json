@@ -3,5 +3,6 @@
   "unlabelledFormControls": 0,
   "buttonsWithoutType": 0,
   "imagesWithoutAlt": 0,
-  "unnamedDialogs": 0
+  "unnamedDialogs": 0,
+  "clickableWithoutSemantics": 0
 }

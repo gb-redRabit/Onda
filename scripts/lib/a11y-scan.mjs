@@ -72,6 +72,42 @@ export function buttonHasName(attrs, inner) {
   return /\s(?::|v-bind:)?title=/.test(attrs);
 }
 
+/** Elementy, ktore nie sa natywnie interaktywne, a mimo to czesto dostaja `@click`. */
+const CLICKABLE_NON_INTERACTIVE_TAGS = [
+  'div',
+  'span',
+  'li',
+  'img',
+  'section',
+  'article',
+  'tr',
+  'td',
+  'label',
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6'
+];
+
+/**
+ * Czy klikalny element nie-przyciskowy ma obsluge klawiatury/semantyke?
+ * Dozwolone sa: `v-activate` (dodaje role=button, tabindex i Enter/Spacje),
+ * wlasny `tabindex` + obsluga klawiatury, `@click.self`/`@click.stop` (backdrop
+ * lub zatrzymanie propagacji, nie akcja), role prezentacyjne/opcji w comboboxie
+ * z `aria-activedescendant` oraz jawne `@keydown`.
+ */
+export function clickableHasSemantics(attrs) {
+  if (/\bv-activate(?=[\s>]|$)/.test(attrs)) return true;
+  if (/@click\.(?:self|stop)(?=[\s=>]|$)/.test(attrs)) return true;
+  if (/@keydown(?:\.[\w-]+)*=/.test(attrs)) return true;
+  if (/\stabindex="(?!-1\b)/.test(attrs)) return true;
+  if (/\s:?role="(?:presentation|none|option)"/.test(attrs)) return true;
+  return false;
+}
+
 export function controlHasName(source, attrs, start, file) {
   // Wrappery `ui/*` i kontrolki z `v-bind="..."` dostają atrybuty (w tym
   // `aria-label`) od wywołującego — skan źródła tego nie zobaczy.
@@ -97,6 +133,7 @@ export function scanSource(source, file) {
   const withoutType = [];
   const images = [];
   const dialogs = [];
+  const clickables = [];
 
   const lineOf = (index) => template.slice(0, index).split('\n').length;
 
@@ -121,6 +158,11 @@ export function scanSource(source, file) {
     if (/aria-label=|aria-labelledby=/.test(tag.attrs)) continue;
     dialogs.push({ file, line: lineOf(tag.start) });
   }
+  for (const tag of findTags(template, CLICKABLE_NON_INTERACTIVE_TAGS)) {
+    if (!/@click(?:\.(?:[\w-]+))*(?:=|\s|$)/.test(tag.attrs)) continue;
+    if (clickableHasSemantics(tag.attrs)) continue;
+    clickables.push({ file, line: lineOf(tag.start) });
+  }
 
-  return { buttons, controls, withoutType, images, dialogs };
+  return { buttons, controls, withoutType, images, dialogs, clickables };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buttonHasName,
+  clickableHasSemantics,
   controlHasName,
   findTags,
   hasNamedImage,
@@ -106,6 +107,24 @@ describe('controlHasName', () => {
   });
 });
 
+describe('clickableHasSemantics', () => {
+  it('accepts v-activate, keyboard handlers, focusable roles and backdrops', () => {
+    expect(clickableHasSemantics(' v-activate @click="run"')).toBe(true);
+    expect(clickableHasSemantics(' role="slider" tabindex="0" @click="seek"')).toBe(true);
+    expect(clickableHasSemantics(' @keydown.enter="run" @click="run"')).toBe(true);
+    expect(clickableHasSemantics(' @click.self="close"')).toBe(true);
+    expect(clickableHasSemantics(' @click.stop')).toBe(true);
+    expect(clickableHasSemantics(' role="presentation" @click="close"')).toBe(true);
+    expect(clickableHasSemantics(' role="option" @click="run"')).toBe(true);
+  });
+
+  it('rejects clickable non-interactive elements without semantics', () => {
+    expect(clickableHasSemantics(' class="row" @click="run"')).toBe(false);
+    expect(clickableHasSemantics(' role="button" @click="run"')).toBe(false);
+    expect(clickableHasSemantics(' tabindex="-1" @click="run"')).toBe(false);
+  });
+});
+
 describe('scanSource', () => {
   const source = [
     '<script setup lang="ts">',
@@ -124,6 +143,8 @@ describe('scanSource', () => {
     '  <img src="ok.png" alt="ok">',
     '  <div role="dialog" aria-label="Settings"></div>',
     '  <div role="dialog"></div>',
+    '  <div class="row" @click="run"></div>',
+    '  <div v-activate @click="run"></div>',
     '</template>'
   ].join('\n');
 
@@ -135,7 +156,8 @@ describe('scanSource', () => {
     expect(rows.controls).toHaveLength(0);
     expect(rows.images).toHaveLength(1);
     expect(rows.dialogs).toHaveLength(1);
-    for (const row of [...rows.buttons, ...rows.images, ...rows.dialogs]) {
+    expect(rows.clickables).toHaveLength(1);
+    for (const row of [...rows.buttons, ...rows.images, ...rows.dialogs, ...rows.clickables]) {
       expect(row.file).toBe('Sample.vue');
       expect(row.line).toBeGreaterThan(0);
     }
