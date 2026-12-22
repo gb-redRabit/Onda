@@ -32,10 +32,9 @@ import { useMediaSession } from './composables/useMediaSession';
 import { useScrobbling } from './composables/useScrobbling';
 import { useToolMessages } from './composables/useToolMessages';
 import { useSessionPersistence } from './composables/useSessionPersistence';
+import { useExternalFileDrop } from './composables/useExternalFileDrop';
 import { useAlwaysOnTop } from './composables/useAlwaysOnTop';
 import { supportsViewTransitions, useViewTransitions } from './composables/useViewTransitions';
-import { openMediaFiles } from './composables/useOpenMedia';
-import { getDroppedFilePaths } from './utils/fileDrag';
 import { audioEngine } from './modules/audioEngine';
 import { markRendererBootPhase, markRendererReady } from './utils/bootMetrics';
 import { guardBootStep } from './utils/bootGuard';
@@ -81,13 +80,11 @@ const session = standaloneShell
   ? { restore: async (_router: unknown) => {}, persistNow: () => {} }
   : useSessionPersistence();
 const alwaysOnTop = useAlwaysOnTop();
+const glassOn = computed(() => (settings.appearance.glassAlpha ?? 100) < 100);
 const isWinMaximized = ref(false);
 const isNarrowLayout = ref(window.innerWidth < 1200);
 // Z View Transitions <transition> Vue jest zbędne (i dublowałoby animację).
 const pageTransitionCss = !supportsViewTransitions();
-const externalDropActive = ref(false);
-let externalDragDepth = 0;
-const glassOn = computed(() => (settings.appearance.glassAlpha ?? 100) < 100);
 let offMaximized: (() => void) | null = null;
 let offSessionHandoff: (() => void) | null = null;
 let unregisterAppIpc: (() => void) | null = null;
@@ -105,6 +102,12 @@ const isStandaloneWindow = computed(
     route.name === 'image-viewer' ||
     String(route.name ?? '').startsWith('tool-')
 );
+
+// Drag&drop z systemu jest globalny, ale okna pomocnicze mają własne strefy.
+const { active: externalDropActive } = useExternalFileDrop({
+  enabled: () => !isStandaloneWindow.value,
+  router
+});
 
 // Pin okna to ustawienie globalne, ale okna pomocnicze (eksplorator, podgląd zdjęć)
 // nie powinny dziedziczyć przypięcia głównego okna.
@@ -157,49 +160,6 @@ function migrateSplashDefault(): void {
   }
 }
 
-// Drag&drop z systemu: `types` zawiera 'Files' tylko dla plików z zewnątrz, więc
-// wewnętrzne przeciąganie w Eksploratorze nie pokazuje overlayu.
-function isExternalFileDrag(e: DragEvent): boolean {
-  return Array.from(e.dataTransfer?.types ?? []).includes('Files');
-}
-
-function onExternalDragEnter(e: DragEvent): void {
-  if (!isExternalFileDrag(e)) return;
-  externalDragDepth += 1;
-  externalDropActive.value = true;
-}
-
-function onExternalDragOver(e: DragEvent): void {
-  if (!isExternalFileDrag(e)) return;
-  if (!e.defaultPrevented) e.preventDefault();
-  // Nie nadpisuj kursora ustawionego przez strefę docelową (np. move w Eksploratorze).
-  if (e.dataTransfer && e.dataTransfer.dropEffect === 'none') {
-    e.dataTransfer.dropEffect = 'copy';
-  }
-  externalDropActive.value = true;
-}
-
-function onExternalDragLeave(): void {
-  externalDragDepth = Math.max(0, externalDragDepth - 1);
-  if (externalDragDepth === 0) externalDropActive.value = false;
-}
-
-function resetExternalDrop(): void {
-  externalDragDepth = 0;
-  externalDropActive.value = false;
-}
-
-function onExternalDrop(e: DragEvent): void {
-  if (!isExternalFileDrag(e)) return;
-  resetExternalDrop();
-  // Biblioteka, kolejka i Eksplorator obsługują własne strefy i wołają preventDefault.
-  if (e.defaultPrevented) return;
-  const paths = getDroppedFilePaths(e.dataTransfer);
-  if (paths.length === 0) return;
-  e.preventDefault();
-  void openMediaFiles(paths, router);
-}
-
 onMounted(async () => {
   // Stosowane przy każdym zdarzeniu resize (zapis do refa jest O(1), a Vue deduplikuje
   // niezmieniony boolean), żeby wąski układ nigdy nie zostawał w tyle za oknem.
@@ -207,13 +167,6 @@ onMounted(async () => {
   document.addEventListener('keydown', onGlobalKeydown);
   document.addEventListener('mousedown', onGlobalMouseDown);
   window.addEventListener('blur', onWindowBlur);
-  if (!isStandaloneWindow.value) {
-    window.addEventListener('dragenter', onExternalDragEnter);
-    window.addEventListener('dragover', onExternalDragOver);
-    window.addEventListener('dragleave', onExternalDragLeave);
-    window.addEventListener('drop', onExternalDrop);
-    window.addEventListener('dragend', resetExternalDrop);
-  }
   offMaximized =
     window.api?.on('window:maximized', (val: unknown) => {
       isWinMaximized.value = !!val;
@@ -316,11 +269,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onGlobalMouseDown);
   window.removeEventListener('blur', onWindowBlur);
   window.removeEventListener('resize', onAppResize);
-  window.removeEventListener('dragenter', onExternalDragEnter);
-  window.removeEventListener('dragover', onExternalDragOver);
-  window.removeEventListener('dragleave', onExternalDragLeave);
-  window.removeEventListener('drop', onExternalDrop);
-  window.removeEventListener('dragend', resetExternalDrop);
   offMaximized?.();
   offSessionHandoff?.();
   unregisterAppIpc?.();
