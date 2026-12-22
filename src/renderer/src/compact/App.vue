@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import {
@@ -25,6 +25,9 @@ import { useMediaSession } from '@renderer/composables/useMediaSession';
 import { useSessionPersistence } from '@renderer/composables/useSessionPersistence';
 import { useAudioPlayer } from '@renderer/composables/useAudioPlayer';
 import { useAudioPiP } from '@renderer/composables/useAudioPiP';
+import { useCompactSeek } from '@renderer/composables/useCompactSeek';
+import { useCompactShortcuts } from '@renderer/composables/useCompactShortcuts';
+import { useCompactPlaybackError } from '@renderer/composables/useCompactPlaybackError';
 import { registerMediaIpcEvents } from '@renderer/composables/appIpc/registerMediaIpcEvents';
 import { usePlayerStore } from '@renderer/stores/player';
 import { useSettingsStore } from '@renderer/stores/settings';
@@ -52,8 +55,6 @@ audioPip.setAutoShow(settings.appearance.audioPipAutoShow);
 type Tab = 'tracks' | 'queue' | 'albums';
 const tab = ref<Tab>('tracks');
 const pinned = ref(false);
-const seekEl = ref<HTMLElement | null>(null);
-const seeking = ref(false);
 const tracksRef = ref<InstanceType<typeof CompactTracks> | null>(null);
 let stopCompactHidden: (() => void) | undefined;
 let stopCompactShown: (() => void) | undefined;
@@ -98,45 +99,18 @@ function formatTime(value: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-function seekAtClientX(clientX: number): void {
-  if (duration.value <= 0) return;
-  const el = seekEl.value;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  audio.seek(ratio * duration.value);
-}
+const {
+  seekEl,
+  seeking,
+  seekBy,
+  onSeekPointerDown,
+  onSeekPointerMove,
+  onSeekPointerUp,
+  onSeekPointerCancel
+} = useCompactSeek({ audio, duration });
 
-function seekBy(seconds: number): void {
-  if (duration.value <= 0) return;
-  audio.seek(Math.max(0, Math.min(duration.value, audio.currentTime.value + seconds)));
-}
-
-function onSeekPointerDown(event: PointerEvent): void {
-  if (duration.value <= 0) return;
-  const el = event.currentTarget as HTMLElement;
-  seekEl.value = el;
-  el.setPointerCapture?.(event.pointerId);
-  el.focus();
-  seeking.value = true;
-  seekAtClientX(event.clientX);
-}
-
-function onSeekPointerMove(event: PointerEvent): void {
-  if (!seeking.value) return;
-  seekAtClientX(event.clientX);
-}
-
-function onSeekPointerUp(event: PointerEvent): void {
-  if (!seeking.value) return;
-  seekAtClientX(event.clientX);
-  seeking.value = false;
-  (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
-}
-
-function onSeekPointerCancel(): void {
-  seeking.value = false;
-}
+// Referencja szablonu (`ref="seekEl"`) nie jest liczona przez vue-tsc jako u?ycie.
+void seekEl;
 
 function setVolume(value: number): void {
   player.setVolume(Number(value));
@@ -156,59 +130,13 @@ function openMainWindow(): void {
   void window.api?.invoke('app:setWindowMode', 'main');
 }
 
-/**
- * Skróty klawiszowe compactu. Pola formularzy, przyciski i slidery zachowują
- * swoje natywne zachowanie (spacja/strzałki), żeby nie dublować akcji.
- */
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  if (el.isContentEditable) return true;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return true;
-  return el.closest('[role="slider"], [role="tab"], a') !== null;
-}
-
-async function focusSearch(): Promise<void> {
-  if (tab.value !== 'tracks') {
-    tab.value = 'tracks';
-    await nextTick();
-  }
-  tracksRef.value?.focusSearch();
-}
-
-function onKeydown(event: KeyboardEvent): void {
-  const mod = event.ctrlKey || event.metaKey;
-  if (mod && event.key.toLowerCase() === 'f') {
-    event.preventDefault();
-    void focusSearch();
-    return;
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    hideToTray();
-    return;
-  }
-  if (isInteractiveTarget(event.target)) return;
-  if (mod && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-    event.preventDefault();
-    if (event.key === 'ArrowLeft') player.prevTrack();
-    else player.nextTrack();
-    return;
-  }
-  if (event.code === 'Space') {
-    event.preventDefault();
-    player.togglePlay();
-    return;
-  }
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault();
-    seekBy(-5);
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault();
-    seekBy(5);
-  }
-}
+const { onKeydown } = useCompactShortcuts({
+  tab,
+  tracksRef,
+  player,
+  seekBy,
+  hideToTray
+});
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown);
@@ -258,32 +186,11 @@ const queueCount = computed(
 );
 const queueBadge = computed(() => (queueCount.value > 99 ? '99+' : String(queueCount.value)));
 
-const dismissedError = ref<string | null>(null);
-const playbackError = computed(() => {
-  const error = audio.error.value;
-  if (!error || dismissedError.value === error) return null;
-  if (error === 'track-failed') return t('compact.trackError');
-  if (error === 'stream-failed') return t('compact.streamError');
-  return t('compact.playbackError');
+const { playbackError, dismissError } = useCompactPlaybackError({
+  error: audio.error,
+  currentTrack: current,
+  t
 });
-
-watch(
-  () => audio.error.value,
-  (error) => {
-    if (!error) dismissedError.value = null;
-  }
-);
-
-watch(
-  () => player.currentTrack?.path,
-  () => {
-    dismissedError.value = null;
-  }
-);
-
-function dismissError(): void {
-  dismissedError.value = audio.error.value;
-}
 </script>
 
 <template>
