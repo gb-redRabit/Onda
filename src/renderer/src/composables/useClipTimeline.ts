@@ -1,12 +1,8 @@
 import { computed, nextTick, ref, type InjectionKey, type Ref } from 'vue';
 import { useVideoThumbnails } from '@renderer/composables/useVideoThumbnails';
+import { useClipTimelineZoom } from './useClipTimelineZoom';
+import { useClipTimelineDrag } from './useClipTimelineDrag';
 import {
-  FRAME_STRIP_MIN_PX,
-  MAX_ZOOM,
-  MIN_ZOOM,
-  TRACK_PAD_PCT,
-  TRACK_SPAN_PCT,
-  ZOOM_LEVELS,
   buildTimelineTicks,
   formatTimecode as formatTimecodeOf,
   frameStripCovers as frameStripCoversOf,
@@ -64,27 +60,40 @@ export function useClipTimeline(options: ClipTimelineOptions) {
   const startPct = computed(() => percentageOf(startSec.value, duration.value));
   const endPct = computed(() => percentageOf(endSec.value, duration.value));
   const currentPct = computed(() => percentageOf(currentTime.value, duration.value));
-  const zoomLabel = computed(() => {
-    const zoom = Math.round(timelineZoom.value * 100) / 100;
-    return Number.isInteger(zoom) ? String(zoom) : zoom.toFixed(1);
-  });
   const fpsLabel = computed(() =>
     Number.isInteger(videoFps.value) ? String(videoFps.value) : videoFps.value.toFixed(2)
   );
 
   const frameDuration = computed(() => 1 / Math.max(1, videoFps.value));
-  const timelineContentWidth = computed(() => (timelineWidthPx.value * TRACK_SPAN_PCT) / 100);
-  const pixelsPerSecond = computed(() =>
-    duration.value > 0 && timelineContentWidth.value > 0
-      ? timelineContentWidth.value / duration.value
-      : 0
-  );
-  const frameWidthPx = computed(() =>
-    pixelsPerSecond.value > 0 ? pixelsPerSecond.value / Math.max(1, videoFps.value) : 0
-  );
-  const frameStripActive = computed(
-    () => frameWidthPx.value >= FRAME_STRIP_MIN_PX && duration.value > 0
-  );
+  const {
+    pixelsPerSecond,
+    frameWidthPx,
+    frameStripActive,
+    zoomLabel,
+    updateTimelineMetrics,
+    onTimelineScroll,
+    fitAll,
+    fitSelection,
+    fitSecond,
+    zoomBy,
+    applyZoom,
+    onTimelineWheel,
+    onWindowResize
+  } = useClipTimelineZoom({
+    timelineEl,
+    timelineScrollEl,
+    duration,
+    videoFps,
+    timelineZoom,
+    timelineScrollLeft,
+    timelineViewportWidth,
+    timelineWidthPx,
+    clipDuration,
+    startPct,
+    currentPct,
+    scheduleThumbnailRefresh: (delay) => scheduleThumbnailRefresh(delay),
+    scheduleFrameStrip: (delay) => scheduleFrameStrip(delay)
+  });
 
   const {
     thumbnails,
@@ -130,20 +139,6 @@ export function useClipTimeline(options: ClipTimelineOptions) {
       viewportWidth: timelineViewportWidth.value
     })
   );
-
-  function updateTimelineMetrics(): void {
-    const outer = timelineScrollEl.value;
-    const el = timelineEl.value;
-    if (!outer || !el) return;
-    timelineScrollLeft.value = outer.scrollLeft;
-    timelineViewportWidth.value = outer.clientWidth;
-    timelineWidthPx.value = el.clientWidth;
-  }
-
-  function onTimelineScroll(): void {
-    updateTimelineMetrics();
-    scheduleFrameStrip();
-  }
 
   function trackPct(value: number): number {
     return trackPctOf(value);
@@ -285,166 +280,26 @@ export function useClipTimeline(options: ClipTimelineOptions) {
     }
   }
 
-  function fitAll(): void {
-    timelineZoom.value = MIN_ZOOM;
-    void nextTick(() => {
-      const outer = timelineScrollEl.value;
-      if (outer) outer.scrollLeft = 0;
-      updateTimelineMetrics();
-      scheduleThumbnailRefresh();
-      scheduleFrameStrip();
-    });
-  }
+  const {
+    ratioFromEvent,
+    applyDrag,
+    onPointerMove,
+    endDrag,
+    beginDrag,
+    onTimelinePointerDown,
+    beginMarkerDrag
+  } = useClipTimelineDrag({
+    timelineEl,
+    duration,
+    busy,
+    dragging,
+    startSec,
+    endSec,
+    previewing,
+    snapTime,
+    seekTo
+  });
 
-  function fitSelection(): void {
-    if (clipDuration.value <= 0) return;
-    const target = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, duration.value / clipDuration.value));
-    timelineZoom.value = target;
-    void nextTick(() => {
-      const outer = timelineScrollEl.value;
-      const el = timelineEl.value;
-      if (outer && el) {
-        const startX = (trackPct(startPct.value) / 100) * el.clientWidth;
-        outer.scrollLeft = Math.max(
-          0,
-          Math.min(outer.scrollWidth - outer.clientWidth, startX - outer.clientWidth * 0.04)
-        );
-      }
-      updateTimelineMetrics();
-      scheduleThumbnailRefresh();
-      scheduleFrameStrip();
-    });
-  }
-
-  function fitSecond(): void {
-    if (duration.value <= 0) return;
-    const target = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, duration.value / (TRACK_SPAN_PCT / 100)));
-    timelineZoom.value = target;
-    void nextTick(() => {
-      const outer = timelineScrollEl.value;
-      const el = timelineEl.value;
-      if (outer && el) {
-        const x = (trackPct(currentPct.value) / 100) * el.clientWidth;
-        outer.scrollLeft = Math.max(
-          0,
-          Math.min(outer.scrollWidth - outer.clientWidth, x - outer.clientWidth / 2)
-        );
-      }
-      updateTimelineMetrics();
-      scheduleThumbnailRefresh();
-      scheduleFrameStrip();
-    });
-  }
-
-  function zoomBy(direction: number, clientX?: number): void {
-    const current = timelineZoom.value;
-    const next =
-      direction > 0
-        ? (ZOOM_LEVELS.find((level) => level > current + 0.001) ?? MAX_ZOOM)
-        : ([...ZOOM_LEVELS].reverse().find((level) => level < current - 0.001) ?? MIN_ZOOM);
-    if (next !== current) applyZoom(next, clientX);
-  }
-
-  function applyZoom(next: number, clientX?: number): void {
-    const outer = timelineScrollEl.value;
-    const el = timelineEl.value;
-    if (!outer || !el) return;
-    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
-    if (Math.abs(zoom - timelineZoom.value) < 0.001) return;
-
-    const outerRect = outer.getBoundingClientRect();
-    let contentX: number;
-    let viewportX: number;
-    if (clientX !== undefined) {
-      viewportX = Math.min(outer.clientWidth, Math.max(0, clientX - outerRect.left));
-      contentX = outer.scrollLeft + viewportX;
-    } else {
-      const playheadContent = (trackPct(currentPct.value) / 100) * el.clientWidth;
-      const playheadViewport = playheadContent - outer.scrollLeft;
-      contentX = playheadContent;
-      viewportX =
-        playheadViewport >= 0 && playheadViewport <= outer.clientWidth
-          ? playheadViewport
-          : outer.clientWidth / 2;
-    }
-    const contentRatio = contentX / Math.max(1, el.clientWidth);
-
-    timelineZoom.value = zoom;
-    void nextTick(() => {
-      const maxScroll = Math.max(0, outer.scrollWidth - outer.clientWidth);
-      outer.scrollLeft = Math.min(
-        maxScroll,
-        Math.max(0, contentRatio * outer.scrollWidth - viewportX)
-      );
-      updateTimelineMetrics();
-      scheduleThumbnailRefresh();
-      scheduleFrameStrip();
-    });
-  }
-
-  function onTimelineWheel(event: WheelEvent): void {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    applyZoom(timelineZoom.value * (event.deltaY < 0 ? 1.2 : 1 / 1.2), event.clientX);
-  }
-
-  function onWindowResize(): void {
-    updateTimelineMetrics();
-    scheduleThumbnailRefresh(300);
-    scheduleFrameStrip(300);
-  }
-
-  function ratioFromEvent(event: PointerEvent): number | null {
-    const el = timelineEl.value;
-    if (!el || duration.value <= 0) return null;
-    const rect = el.getBoundingClientRect();
-    const position = ((event.clientX - rect.left) / rect.width) * 100;
-    return Math.min(1, Math.max(0, (position - TRACK_PAD_PCT) / TRACK_SPAN_PCT));
-  }
-
-  function applyDrag(event: PointerEvent): void {
-    const ratio = ratioFromEvent(event);
-    if (ratio === null) return;
-    const value = snapTime(ratio * duration.value, dragging.value);
-    if (dragging.value === 'start') {
-      startSec.value = Math.min(value, Math.max(0, endSec.value - 0.05));
-    } else if (dragging.value === 'end') {
-      endSec.value = Math.max(value, Math.min(duration.value, startSec.value + 0.05));
-    } else {
-      previewing.value = false;
-      seekTo(value);
-    }
-  }
-
-  function onPointerMove(event: PointerEvent): void {
-    if (!dragging.value) return;
-    applyDrag(event);
-  }
-
-  function endDrag(): void {
-    dragging.value = null;
-    window.removeEventListener('pointermove', onPointerMove);
-    window.removeEventListener('pointerup', endDrag);
-  }
-
-  function beginDrag(target: DragTarget, event: PointerEvent): void {
-    if (busy.value || duration.value <= 0) return;
-    event.preventDefault();
-    dragging.value = target;
-    applyDrag(event);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', endDrag);
-  }
-
-  function onTimelinePointerDown(event: PointerEvent): void {
-    beginDrag('playhead', event);
-  }
-
-  function beginMarkerDrag(target: 'start' | 'end', event: PointerEvent): void {
-    beginDrag(target, event);
-  }
-
-  // Nowe wideo unieważnia metryki osi; widok woła to z `loadVideo`.
   function onDurationReset(): void {
     timelineScrollLeft.value = 0;
     timelineWidthPx.value = 0;
