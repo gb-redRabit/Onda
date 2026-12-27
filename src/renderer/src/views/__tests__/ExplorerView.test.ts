@@ -289,6 +289,13 @@ describe('mount and navigation', () => {
     expect(wrapper!.find('[data-testid="nav"]').exists()).toBe(true);
     expect(wrapper!.get('[data-testid="nav"]').classes()).toContain('absolute');
 
+    const backdrop = wrapper!.find('div.absolute.inset-0.z-20');
+    expect(backdrop.exists()).toBe(true);
+    await backdrop.trigger('click');
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.find('[data-testid="nav"]').exists()).toBe(false);
+    await button('explorer-toggle-nav').trigger('click');
+
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1300 });
     window.dispatchEvent(new Event('resize'));
     await wrapper!.vm.$nextTick();
