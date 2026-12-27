@@ -2,42 +2,38 @@ import { app } from 'electron';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { replaceFileAtomic } from '../../utils/fs-atomic';
-import type { MediaFile } from '../../../shared/types/media';
 import { logger } from '../../../shared/logger';
 import { getStore } from '../cover/cover-cache';
 import type { LoudnessUpdate } from './loudness-analysis';
+import {
+  EMPTY,
+  applyStatsToLibrary,
+  mergePatch,
+  rebuildStatsMap,
+  replayJournal,
+  updateStatsForPatch,
+  type LibraryScannedData,
+  type LibraryScannedPatch,
+  type StatsMap
+} from './library-store-patch';
+
+export type { LibraryScannedData, LibraryScannedPatch } from './library-store-patch';
 
 // Persistencja przeskanowanej biblioteki, trzymana POZA szyfrowanym electron-store:
 // każdy zapis tam ponownie serializował + szyfrował AES całą listę (do 50 tys.
 // plików) w wątku main. Ten moduł używa zwykłego pliku JSON z atomowymi
 // zapisami i debounce/coalesce, więc serie (aktualizacje statystyk, pobrania) zlewają
 // się w jeden zapis (plan 1.2).
-export interface LibraryScannedData {
-  files: MediaFile[];
-  folderTypes: Record<string, 'audio' | 'video' | 'image' | 'mixed'>;
-}
-
-/** Zmiana punktowa zamiast pełnego snapshotu — renderer nie nadpisuje całej listy. */
-export interface LibraryScannedPatch {
-  upsertFiles?: MediaFile[];
-  removePaths?: string[];
-  folderTypes?: LibraryScannedData['folderTypes'];
-}
-
-const EMPTY: LibraryScannedData = { files: [], folderTypes: {} };
-
 /**
- * Liczniki odtworzeń i daty ostatniego odtworzenia, w osobnym pliku.
+ * Liczniki odtworze? i daty ostatniego odtworzenia, w osobnym pliku.
  *
- * To jedyna część MediaFile, która zmienia się po skanowaniu, i jedyna,
- * która zmienia się często — kończący się utwór, ulubiony odtwarzany dwa razy.
- * Trzymanie ich w głównym pliku oznaczało, że każde odtworzenie serializowało całą
- * bibliotekę, więc kolekcja 50 tys. była przepisywana mniej więcej co półtorej sekundy przez
- * czas sesji słuchania. Tutaj zapis jest proporcjonalny do tego, co
- * faktycznie się zmieniło, a główny plik jest zapisywany tylko gdy skan go odbuduje.
+ * To jedyna cz??? MediaFile, kt?ra zmienia si? po skanowaniu, i jedyna, kt?ra
+ * zmienia si? cz?sto ? ko?cz?cy si? utw?r, ulubiony odtwarzany dwa razy.
+ * Trzymanie ich w g??wnym pliku oznacza?o, ?e ka?de odtworzenie serializowa?o ca??
+ * bibliotek?, wi?c kolekcja 50 tys. by?a przepisywana mniej wi?cej co p??torej sekundy przez
+ * czas sesji s?uchania. Tutaj zapis jest proporcjonalny do tego, co faktycznie si?
+ * zmieni?o, a g??wny plik jest zapisywany tylko gdy skan go odbuduje.
  */
-type StatsMap = Record<string, { playCount: number; lastPlayed: number }>;
-
 let cache: LibraryScannedData | null = null;
 let loadingPromise: Promise<LibraryScannedData | null> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -81,16 +77,6 @@ async function readStats(): Promise<StatsMap> {
 }
 
 /** Sidecar wygrywa: jest nowszy niż to, co uchwycił ostatni pełny zapis. */
-function applyStats(data: LibraryScannedData): LibraryScannedData {
-  for (const file of data.files) {
-    const s = stats[file.path];
-    if (!s) continue;
-    if (typeof s.playCount === 'number') file.playCount = s.playCount;
-    if (typeof s.lastPlayed === 'number') file.lastPlayed = s.lastPlayed;
-  }
-  return data;
-}
-
 async function quarantineCorrupt(reason: unknown): Promise<void> {
   logger.warn('library', 'library-scanned.json is corrupt — moving it aside', reason);
   try {
@@ -167,65 +153,11 @@ export async function loadLibraryScanned(): Promise<LibraryScannedData | null> {
       data = await migrateFromStore();
       journalEntries = 0;
     }
-    cache = applyStats(data ?? EMPTY);
+    cache = applyStatsToLibrary(data ?? EMPTY, stats);
     loadingPromise = null;
     return cache;
   })();
   return loadingPromise;
-}
-
-function isUsablePatch(value: unknown): value is LibraryScannedPatch {
-  if (!value || typeof value !== 'object') return false;
-  const patch = value as LibraryScannedPatch;
-  if (
-    patch.removePaths !== undefined &&
-    (!Array.isArray(patch.removePaths) ||
-      !patch.removePaths.every((path) => typeof path === 'string'))
-  ) {
-    return false;
-  }
-  if (
-    patch.upsertFiles !== undefined &&
-    (!Array.isArray(patch.upsertFiles) ||
-      !patch.upsertFiles.every(
-        (file) => !!file && typeof file === 'object' && typeof file.path === 'string'
-      ))
-  ) {
-    return false;
-  }
-  if (
-    patch.folderTypes !== undefined &&
-    (!patch.folderTypes ||
-      typeof patch.folderTypes !== 'object' ||
-      Array.isArray(patch.folderTypes))
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function mergePatch(current: LibraryScannedData, patch: LibraryScannedPatch): LibraryScannedData {
-  const remove = new Set(patch.removePaths ?? []);
-  const upserts = patch.upsertFiles ?? [];
-  const updates = new Map(upserts.map((file) => [file.path, file]));
-  const files: MediaFile[] = [];
-  const seen = new Set<string>();
-  for (const file of current.files) {
-    if (remove.has(file.path)) continue;
-    files.push(updates.get(file.path) ?? file);
-    seen.add(file.path);
-  }
-  for (const file of upserts) {
-    if (remove.has(file.path) || seen.has(file.path)) continue;
-    files.push(file);
-    seen.add(file.path);
-  }
-  return {
-    files,
-    folderTypes: patch.folderTypes
-      ? { ...current.folderTypes, ...patch.folderTypes }
-      : current.folderTypes
-  };
 }
 
 async function applyJournal(
@@ -237,22 +169,7 @@ async function applyJournal(
   } catch {
     return { data: base, entries: 0 };
   }
-  let data = base;
-  let entries = 0;
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const entry = JSON.parse(line) as { v?: unknown; seq?: unknown; patch?: unknown };
-      if (!entry || entry.v !== 1 || entry.seq !== snapshotSeq || !isUsablePatch(entry.patch)) {
-        continue;
-      }
-      data = mergePatch(data, entry.patch);
-      entries++;
-    } catch (e) {
-      logger.warn('library', 'ignoring corrupt library-patches.ndjson line', e);
-    }
-  }
-  return { data, entries };
+  return replayJournal(base, raw, snapshotSeq);
 }
 
 export function getLibraryScanned(): LibraryScannedData {
@@ -265,21 +182,7 @@ export function setLibraryScanned(data: LibraryScannedData): void {
   // Sidecar jest odbudowywany z nowego zbioru plików: musi pobrać liczniki dla
   // plików odtworzonych przez skan i usunąć ścieżki, które już nie istnieją, inaczej
   // rośnie przez całe życie profilu, a przeniesiony plik zachowuje starą historię.
-  const next: StatsMap = {};
-  for (const file of data.files) {
-    const previous = stats[file.path];
-    const playCount =
-      typeof file.playCount === 'number' && file.playCount > 0
-        ? file.playCount
-        : previous?.playCount;
-    if (typeof playCount !== 'number' || playCount <= 0) continue;
-    next[file.path] = {
-      playCount,
-      lastPlayed:
-        typeof file.lastPlayed === 'number' ? file.lastPlayed : (previous?.lastPlayed ?? 0)
-    };
-  }
-  stats = next;
+  stats = rebuildStatsMap(stats, data.files);
   scheduleStatsSave();
   scheduleLibraryScannedSave();
 }
@@ -297,40 +200,9 @@ export async function patchLibraryScanned(patch: LibraryScannedPatch): Promise<v
   cache = mergePatch(current, patch);
   // Patch watchera zmienia zwykle kilka plików — nie przebudowuj całej mapy
   // statystyk ani nie zapisuj sidecara, jeśli liczniki się nie zmieniły.
-  if (updateStatsForPatch(remove, upserts)) scheduleStatsSave();
+  if (updateStatsForPatch(stats, remove, upserts)) scheduleStatsSave();
   pendingPatches.push(patch);
   scheduleLibraryScannedSave();
-}
-
-function updateStatsForPatch(remove: ReadonlySet<string>, upserts: readonly MediaFile[]): boolean {
-  let changed = false;
-  for (const path of remove) {
-    if (!Object.prototype.hasOwnProperty.call(stats, path)) continue;
-    delete stats[path];
-    changed = true;
-  }
-  for (const file of upserts) {
-    if (remove.has(file.path)) continue;
-    const previous = stats[file.path];
-    const playCount =
-      typeof file.playCount === 'number' && file.playCount > 0
-        ? file.playCount
-        : previous?.playCount;
-    if (typeof playCount !== 'number' || playCount <= 0) {
-      if (previous) {
-        delete stats[file.path];
-        changed = true;
-      }
-      continue;
-    }
-    const lastPlayed =
-      typeof file.lastPlayed === 'number' ? file.lastPlayed : (previous?.lastPlayed ?? 0);
-    if (!previous || previous.playCount !== playCount || previous.lastPlayed !== lastPlayed) {
-      stats[file.path] = { playCount, lastPlayed };
-      changed = true;
-    }
-  }
-  return changed;
 }
 
 export function scheduleLibraryScannedSave(delay = 400): void {
