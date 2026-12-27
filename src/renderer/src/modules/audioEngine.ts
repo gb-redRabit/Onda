@@ -3,8 +3,7 @@ import { audioEvents } from '@renderer/utils/audioEvents';
 import { toMediaServerUrl, toMediaStreamUrl } from '@renderer/utils/mediaUrl';
 import { logger } from '@shared/logger';
 import { RESUME_MIN_SECONDS } from '@shared/constants';
-import { AudioGraph } from './audioGraph';
-import type { EqBand } from '@renderer/utils/constants/audio';
+import { AudioEngineGraphBridge } from './audioEngineGraphBridge';
 import { AudioEnginePositions, applySavedPositionWhenReady } from './audioEnginePositions';
 import { AudioEngineSecondaryController } from './audioEngineSecondary';
 import {
@@ -31,8 +30,7 @@ export interface AudioEngineStateProvider {
   isPlaying?: () => boolean;
 }
 
-class AudioEngine {
-  private graph = new AudioGraph();
+class AudioEngine extends AudioEngineGraphBridge {
   private audioEl: HTMLAudioElement | null = null;
   private readonly secondaryAudio = new AudioEngineSecondaryController(() => this.graph);
   private readonly positionsStore = new AudioEnginePositions();
@@ -85,7 +83,7 @@ class AudioEngine {
     this.applyVolume();
   }
 
-  private getEffectiveVolume(): number {
+  protected getEffectiveVolume(): number {
     const muted = this.stateProvider?.isMuted?.() ?? this.isMuted;
     const vol = this.stateProvider?.getVolume?.() ?? this.currentVolume;
     return (muted ? 0 : vol) * this.normalization;
@@ -104,22 +102,6 @@ class AudioEngine {
 
   private getActiveTrackPath(): string | null {
     return this.stateProvider?.getCurrentTrackPath?.() ?? this.currentTrackPath;
-  }
-
-  get sourceNode(): MediaElementAudioSourceNode | null {
-    return this.graph.sourceNode;
-  }
-
-  get videoSourceNode(): MediaElementAudioSourceNode | null {
-    return this.graph.videoSourceNode;
-  }
-
-  get videoGainNode(): GainNode | null {
-    return this.graph.videoGainNode;
-  }
-
-  get eqFilters(): AudioNode[] {
-    return this.graph.eqFilters;
   }
 
   private createAudioElement(): HTMLAudioElement {
@@ -183,12 +165,6 @@ class AudioEngine {
     this.graph.connectSource(el);
     this.disconnectSecondaryAudio();
     this.graph.disconnectVideoElement();
-  }
-
-  // Utwórz AudioContext z wyprzedzeniem w czasie bezczynności, żeby pierwsze kliknięcie odtwarzania
-  // nie ponosiło synchronicznie (kosztownego) jednorazowego kosztu tworzenia kontekstu.
-  warmUp(): void {
-    this.graph.ensureContext();
   }
 
   savePosition(): void {
@@ -376,38 +352,6 @@ class AudioEngine {
     this.secondaryAudio.pause();
   }
 
-  setEqBands(bands: readonly EqBand[]): void {
-    this.graph.setEqBands(bands);
-  }
-
-  setEqPreamp(db: number): void {
-    this.graph.setEqPreamp(db);
-  }
-
-  setEqEnabled(enabled: boolean): void {
-    this.graph.setEqEnabled(enabled);
-  }
-
-  setEqMono(on: boolean): void {
-    this.graph.setEqMono(on);
-  }
-
-  setNightMode(on: boolean): void {
-    this.graph.setNightMode(on);
-  }
-
-  setAudioDelayMs(ms: number): void {
-    this.graph.setAudioDelayMs(ms);
-  }
-
-  getAnalyserNode(): AnalyserNode | null {
-    return this.graph.getAnalyserNode();
-  }
-
-  getAudioContext(): AudioContext | null {
-    return this.graph.getAudioContext();
-  }
-
   getMediaElement(): HTMLAudioElement | null {
     return this.audioEl;
   }
@@ -437,29 +381,6 @@ class AudioEngine {
     this.lastPreloadPath = '';
     this.positionsStore.clearAll();
     await this.graph.closeContext();
-  }
-
-  resumeContext(): void {
-    this.graph.resumeContext();
-  }
-
-  resume(): void {
-    if (!this.graph.audioCtx) {
-      this.graph.ensureContext();
-    }
-    this.graph.resumeContext();
-  }
-
-  connectVideoElement(videoEl: HTMLVideoElement): void {
-    this.graph.connectVideoElement(videoEl, this.getEffectiveVolume());
-  }
-
-  disconnectVideoElement(): void {
-    this.graph.disconnectVideoElement();
-  }
-
-  setVideoVolume(v: number): void {
-    this.graph.setVideoVolume(v);
   }
 }
 
