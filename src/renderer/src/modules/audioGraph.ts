@@ -1,10 +1,17 @@
 import { logger } from '@shared/logger';
 import type { EqBand } from '@renderer/utils/constants/audio';
-import { iirCoefficients } from '@renderer/utils/eqBiquad';
-
-// Stała liczba slotów filtrów (neutralne, gdy nieużywane) — dzięki temu dodawanie/usuwanie
-// pasm nie wymaga przebudowy łańcucha.
-const EQ_SLOTS = 12;
+import {
+  applyGraphNightParams,
+  computeGraphEqSignature,
+  connectEqFilterChain,
+  connectGraphChainHead,
+  createCoreGraphNodes,
+  createEqFilters,
+  disconnectAllGraphNodes,
+  disconnectGraphSources,
+  disconnectQuietly,
+  disconnectVideoNodes
+} from './audioGraphNodes';
 
 export class AudioGraph {
   audioCtx: AudioContext | null = null;
@@ -43,7 +50,7 @@ export class AudioGraph {
    * odpiąć i podpiąć ponownie bez `InvalidStateError`. */
   private videoSourceCache = new WeakMap<HTMLVideoElement, MediaElementAudioSourceNode>();
   eqChainBuilt = false;
-  /** Sygnatura ostatnio zbudowanego łańcucha — patrz `computeEqSignature`. */
+  /** Sygnatura ostatnio zbudowanego łańcucha — patrz `computeGraphEqSignature`. */
   private eqSignature = '';
 
   ensureContext(): void {
@@ -51,21 +58,18 @@ export class AudioGraph {
     // Odtwarzacz mediów, nie instrument — `playback` daje większy bufor kosztem
     // opóźnienia wejścia, co realnie zmniejsza zużycie CPU/energii.
     this.audioCtx = new AudioContext({ latencyHint: 'playback' });
-    this.analyserNode = this.audioCtx.createAnalyser();
-    this.analyserNode.fftSize = 2048;
-    this.gainNode = this.audioCtx.createGain();
-    this.preampNode = this.audioCtx.createGain();
+    const nodes = createCoreGraphNodes(this.audioCtx);
+    this.analyserNode = nodes.analyserNode;
+    this.gainNode = nodes.gainNode;
+    this.preampNode = nodes.preampNode;
+    this.monitorNode = nodes.monitorNode;
+    this.nightCompressor = nodes.nightCompressor;
+    this.nightMakeup = nodes.nightMakeup;
+    this.nightDialogueEq = nodes.nightDialogueEq;
+    this.delayNode = nodes.delayNode;
     this.setEqPreamp(this.eqPreampDb);
-    this.monitorNode = this.audioCtx.createGain();
     this.setEqMono(this.eqMono);
-    this.nightCompressor = this.audioCtx.createDynamicsCompressor();
-    this.nightMakeup = this.audioCtx.createGain();
-    this.nightDialogueEq = this.audioCtx.createBiquadFilter();
-    this.nightDialogueEq.type = 'peaking';
-    this.nightDialogueEq.frequency.value = 2500;
-    this.nightDialogueEq.Q.value = 1;
     this.applyNightParams();
-    this.delayNode = this.audioCtx.createDelay(1);
     this.setAudioDelayMs(this.audioDelayMs);
   }
 
@@ -94,66 +98,13 @@ export class AudioGraph {
     // Wywoływane tylko po `ensureContext()` (ensureEqChain) albo gdy łańcuch
     // już istnieje (setEqBands), więc kontekst jest zawsze dostępny.
     const ctx = this.audioCtx!;
-    for (const f of this.eqFilters) {
-      try {
-        f.disconnect();
-      } catch {
-        /* ok */
-      }
-    }
-    if (this.sourceNode) {
-      try {
-        this.sourceNode.disconnect();
-      } catch {
-        /* ok */
-      }
-    }
-    if (this.videoGainNode) {
-      try {
-        this.videoGainNode.disconnect();
-      } catch {
-        /* ok */
-      }
-    }
-    const passthrough = { feedforward: [1, 0, 0], feedback: [1, 0, 0] };
-    const slots = Math.max(EQ_SLOTS, this.eqBands.length);
-    this.eqFilters = Array.from({ length: slots }, (_, i) => {
-      const band =
-        this.eqEnabled && this.eqBands[i]?.enabled !== false ? this.eqBands[i] : undefined;
-      const c = band ? iirCoefficients(band, ctx.sampleRate) : passthrough;
-      return ctx.createIIRFilter(c.feedforward, c.feedback);
-    });
-    const first = this.eqFilters[0];
-    if (first) {
-      let prev: AudioNode = first;
-      for (let i = 1; i < this.eqFilters.length; i++) {
-        prev.connect(this.eqFilters[i]);
-        prev = this.eqFilters[i];
-      }
-      if (this.preampNode) prev.connect(this.preampNode);
-    }
-    this.eqSignature = this.computeEqSignature();
-    this.connectChainHead();
-  }
-
-  /** Podłącza [źródło/wideo] do AKTUALNEJ głowy łańcucha (bez przebudowy filtrów). */
-  private connectChainHead(): void {
-    const first = this.eqFilters[0];
-    if (!first) return;
-    if (this.sourceNode) this.sourceNode.connect(first);
-    if (this.videoGainNode) this.videoGainNode.connect(first);
-  }
-
-  /** Sygnatura bieżących pasm/trybu/próbkowania — pozwala pominąć zbędną przebudowę. */
-  private computeEqSignature(): string {
-    const rate = this.audioCtx?.sampleRate ?? 0;
-    const bands = this.eqBands
-      .map(
-        (b) =>
-          `${b.type}:${b.frequency}:${b.q}:${b.gain}:${b.slope ?? ''}:${b.enabled === false ? 0 : 1}`
-      )
-      .join('|');
-    return `${this.eqEnabled ? 1 : 0}@${rate}@${bands}`;
+    for (const f of this.eqFilters) disconnectQuietly(f);
+    disconnectQuietly(this.sourceNode);
+    disconnectQuietly(this.videoGainNode);
+    this.eqFilters = createEqFilters(ctx, this.eqBands, this.eqEnabled);
+    connectEqFilterChain(this.eqFilters, this.preampNode);
+    this.eqSignature = computeGraphEqSignature(this.eqBands, this.eqEnabled, ctx.sampleRate ?? 0);
+    connectGraphChainHead(this);
   }
 
   connectSource(el: HTMLAudioElement): void {
@@ -172,7 +123,7 @@ export class AudioGraph {
       this.ensureEqChain();
     } else {
       // Ten sam łańcuch filtrów — wystarczy podłączyć głowę (bez alokacji węzłów IIR).
-      this.connectChainHead();
+      connectGraphChainHead(this);
     }
   }
 
@@ -181,68 +132,11 @@ export class AudioGraph {
   // odtwarzaniu strumienia: cross-origin element mediów bez CORS przepuszczony przez graf
   // zostałby skażony (cisza), więc musi grać natywnie na wyjściu.
   disconnectSourceNode(): void {
-    try {
-      this.sourceNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect source node failed', e);
-    }
-    try {
-      this.videoSourceNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect video source node failed', e);
-    }
+    disconnectGraphSources(this);
   }
 
   disconnectNodes(): void {
-    try {
-      this.sourceNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect source node failed', e);
-    }
-    try {
-      this.videoSourceNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect video source node failed', e);
-    }
-    try {
-      this.videoGainNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect video gain node failed', e);
-    }
-    this.videoSourceNode = null;
-    this.videoGainNode = null;
-    this.videoSourceEl = null;
-    try {
-      this.gainNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect gain node failed', e);
-    }
-    try {
-      this.analyserNode?.disconnect();
-    } catch (e) {
-      logger.warn('audioEngine', 'disconnect analyser failed', e);
-    }
-    for (const f of this.eqFilters) {
-      try {
-        f.disconnect();
-      } catch (e) {
-        logger.warn('audioEngine', 'disconnect eq filter failed', e);
-      }
-    }
-    for (const node of [
-      this.preampNode,
-      this.monitorNode,
-      this.nightCompressor,
-      this.nightMakeup,
-      this.nightDialogueEq,
-      this.delayNode
-    ]) {
-      try {
-        node?.disconnect();
-      } catch (e) {
-        logger.warn('audioEngine', 'disconnect graph node failed', e);
-      }
-    }
+    disconnectAllGraphNodes(this);
   }
 
   connectVideoElement(videoEl: HTMLVideoElement, initialVolume = 1): void {
@@ -286,34 +180,18 @@ export class AudioGraph {
 
     this.ensureEqChain();
     if (this.videoSourceNode) this.videoSourceNode.connect(this.videoGainNode!);
-    this.connectChainHead();
+    connectGraphChainHead(this);
 
     this.videoGainNode.gain.value = initialVolume;
   }
 
   disconnectVideoElement(): void {
-    if (this.videoSourceNode) {
-      try {
-        this.videoSourceNode.disconnect();
-      } catch (e) {
-        logger.warn('audioEngine', 'disconnectVideoElement: video source disconnect failed', e);
-      }
-    }
-    if (this.videoGainNode) {
-      try {
-        this.videoGainNode.disconnect();
-      } catch (e) {
-        logger.warn('audioEngine', 'disconnectVideoElement: video gain disconnect failed', e);
-      }
-    }
-    this.videoSourceNode = null;
-    this.videoGainNode = null;
-    this.videoSourceEl = null;
+    disconnectVideoNodes(this);
 
     if (!this.sourceNode) return;
     // Węzeł wideo zniknął razem ze swoją krawędzią; źródło audio nadal wisi na łańcuchu,
     // ale podłączamy głowę ponownie (idempotentnie), bo mogło zostać odłączone.
-    this.connectChainHead();
+    connectGraphChainHead(this);
   }
 
   setVideoVolume(v: number): void {
@@ -330,7 +208,12 @@ export class AudioGraph {
     if (!this.eqChainBuilt) return;
     // Pomijamy przebudowę, gdy nic się nie zmieniło (np. ponowne ustawienie tych samych
     // pasm z UI) — alokacja nowych IIR-ów i trzaski były zbędne.
-    if (this.computeEqSignature() === this.eqSignature) return;
+    const signature = computeGraphEqSignature(
+      this.eqBands,
+      this.eqEnabled,
+      this.audioCtx?.sampleRate ?? 0
+    );
+    if (signature === this.eqSignature) return;
     this.rebuildEqFilters();
   }
 
@@ -363,17 +246,7 @@ export class AudioGraph {
 
   /** Wyłączony tryb = parametry neutralne (łańcuch zostaje, ale nic nie zmienia). */
   private applyNightParams(): void {
-    const on = this.nightEnabled;
-    if (this.nightCompressor) {
-      this.nightCompressor.threshold.value = on ? -32 : 0;
-      this.nightCompressor.knee.value = on ? 24 : 0;
-      this.nightCompressor.ratio.value = on ? 12 : 1;
-      this.nightCompressor.attack.value = on ? 0.003 : 0;
-      this.nightCompressor.release.value = 0.25;
-    }
-    // +6 dB wyrównania po kompresji, żeby dialogi nie zniknęły pod progiem.
-    if (this.nightMakeup) this.nightMakeup.gain.value = on ? Math.pow(10, 6 / 20) : 1;
-    if (this.nightDialogueEq) this.nightDialogueEq.gain.value = on ? 4 : 0;
+    applyGraphNightParams(this, this.nightEnabled);
   }
 
   /**
