@@ -9,11 +9,10 @@ import {
   DEFAULT_COVER_SIZE,
   normaliseCoverSize
 } from '../../../shared/constants';
-import { evictCache, findSiblingVideo, isEnoent } from './cover-cache-helpers';
+import { findSiblingVideo, isEnoent } from './cover-cache-helpers';
 import { clearDirContents } from '../../utils/clear-dir';
 import { logger } from '../../../shared/logger';
 import { writeCoverMap } from './cover-map';
-import { SizedMap } from '../../utils/sized-map';
 import {
   PERSISTENT_COVER_DIR,
   getPersistentCover,
@@ -22,113 +21,45 @@ import {
   savePersistentEntry
 } from './cover-persistent';
 import { extractEmbeddedCover, extractVideoFrame, resizeCoverDataUrl } from './cover-extract';
+import { coverCacheMemory, COVER_STAT_TTL_MS, type CachedDuration } from './cover-cache-memory';
 
 export { getTempDir, PERSISTENT_COVER_DIR, initCoverCache } from './cover-persistent';
 
 export { getStore } from './cover-store';
 export { COVER_CACHE_MAP_KEY } from './cover-map';
 
-interface CachedCover {
-  result: { type: 'video' | 'image' | null; data: string | null };
-  mtimeMs: number;
-  checkedAt: number;
-}
+export type { CachedDuration };
 
-// Ponownie waliduje okładkę z cache w pamięci względem mtime pliku najwyżej raz na TTL,
-// aby uniknąć wywołania systemowego stat() przy każdym trafieniu okładki.
-const COVER_STAT_TTL_MS = 60_000;
-
-function coverBytes(value: { result: { data: string | null } }): number {
-  return value.result.data?.length ?? 0;
-}
-
-// Nieeksportowane: mapy to szczegół implementacji. Zewnętrzni wywołujący korzystają
-// przez poniższe akcesory, aby nie można było obejść niezmiennika eviction.
-const coverResultCache = new SizedMap<string, CachedCover>(coverBytes);
-// Warianty okładek w rozmiarach z `COVER_SIZE_BUCKETS` (klucz `ścieżka|rozmiar`).
-// Kafelki 130–160 px nie muszą trzymać w pamięci okładki 500 px: wariant waży
-// kilkanaście KB zamiast ~184 KB.
-interface CachedCoverVariant {
-  result: { type: 'image'; data: string };
-  mtimeMs: number;
-  checkedAt: number;
-}
-const coverVariantCache = new SizedMap<string, CachedCoverVariant>(
-  (value) => value.result.data.length
-);
-const coverVariantLocks = new Map<
-  string,
-  Promise<{ type: 'video' | 'image' | null; data: string | null }>
->();
-export type CachedDuration = { duration: number; mtimeMs: number };
-const durationCache = new Map<string, CachedDuration>();
-const coverCacheLocks = new Map<string, Array<() => void>>();
-
-const DEFAULT_CACHE_MAX_SIZE = 5000;
-// Okładki to data URL-e (~50 KB po resize). Sam limit 5000 wpisów pozwalał
-// cache urosnąć do ~250 MB; 96 MB pokrywa kilkadziesiąt ekranów siatek.
-const DEFAULT_CACHE_MAX_BYTES = 96 * 1024 * 1024;
-// Warianty są małe (kilkanaście KB), ale jest ich więcej niż okładek bazowych.
-const VARIANT_CACHE_MAX_BYTES = 64 * 1024 * 1024;
-
-// `library.coverCacheMaxEntries` (Ustawienia → Biblioteka). Stosowane przy starcie i gdy
-// ustawienie się zmieni, aby suwak faktycznie zmieniał rozmiar cache okładek w pamięci.
-let cacheMaxSize = DEFAULT_CACHE_MAX_SIZE;
-
+/** Ustawienia limitu wpis?w cache ok?adek (Ustawienia ? Biblioteka). */
 export function applyCoverCacheSettings(maxEntries?: number): void {
-  if (typeof maxEntries === 'number' && maxEntries > 0) cacheMaxSize = Math.round(maxEntries);
+  coverCacheMemory.applySettings(maxEntries);
 }
 
-function cacheSet<T>(
-  map: Map<string, T>,
-  key: string,
-  value: T,
-  maxSize: number = cacheMaxSize,
-  maxBytes?: number,
-  sizeOf?: (value: T) => number
-): void {
-  map.set(key, value);
-  evictCache(map, maxSize, maxBytes, sizeOf);
-}
-
-/** Unieważnia okładkę w pamięci dla jednego pliku (np. po przepisaniu jego tagów). */
+/** Uniewa?nia ok?adk? w pami?ci dla jednego pliku (np. po przepisaniu jego tag?w). */
 export function invalidateCachedCover(filePath: string): void {
-  coverResultCache.delete(filePath);
-  invalidateCoverVariants(filePath);
-}
-
-function invalidateCoverVariants(filePath: string): void {
-  const prefix = `${filePath}|`;
-  for (const key of coverVariantCache.keys()) {
-    if (key.startsWith(prefix)) coverVariantCache.delete(key);
-  }
+  coverCacheMemory.invalidate(filePath);
 }
 
 export function getCachedDuration(filePath: string): CachedDuration | undefined {
-  return durationCache.get(filePath);
+  return coverCacheMemory.getCachedDuration(filePath);
 }
 
-/** Rozmiar obu pamięciowych cache okładek — eksponowany w Diagnostyce. */
+/** Rozmiar obu pami?ciowych cache ok?adek ? eksponowany w Diagnostyce. */
 export function getCoverCacheStats(): {
   entries: number;
   bytes: number;
   variantEntries: number;
   variantBytes: number;
 } {
-  return {
-    entries: coverResultCache.size,
-    bytes: coverResultCache.totalBytes,
-    variantEntries: coverVariantCache.size,
-    variantBytes: coverVariantCache.totalBytes
-  };
+  return coverCacheMemory.stats();
 }
 
 export function setCachedDuration(filePath: string, value: CachedDuration): void {
-  cacheSet(durationCache, filePath, value);
+  coverCacheMemory.setCachedDuration(filePath, value);
 }
 
 export function deleteCachedDuration(filePath: string): void {
-  durationCache.delete(filePath);
+  coverCacheMemory.deleteCachedDuration(filePath);
 }
 
 async function extractAudioCover(filePath: string): Promise<string | null> {
@@ -160,7 +91,7 @@ async function extractAudioCover(filePath: string): Promise<string | null> {
     }
   } catch (e) {
     if (isEnoent(e)) {
-      rememberMissing(filePath);
+      coverCacheMemory.rememberMissing(filePath);
       notifyMissingFile(filePath);
       logger.info('cover', `file missing, skip cover for ${filePath}`);
       return null;
@@ -168,31 +99,6 @@ async function extractAudioCover(filePath: string): Promise<string | null> {
     logger.warn('cover', `no cover in metadata for ${filePath}`, e);
   }
   return extractEmbeddedCover(filePath);
-}
-
-function waitForCoverLock(filePath: string): Promise<void> {
-  return new Promise<void>((resolve) => {
-    coverCacheLocks.get(filePath)?.push(resolve);
-    // Timeout bezpieczeństwa, aby oczekujący nigdy nie utknął, jeśli właściciel padnie.
-    setTimeout(resolve, 5000);
-  });
-}
-
-const missingCache = new Map<string, number>();
-const MISSING_TTL = 5 * 60 * 1000;
-/**
- * TTL decydował tylko o tym, kiedy miss był *respektowany*; same wpisy nigdy
- * nie były usuwane, więc długa sesja skanowania biblioteki z wieloma przeniesionymi lub usuniętymi
- * plikami rozrastała tę mapę tak długo, jak aplikacja pozostawała w zasobniku.
- */
-const MISSING_MAX = 2000;
-
-function rememberMissing(filePath: string): void {
-  // Kolejność wstawiania jest od najstarszych, więc początek to wpis do usunięcia.
-  missingCache.set(filePath, Date.now());
-  while (missingCache.size > MISSING_MAX) {
-    missingCache.delete(missingCache.keys().next().value as string);
-  }
 }
 
 async function variantMtimeMatches(filePath: string, mtimeMs: number): Promise<boolean> {
@@ -211,7 +117,7 @@ async function getCoverVariant(
   size: number
 ): Promise<{ type: 'video' | 'image' | null; data: string | null }> {
   const key = `${filePath}|${size}`;
-  const cached = coverVariantCache.get(key);
+  const cached = coverCacheMemory.getVariant(key);
   if (cached) {
     const fresh =
       Date.now() - cached.checkedAt < COVER_STAT_TTL_MS
@@ -220,13 +126,12 @@ async function getCoverVariant(
     if (fresh) {
       // LRU: odśwież kolejność, aby eviction usuwał najdawniej używane warianty.
       cached.checkedAt = Date.now();
-      coverVariantCache.delete(key);
-      coverVariantCache.set(key, cached);
+      coverCacheMemory.touchVariant(key, cached);
       return cached.result;
     }
-    coverVariantCache.delete(key);
+    coverCacheMemory.deleteVariant(key);
   }
-  const pending = coverVariantLocks.get(key);
+  const pending = coverCacheMemory.getVariantJob(key);
   if (pending) return pending;
 
   // Jedna ekstrakcja na plik i rozmiar — dziesiątki kafelków tego samego albumu
@@ -238,19 +143,18 @@ async function getCoverVariant(
     if (!resized) return base;
     const result = { type: 'image' as const, data: resized };
     const s = await stat(filePath).catch(() => null);
-    coverVariantCache.set(key, {
+    coverCacheMemory.setVariant(key, {
       result,
       mtimeMs: s?.mtimeMs ?? Date.now(),
       checkedAt: Date.now()
     });
-    evictCache(coverVariantCache, cacheMaxSize, VARIANT_CACHE_MAX_BYTES);
     return result;
   })();
-  coverVariantLocks.set(key, job);
+  coverCacheMemory.setVariantJob(key, job);
   try {
     return await job;
   } finally {
-    coverVariantLocks.delete(key);
+    coverCacheMemory.deleteVariantJob(key);
   }
 }
 
@@ -271,15 +175,14 @@ export async function extractAndCacheCover(
 async function getBaseCover(
   filePath: string
 ): Promise<{ type: 'video' | 'image' | null; data: string | null }> {
-  const miss = missingCache.get(filePath);
-  if (miss && Date.now() - miss < MISSING_TTL) return { type: null, data: null };
+  if (coverCacheMemory.isMissing(filePath)) return { type: null, data: null };
   // Jeden stat: wynik jest ponownie użyty dla mtime wpisu cache niżej.
   let fileStat: Awaited<ReturnType<typeof stat>> | null = null;
   try {
     fileStat = await stat(filePath);
   } catch (e) {
     if (isEnoent(e)) {
-      rememberMissing(filePath);
+      coverCacheMemory.rememberMissing(filePath);
       notifyMissingFile(filePath);
       logger.info('cover', `file missing, skip cover for ${filePath}`);
       return { type: null, data: null };
@@ -292,15 +195,15 @@ async function getBaseCover(
 
   // Poprzedni wywołujący może już wyodrębniać ten plik — poczekaj na niego i
   // użyj ponownie zbuforowanego wyniku (nawet wynik "brak okładki" jest buforowany).
-  if (coverCacheLocks.has(filePath)) {
-    await waitForCoverLock(filePath);
+  if (coverCacheMemory.hasCoverLock(filePath)) {
+    await coverCacheMemory.waitForCoverLock(filePath);
     const waited = await getCachedCover(filePath);
     if (waited) return waited;
   }
 
   // Zajmij blokadę synchronicznie (bez await między sprawdzeniem a ustawieniem), aby tylko
   // jeden wywołujący mógł kiedykolwiek równolegle wyodrębniać dany plik.
-  coverCacheLocks.set(filePath, []);
+  coverCacheMemory.beginCoverLock(filePath);
 
   try {
     const siblingVideo = await findSiblingVideo(filePath);
@@ -324,18 +227,11 @@ async function getBaseCover(
       result = { type: null, data: null };
     }
 
-    cacheSet(
-      coverResultCache,
-      filePath,
-      {
-        result,
-        mtimeMs: fileStat?.mtimeMs ?? Date.now(),
-        checkedAt: Date.now()
-      },
-      cacheMaxSize,
-      DEFAULT_CACHE_MAX_BYTES,
-      coverBytes
-    );
+    coverCacheMemory.setResult(filePath, {
+      result,
+      mtimeMs: fileStat?.mtimeMs ?? Date.now(),
+      checkedAt: Date.now()
+    });
 
     if (result.type === 'image' && result.data?.startsWith('data:')) {
       const match = result.data.match(/^data:image\/(\w+);base64,(.+)$/);
@@ -348,9 +244,7 @@ async function getBaseCover(
 
     return result;
   } finally {
-    const waiting = coverCacheLocks.get(filePath);
-    coverCacheLocks.delete(filePath);
-    if (waiting) waiting.forEach((r) => r());
+    coverCacheMemory.endCoverLock(filePath);
   }
 }
 
@@ -396,11 +290,10 @@ export async function extractAndCacheStill(
 async function getCachedCover(
   filePath: string
 ): Promise<{ type: 'video' | 'image' | null; data: string | null } | null> {
-  const memCached = coverResultCache.get(filePath);
+  const memCached = coverCacheMemory.getResult(filePath);
   if (memCached) {
     // LRU: odśwież kolejność w Map, żeby eviction usuwał najdawniej używane wpisy.
-    coverResultCache.delete(filePath);
-    coverResultCache.set(filePath, memCached);
+    coverCacheMemory.touchResult(filePath, memCached);
     // Wystarczająco świeże — pomiń wywołanie systemowe stat().
     if (Date.now() - memCached.checkedAt < COVER_STAT_TTL_MS) return memCached.result;
     try {
@@ -412,25 +305,17 @@ async function getCachedCover(
     } catch (e) {
       logger.warn('cover', `mem cache size check failed for ${filePath}`, e);
     }
-    coverResultCache.delete(filePath);
-    invalidateCoverVariants(filePath);
+    coverCacheMemory.invalidate(filePath);
   }
 
   const diskCached = await getPersistentCover(filePath);
   if (diskCached) {
     const s = await stat(filePath).catch(() => null);
-    cacheSet(
-      coverResultCache,
-      filePath,
-      {
-        result: diskCached,
-        mtimeMs: s?.mtimeMs ?? Date.now(),
-        checkedAt: Date.now()
-      },
-      cacheMaxSize,
-      DEFAULT_CACHE_MAX_BYTES,
-      coverBytes
-    );
+    coverCacheMemory.setResult(filePath, {
+      result: diskCached,
+      mtimeMs: s?.mtimeMs ?? Date.now(),
+      checkedAt: Date.now()
+    });
     return diskCached;
   }
 
@@ -439,10 +324,7 @@ async function getCachedCover(
 
 export async function clearCoverCache(): Promise<{ removed: number; bytesFreed: number }> {
   try {
-    coverResultCache.clear();
-    coverVariantCache.clear();
-    coverVariantLocks.clear();
-    durationCache.clear();
+    coverCacheMemory.clear();
     const { removed, bytesFreed } = await clearDirContents(PERSISTENT_COVER_DIR);
     await writeCoverMap({});
     return { removed, bytesFreed };
