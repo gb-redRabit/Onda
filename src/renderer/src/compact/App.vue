@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import {
@@ -28,11 +28,10 @@ import { useAudioPiP } from '@renderer/composables/useAudioPiP';
 import { useCompactSeek } from '@renderer/composables/useCompactSeek';
 import { useCompactShortcuts } from '@renderer/composables/useCompactShortcuts';
 import { useCompactPlaybackError } from '@renderer/composables/useCompactPlaybackError';
+import { useCompactLifecycle } from '@renderer/composables/useCompactLifecycle';
 import { registerMediaIpcEvents } from '@renderer/composables/appIpc/registerMediaIpcEvents';
 import { usePlayerStore } from '@renderer/stores/player';
 import { useSettingsStore } from '@renderer/stores/settings';
-import { loadLocaleMessages } from '@renderer/i18n';
-import type { AppearanceSettings } from '@renderer/types/settings';
 import MediaCover from '@renderer/components/MediaCover.vue';
 import Slider from '@renderer/components/ui/Slider.vue';
 import CompactTracks from './CompactTracks.vue';
@@ -54,11 +53,7 @@ audioPip.setAutoShow(settings.appearance.audioPipAutoShow);
 
 type Tab = 'tracks' | 'queue' | 'albums';
 const tab = ref<Tab>('tracks');
-const pinned = ref(false);
 const tracksRef = ref<InstanceType<typeof CompactTracks> | null>(null);
-let stopCompactHidden: (() => void) | undefined;
-let stopCompactShown: (() => void) | undefined;
-let stopAppearance: (() => void) | undefined;
 
 function setTab(id: string): void {
   if (id === 'tracks' || id === 'queue' || id === 'albums') tab.value = id;
@@ -116,12 +111,6 @@ function setVolume(value: number): void {
   player.setVolume(Number(value));
 }
 
-async function togglePin(): Promise<void> {
-  const value = !pinned.value;
-  pinned.value = value;
-  await window.api?.invoke('app:setCompactPinned', value);
-}
-
 function hideToTray(): void {
   void window.api?.invoke('app:hideCompact');
 }
@@ -138,37 +127,14 @@ const { onKeydown } = useCompactShortcuts({
   hideToTray
 });
 
-onMounted(async () => {
-  window.addEventListener('keydown', onKeydown);
-  const saved = await window.api?.invoke('app:getCompactPinned');
-  if (saved === true) pinned.value = true;
-  stopCompactHidden = window.api?.on('compact:hidden', (...args: unknown[]) => {
-    const payload = args[0] as { autoPip?: boolean } | undefined;
-    if (payload?.autoPip === false) return;
-    if (settings.appearance.audioPipAutoShow && audio.isPlaying.value) void audioPip.show();
-  });
-  stopCompactShown = window.api?.on('compact:shown', () => {
-    void audioPip.hide();
-  });
-  // Motyw zmieniony w pełnym oknie ma natychmiast trafić do compactu — także
-  // wtedy, gdy to okno jest ukryte i wróci później (bez restartu/reloadu).
-  stopAppearance = window.api?.on('settings:appearance', (...args: unknown[]) => {
-    const next = args[0] as AppearanceSettings | undefined;
-    if (!next || typeof next !== 'object') return;
-    appearance.value = next;
-    void loadLocaleMessages(next.locale);
-    audioPip.dock.value = next.audioPipDock;
-    audioPip.setAutoShow(next.audioPipAutoShow);
-  });
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown);
-  mediaSession.dispose();
-  stopCompactHidden?.();
-  stopCompactShown?.();
-  stopAppearance?.();
-  removeMediaIpcEvents();
+const { pinned, togglePin } = useCompactLifecycle({
+  settings,
+  appearance,
+  audio,
+  audioPip,
+  mediaSession,
+  removeMediaIpcEvents,
+  onKeydown
 });
 
 const repeatLabel = computed(() =>
