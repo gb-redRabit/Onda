@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Search,
@@ -16,12 +16,12 @@ import { logger } from '@shared/logger';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { useUIStore } from '@renderer/stores/ui';
 import { usePromptDialog } from '@renderer/composables/usePromptDialog';
+import { useSettingsSearch } from '@renderer/composables/useSettingsSearch';
+import { useSettingsMenu } from '@renderer/composables/useSettingsMenu';
 import ExplorerPromptDialog from '@renderer/components/explorer/ExplorerPromptDialog.vue';
 import SettingsRail from '@renderer/components/settings/SettingsRail.vue';
 import { SETTINGS_TAB_COMPONENTS } from '@renderer/components/settings/lazySettingsTabs';
 import { SETTINGS_SECTIONS, SETTINGS_TABS } from '@renderer/utils/settingsNav';
-import { SETTINGS_CATALOG, type SettingsCatalogEntry } from '@renderer/utils/settingsCatalog';
-import { highlightSettingsElement, waitForSettingElement } from '@renderer/utils/settingsHighlight';
 import { bindSettingsStore } from '@renderer/utils/settingsDefaults';
 import { useSettingsNav } from '@renderer/composables/useSettingsNav';
 import PageHeader from '@renderer/components/ui/PageHeader.vue';
@@ -45,180 +45,32 @@ const {
 const { activeSection, activeTab, search, selectTab, goHome, goBackToSection, activeSectionItem } =
   useSettingsNav();
 
-const searchInput = ref<HTMLInputElement | null>(null);
-const menuOpen = ref(false);
+const {
+  menuOpen,
+  menuRef,
+  onMenuDocClick,
+  onMenuDocKeydown,
+  onMenuKeydown,
+  onMenuAction,
+  onReset
+} = useSettingsMenu({ settings, ui, showConfirm, t });
+// Referencja szablonu (`ref="menuRef"`) nie jest liczona przez vue-tsc jako użycie.
+void menuRef;
 
-function onMenuDocClick(e: MouseEvent): void {
-  if (!menuOpen.value) return;
-  const target = e.target as HTMLElement | null;
-  if (target?.closest('[data-testid="settings-more"], [data-testid="settings-menu"]')) return;
-  menuOpen.value = false;
-}
-function onMenuDocKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && menuOpen.value) menuOpen.value = false;
-}
+const {
+  query,
+  hits,
+  searchInput,
+  openHit,
+  openTab,
+  tabsOfSection,
+  onSelectSection,
+  onSearchKeydown
+} = useSettingsSearch({ search, activeSection, selectTab, t });
 
-// Menu „more" jako wzorzec WAI-ARIA menu: focus na pierwszym elemencie po otwarciu
-// i nawigacja strzałkami (wcześniej był to zwykły div z przyciskami).
-const menuRef = ref<HTMLElement | null>(null);
-watch(menuOpen, async (open) => {
-  if (!open) return;
-  await nextTick();
-  menuRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-});
-function onMenuKeydown(e: KeyboardEvent): void {
-  const menu = menuRef.value;
-  if (!menu) return;
-  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-  if (!items.length) return;
-  const idx = items.indexOf(document.activeElement as HTMLElement);
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    items[(idx + 1 + items.length) % items.length]?.focus();
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    items[(idx - 1 + items.length) % items.length]?.focus();
-  } else if (e.key === 'Home') {
-    e.preventDefault();
-    items[0]?.focus();
-  } else if (e.key === 'End') {
-    e.preventDefault();
-    items[items.length - 1]?.focus();
-  } else if (e.key === 'Escape') {
-    e.preventDefault();
-    menuOpen.value = false;
-  }
-}
-// ---- Wyszukiwanie -----------------------------------------------------------
-// Dopasowuje etykiety/opisy zakładek oraz katalog pól (etykieta + słowa kluczowe),
-// więc "proxy" lub "głośność" przeskakuje prosto do pola zamiast do karty.
-interface SearchHit {
-  kind: 'tab' | 'field';
-  id: string;
-  label: string;
-  tab: string;
-  description?: string;
-}
+// Referencja szablonu (`ref="searchInput"`) nie jest liczona przez vue-tsc jako u?ycie.
+void searchInput;
 
-const query = computed(() => search.value.trim().toLowerCase());
-
-const hits = computed<SearchHit[]>(() => {
-  const q = query.value;
-  if (!q) return [];
-  const tabLabel = (id: string) => {
-    const tab = SETTINGS_TABS.find((item) => item.id === id);
-    return tab ? t(tab.labelKey) : id;
-  };
-  const tabHits: SearchHit[] = SETTINGS_TABS.filter((tab) =>
-    t(tab.labelKey).toLowerCase().includes(q)
-  ).map((tab) => ({ kind: 'tab', id: tab.id, label: t(tab.labelKey), tab: tab.id }));
-
-  const fieldHits: SearchHit[] = SETTINGS_CATALOG.filter((entry: SettingsCatalogEntry) => {
-    const haystack =
-      `${t(entry.labelKey)} ${entry.keywords.join(' ')} ${tabLabel(entry.tab)}`.toLowerCase();
-    return haystack.includes(q);
-  }).map((entry) => ({
-    kind: 'field',
-    id: entry.id,
-    label: t(entry.labelKey),
-    tab: entry.tab,
-    description: tabLabel(entry.tab)
-  }));
-
-  return [...fieldHits.slice(0, 24), ...tabHits.slice(0, 8)];
-});
-
-// Podświetlenie celu przeskoku realizuje `utils/settingsHighlight.ts` (klasa CSS
-// nadawana imperatywnie na element o `id` wpisu), bo zakładki mają wielu korzeni
-// i prop nie byłby dziedziczony przez `<component :is>`.
-
-async function openHit(hit: SearchHit): Promise<void> {
-  search.value = '';
-  await openTab(hit.tab);
-  if (hit.kind === 'field') {
-    const el = await waitForSettingElement(hit.id);
-    if (el) {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      highlightSettingsElement(el);
-    }
-  }
-}
-
-async function openTab(tabId: string): Promise<void> {
-  const tab = SETTINGS_TABS.find((item) => item.id === tabId);
-  if (tab) activeSection.value = tab.section;
-  selectTab(tabId);
-}
-
-// Używane przez ekran startowy przeglądu: zakładki należące do sekcji.
-function tabsOfSection(sectionId: string) {
-  return SETTINGS_TABS.filter((tab) => tab.section === sectionId);
-}
-
-// Wybór sekcji w railu otwiera jej pierwszą zakładkę. Logika w typowanej funkcji,
-// a nie w inline handlerze szablonu — vue-tsc nie wnioskuje typu parametru zdarzenia
-// z inline `(id) => …` i zgłasza wtedy `implicit any`.
-function onSelectSection(id: string): void {
-  const first = SETTINGS_TABS.find((tab) => tab.section === id);
-  if (first) void openTab(first.id);
-}
-
-function onSearchKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    search.value = '';
-    searchInput.value?.blur();
-    return;
-  }
-  if (event.key === 'Enter' && hits.value.length) {
-    void openHit(hits.value[0]);
-  }
-}
-
-// ---- Akcje nagłówka ---------------------------------------------------------
-async function onReset() {
-  const ok = await showConfirm(t('settings.resetConfirm'));
-  if (!ok) return;
-  settings.resetToDefaults();
-  ui.notify('success', t('settings.reset'), t('settings.importSuccess'));
-}
-
-async function onExport() {
-  try {
-    const result = await window.api?.invoke('settings:export');
-    if (result?.success) {
-      ui.notify('success', t('settings.exportSuccess'));
-    } else if (result && !result.canceled) {
-      ui.notify('error', t('settings.exportError'), result.error);
-    }
-  } catch (e) {
-    logger.error('Settings', 'export failed', e);
-    ui.notify('error', t('settings.exportError'));
-  }
-}
-
-async function onImport() {
-  try {
-    const result = await window.api?.invoke('settings:import');
-    if (result?.success && result.data) {
-      settings.applyImported(result.data);
-      ui.notify('success', t('settings.importSuccess'));
-    } else if (result && !result.canceled) {
-      ui.notify('error', t('settings.importError'), result.error);
-    }
-  } catch (e) {
-    logger.error('Settings', 'import failed', e);
-    ui.notify('error', t('settings.importError'));
-  }
-}
-
-function onMenuAction(action: 'export' | 'import' | 'reset'): void {
-  menuOpen.value = false;
-  if (action === 'export') void onExport();
-  else if (action === 'import') void onImport();
-  else void onReset();
-}
-
-// ---- Różne ------------------------------------------------------------------
 const activeTabMeta = computed(
   () => SETTINGS_TABS.find((item) => item.id === activeTab.value) ?? null
 );
