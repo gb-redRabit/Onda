@@ -10,6 +10,10 @@ import pl from '../locales/pl';
 
 const ROOT = process.cwd();
 const APP = readFileSync(join(ROOT, 'src/renderer/src/App.vue'), 'utf8');
+const SHORTCUTS = readFileSync(
+  join(ROOT, 'src/renderer/src/composables/useAppShortcuts.ts'),
+  'utf8'
+);
 
 describe('App.vue wiring', () => {
   it('updates the narrow layout on resize without debouncing', () => {
@@ -26,15 +30,17 @@ describe('App.vue wiring', () => {
   });
 
   it('precomputes navigation shortcut bindings', () => {
-    expect(APP).toMatch(/navShortcutBindings/);
+    expect(APP).toMatch(/useAppShortcuts\(/);
+    expect(SHORTCUTS).toMatch(/navShortcutBindings/);
     // Tabela akcji per keydown zniknęła.
     expect(APP).not.toMatch(/const navActions/);
+    expect(SHORTCUTS).not.toMatch(/const navActions/);
   });
 
   it('gives feedback when the view-search shortcut is unavailable', () => {
     // Gałąź skrótu musi powiadamiać zamiast po cichu zwracać.
-    expect(APP).toMatch(/ui\.notify\(/);
-    expect(APP).toMatch(/menu\.viewSearchUnavailable/);
+    expect(SHORTCUTS).toMatch(/ui\.notify\(/);
+    expect(SHORTCUTS).toMatch(/menu\.viewSearchUnavailable/);
     expect(en.menu.viewSearchUnavailable).toBeTruthy();
     expect(pl.menu.viewSearchUnavailable).toBeTruthy();
   });
