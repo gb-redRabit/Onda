@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, defineAsyncComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Download, Radio, X, RefreshCw } from '@lucide/vue';
 import { useOnlineStore } from '@renderer/stores/online';
@@ -13,13 +13,8 @@ import { useOnlineBatch } from '@renderer/composables/useOnlineBatch';
 import { useOnlineDialogs } from '@renderer/composables/useOnlineDialogs';
 import { useOnlineQueueing } from '@renderer/composables/useOnlineQueueing';
 import { useOnlineViewSetup } from '@renderer/composables/useOnlineViewSetup';
+import { useOnlineViewActions } from '@renderer/composables/useOnlineViewActions';
 import Loader from '@renderer/components/layout/Loader.vue';
-import {
-  configDialogTitle as resolveConfigDialogTitle,
-  configDialogChannelTitle as resolveConfigDialogChannelTitle,
-  configDialogPlaylistTitle as resolveConfigDialogPlaylistTitle,
-  configDialogPlatform as resolveConfigDialogPlatform
-} from '@renderer/utils/onlineConfigDialog';
 import OnlineSearchBar from '@renderer/components/online/OnlineSearchBar.vue';
 import OnlineViewTabs from '@renderer/components/online/OnlineViewTabs.vue';
 import OnlineButton from '@renderer/components/online/OnlineButton.vue';
@@ -65,15 +60,6 @@ const saved = useSavedStore();
 void saved.ensureLoaded();
 const { profiles } = useDownloadProfiles();
 const { t } = useI18n();
-
-// Nagłówek Online zmienia się w cień i zwija padding, gdy przewijają się wyniki.
-const scrolled = ref(false);
-function onScrollCapture(event: Event): void {
-  const target = event.target as HTMLElement | null;
-  if (!target || typeof target.scrollTop !== 'number') return;
-  const next = target.scrollTop > 6;
-  if (next !== scrolled.value) scrolled.value = next;
-}
 
 const input = ref('');
 const {
@@ -163,48 +149,29 @@ const {
   importBatchFile
 } = useOnlineBatch();
 
-const configDialogTitle = computed(() =>
-  resolveConfigDialogTitle(configTarget.value, yt.selectedResolved.size, t)
-);
-
-const configDialogChannelTitle = computed(() =>
-  resolveConfigDialogChannelTitle(configTarget.value, yt.resolved)
-);
-
-const configDialogPlaylistTitle = computed(() =>
-  resolveConfigDialogPlaylistTitle(configTarget.value, yt.resolved)
-);
-
-const configDialogPlatform = computed(() =>
-  resolveConfigDialogPlatform(configTarget.value, yt.resolved, yt.itemUrl)
-);
-
-function clearResolved() {
-  yt.setResolved(null);
-  resolveError.value = '';
-  input.value = '';
-}
-
-function openChannelInApp(url: string): void {
-  cancelPending();
-  searchError.value = '';
-  resolveError.value = '';
-  activeSection.value = 'discover';
-  input.value = url;
-  void yt.openChannel(url);
-}
-
-function openSubscriptionChannel(channelId: string): void {
-  cancelPending();
-  openChannelFromSubscription(channelId);
-}
-
-function onPrefsConfirm(payload: { prefs?: Parameters<typeof yt.setDownloadPrefs>[1] }) {
-  const target = prefsOpen.value;
-  if (!target) return;
-  void yt.setDownloadPrefs(target.channelId, payload.prefs || {});
-  prefsOpen.value = null;
-}
+const {
+  scrolled,
+  onScrollCapture,
+  configDialogTitle,
+  configDialogChannelTitle,
+  configDialogPlaylistTitle,
+  configDialogPlatform,
+  clearResolved,
+  openChannelInApp,
+  openSubscriptionChannel,
+  onPrefsConfirm
+} = useOnlineViewActions({
+  yt,
+  t,
+  input,
+  searchError,
+  resolveError,
+  cancelPending,
+  activeSection,
+  prefsOpen,
+  openChannelFromSubscription,
+  configTarget
+});
 </script>
 
 <template>
