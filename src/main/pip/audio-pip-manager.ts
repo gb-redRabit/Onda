@@ -1,5 +1,4 @@
 import { BrowserWindow, screen } from 'electron';
-import { join } from 'path';
 import type { AudioPipState } from '../../shared/types/pip';
 import {
   type AudioPipDock,
@@ -7,19 +6,29 @@ import {
   type AudioPipLayoutKind,
   type AudioPipLayoutOpts,
   audioPipLayoutKind,
-  getAudioPipSize,
   isAudioPipEdgeDock
 } from '../../shared/types/pip';
-import { computePipPosition } from './pip-position';
-import { computeEdgePeekBounds } from './pip-edge-position';
 import { PeekController } from './peek-controller';
 import { createWindow } from '../windows/window-factory';
 import { logger } from '../../shared/logger';
 import { sendToWindow } from '../utils/broadcast';
-import { pipWindowIcon } from './pip-icon';
 import { DEFAULT_CORNER_ELEMENTS, DEFAULT_EDGE_ELEMENTS, PREVIEW_STATE } from './pip-defaults';
 import { registerAudioPipIpc, removeAudioPipIpc } from './audio-pip-ipc';
-import { safeAssign } from '../ipc/settings/settings-sanitizers';
+import {
+  audioPipEdgeForDock,
+  computeAudioPipWindowBounds,
+  getAudioPipDisplay,
+  getAudioPipDockSize,
+  updateAudioPipDisplayBounds,
+  type AudioPipBounds
+} from './audio-pip-display';
+import { buildAudioPipWindowOptions } from './audio-pip-window';
+import {
+  buildAudioPipUpdatePayload,
+  createEmptyAudioPipState,
+  mergeAudioPipState,
+  type AudioPipUpdatePayload
+} from './audio-pip-update';
 
 export class AudioPipManager {
   private window: BrowserWindow | null = null;
@@ -33,10 +42,7 @@ export class AudioPipManager {
   private isPreview = false;
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
   private cssVars: Record<string, string> = {};
-  private displayBoundsCache = new Map<
-    number,
-    { x: number; y: number; width: number; height: number }
-  >();
+  private displayBoundsCache = new Map<number, AudioPipBounds>();
   private readonly sliver = 5;
   private readonly peek = new PeekController({
     canPeek: () => this.shouldAutoHide(),
@@ -47,31 +53,10 @@ export class AudioPipManager {
     applyPeeked: () => this.applyPeekBounds(),
     onChanged: () => this.updateUi(false)
   });
-  private currentState: AudioPipState = {
-    trackName: '',
-    artist: '',
-    coverData: null,
-    isPlaying: false,
-    currentTime: 0,
-    duration: 0,
-    volume: 1
-  };
+  private currentState: AudioPipState = createEmptyAudioPipState();
 
   private onDisplayMetricsChanged = (_event: unknown, display?: Electron.Display): void => {
-    if (display?.bounds) {
-      const b = display.bounds;
-      const prev = this.displayBoundsCache.get(display.id);
-      if (
-        prev &&
-        Math.abs(prev.x - b.x) < 1 &&
-        Math.abs(prev.y - b.y) < 1 &&
-        Math.abs(prev.width - b.width) < 1 &&
-        Math.abs(prev.height - b.height) < 1
-      ) {
-        return;
-      }
-      this.displayBoundsCache.set(display.id, { x: b.x, y: b.y, width: b.width, height: b.height });
-    }
+    if (!updateAudioPipDisplayBounds(this.displayBoundsCache, display)) return;
     this.repositionForDisplayChange();
   };
 
@@ -152,11 +137,7 @@ export class AudioPipManager {
 
   show(state: AudioPipState, opts?: AudioPipLayoutOpts): void {
     if (opts) this.setLayout(opts);
-    // Stan pochodzi z renderera: nie pozwól mu podmienić prototypu ani
-    // dopisać nieznanych pól do `currentState`.
-    for (const [key, value] of Object.entries(state)) {
-      safeAssign(this.currentState as unknown as Record<string, unknown>, key, value);
-    }
+    mergeAudioPipState(this.currentState, state);
     this.isPreview = false;
     if (this.previewTimer) {
       clearTimeout(this.previewTimer);
@@ -221,17 +202,18 @@ export class AudioPipManager {
   private applyPeekBounds(): void {
     const win = this.window;
     if (!win || win.isDestroyed()) return;
-    const edge = this.getEdge();
+    const edge = audioPipEdgeForDock(this.dock);
     if (!edge) return;
     try {
-      const size = this.getDockSize();
-      const workArea = this.getDisplay().workArea;
+      const display = getAudioPipDisplay(this.mainWindow);
+      const size = getAudioPipDockSize(display, this.dock, this.activeElements());
       win.setBounds(
-        computeEdgePeekBounds({
-          dock: edge,
+        computeAudioPipWindowBounds({
+          dock: this.dock,
+          edge,
           peeked: this.peek.peeked,
           sliver: this.sliver,
-          workArea,
+          workArea: display.workArea,
           size
         })
       );
@@ -241,10 +223,7 @@ export class AudioPipManager {
   }
 
   update(state: Partial<AudioPipState>): void {
-    // `safeAssign` odrzuca `__proto__`/`constructor`; stan przychodzi z IPC.
-    for (const [key, value] of Object.entries(state)) {
-      safeAssign(this.currentState as unknown as Record<string, unknown>, key, value);
-    }
+    mergeAudioPipState(this.currentState, state);
     if (this.window && !this.window.isDestroyed() && this.window.isVisible()) {
       this.updateUi();
     }
@@ -253,15 +232,7 @@ export class AudioPipManager {
   stop(): void {
     this.hide();
     this.peek.reset();
-    this.currentState = {
-      trackName: '',
-      artist: '',
-      coverData: null,
-      isPlaying: false,
-      currentTime: 0,
-      duration: 0,
-      volume: 1
-    };
+    this.currentState = createEmptyAudioPipState();
   }
 
   showPreview(opts: AudioPipLayoutOpts): boolean {
@@ -309,31 +280,11 @@ export class AudioPipManager {
   }
 
   private createWindow(): void {
-    const winSize = this.getDockSize();
+    const display = getAudioPipDisplay(this.mainWindow);
+    const winSize = getAudioPipDockSize(display, this.dock, this.activeElements());
 
-    this.window = createWindow({
-      width: winSize.width,
-      height: winSize.height,
-      show: false,
-      alwaysOnTop: true,
-      frame: false,
-      hasShadow: false,
-      skipTaskbar: true,
-      resizable: false,
-      transparent: true,
-      backgroundColor: '#00000000',
-      // Systemowy blur tła jak w oknie głównym — sam CSS backdrop-filter
-      // w przezroczystym oknie nie ma czego blurrować.
-      ...(process.platform === 'win32' ? { backgroundMaterial: 'acrylic' as const } : {}),
-      ...(process.platform === 'darwin'
-        ? { vibrancy: 'sidebar' as const, visualEffectState: 'active' as const }
-        : {}),
-      icon: pipWindowIcon(),
-      webPreferences: { preload: join(__dirname, '../preload/audio-pip.js') },
-      htmlFile: 'audio-pip.html',
-      // Pokazywane na żądanie przez managera, nigdy przy ładowaniu.
-      autoShow: false,
-      onClosed: () => {
+    this.window = createWindow(
+      buildAudioPipWindowOptions(winSize, () => {
         this.window = null;
         this.ready = false;
         this.peek.reset();
@@ -341,8 +292,8 @@ export class AudioPipManager {
         // Okno główne może być już zniszczone (quit / factory reset) — surowe
         // `webContents.send` tutaj zawiesiłoby główny proces.
         sendToWindow(this.mainWindow, 'audio-pip:closed');
-      }
-    });
+      })
+    );
 
     this.window.setAlwaysOnTop(true, 'screen-saver');
 
@@ -353,78 +304,43 @@ export class AudioPipManager {
     });
   }
 
-  private getDisplay(): Electron.Display {
-    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      const bounds = this.mainWindow.getBounds();
-      if (bounds.width > 0 && bounds.height > 0) {
-        try {
-          return screen.getDisplayMatching(bounds);
-        } catch {
-          // przejdź do głównego wyświetlacza
-        }
-      }
-    }
-    return screen.getPrimaryDisplay();
-  }
-
-  private getDockSize(): { width: number; height: number } {
-    const d = this.getDisplay();
-    const wa = d.workArea;
-    return getAudioPipSize(this.dock, this.activeElements(), {
-      width: wa.width,
-      height: wa.height
-    });
-  }
-
-  private getEdge(): 'top' | 'bottom' | 'left' | 'right' | null {
-    if (!isAudioPipEdgeDock(this.dock)) return null;
-    return this.dock as 'top' | 'bottom' | 'left' | 'right';
-  }
-
   private positionWindow(): void {
     if (!this.window || this.window.isDestroyed()) return;
-    const winSize = this.getDockSize();
-    const workArea = this.getDisplay().workArea;
-    const edge = this.getEdge();
-    if (edge) {
-      this.window.setBounds(
-        computeEdgePeekBounds({
-          dock: edge,
-          peeked: this.peek.peeked,
-          sliver: this.sliver,
-          workArea,
-          size: winSize
-        })
-      );
-      return;
-    }
-    this.window.setBounds(computePipPosition({ position: this.dock, ...winSize, workArea }));
+    const display = getAudioPipDisplay(this.mainWindow);
+    const winSize = getAudioPipDockSize(display, this.dock, this.activeElements());
+    this.window.setBounds(
+      computeAudioPipWindowBounds({
+        dock: this.dock,
+        edge: audioPipEdgeForDock(this.dock),
+        peeked: this.peek.peeked,
+        sliver: this.sliver,
+        workArea: display.workArea,
+        size: winSize
+      })
+    );
+  }
+
+  private updatePayload(includeState = true): AudioPipUpdatePayload {
+    return buildAudioPipUpdatePayload(
+      {
+        dock: this.dock,
+        layoutKind: this.layoutKind(),
+        elements: this.activeElements(),
+        edge: audioPipEdgeForDock(this.dock),
+        peeked: this.peek.peeked,
+        isPreview: this.isPreview,
+        cssVars: this.cssVars,
+        state: this.currentState
+      },
+      includeState
+    );
   }
 
   private updateUi(includeState = true): void {
     if (!this.window || this.window.isDestroyed() || !this.ready) {
       return;
     }
-    const payload: {
-      dock: AudioPipDock;
-      layoutKind: AudioPipLayoutKind;
-      elements: AudioPipElementId[];
-      edge: 'top' | 'bottom' | 'left' | 'right' | null;
-      peeked: boolean;
-      isPreview: boolean;
-      state?: AudioPipState;
-      cssVars: Record<string, string>;
-    } = {
-      dock: this.dock,
-      layoutKind: this.layoutKind(),
-      elements: this.activeElements(),
-      edge: this.getEdge(),
-      peeked: this.peek.peeked,
-      isPreview: this.isPreview,
-      cssVars: this.cssVars
-    };
-    if (includeState) payload.state = this.currentState;
-    this.window.webContents.send('audio-pip:update', payload);
+    this.window.webContents.send('audio-pip:update', this.updatePayload(includeState));
   }
 
   private registerIpc(): void {
@@ -432,20 +348,9 @@ export class AudioPipManager {
       mainWindow: () => this.mainWindow,
       isPreview: () => this.isPreview,
       onTimeUpdate: (state) => {
-        for (const [key, value] of Object.entries(state)) {
-          safeAssign(this.currentState as unknown as Record<string, unknown>, key, value);
-        }
+        mergeAudioPipState(this.currentState, state);
         if (this.window && !this.window.isDestroyed() && this.window.isVisible() && this.ready) {
-          this.window.webContents.send('audio-pip:update', {
-            dock: this.dock,
-            layoutKind: this.layoutKind(),
-            elements: this.activeElements(),
-            edge: this.getEdge(),
-            peeked: this.peek.peeked,
-            isPreview: false,
-            state: this.currentState,
-            cssVars: this.cssVars
-          });
+          this.window.webContents.send('audio-pip:update', this.updatePayload());
         }
       },
       onVizData: (data) => {
