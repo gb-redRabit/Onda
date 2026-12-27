@@ -1,4 +1,4 @@
-﻿import { app, BrowserWindow, ipcMain, globalShortcut } from 'electron';
+﻿import { app, BrowserWindow, globalShortcut } from 'electron';
 import { electronApp, optimizer } from '@electron-toolkit/utils';
 import { createMediaServer } from './media/media-server';
 import { registerOndaProtocolHandler } from './protocol';
@@ -25,6 +25,7 @@ import { registerGlobalShortcuts } from './bootstrap/global-shortcuts';
 import { startBootWatchdog } from './bootstrap/boot-watchdog';
 import { initMainLocale, mainMessages } from './i18n-main';
 import { installGracefulShutdown, performShutdownTasks } from './bootstrap/shutdown';
+import { prepareSessionHandoff } from './bootstrap/session-handoff';
 import { requestPluginShutdown } from './bootstrap/plugin-shutdown';
 import { registerShellIpc } from './bootstrap/shell-ipc';
 import { seedMediaServerAndSettings } from './bootstrap/seed-roots';
@@ -82,28 +83,6 @@ if (!gotSingleInstanceLock) {
   app.on('open-file', (event, path) => {
     event.preventDefault();
     openFiles.forward(extractMediaPaths([path]));
-  });
-}
-
-/**
- * Prosi aktywny shell o synchroniczny zapis sesji przed restartem trybu.
- * Renderer odpowiada `app:session-handoff-ready`; timeout chroni przed
- * zawieszonym/nieobsługującym tego zdarzenia oknem.
- */
-function prepareSessionHandoff(target: BrowserWindow | null): Promise<void> {
-  if (!target || target.isDestroyed()) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    let settled = false;
-    const done = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      ipcMain.removeListener('app:session-handoff-ready', done);
-      resolve();
-    };
-    const timer = setTimeout(done, 400);
-    ipcMain.once('app:session-handoff-ready', done);
-    target.webContents.send('app:prepare-session-handoff');
   });
 }
 
