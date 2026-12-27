@@ -5,16 +5,23 @@ import { logger } from '@shared/logger';
 import { RESUME_MIN_SECONDS } from '@shared/constants';
 import { AudioGraph } from './audioGraph';
 import type { EqBand } from '@renderer/utils/constants/audio';
-import { AudioSecondary } from './audioSecondary';
-import { AudioEnginePositions } from './audioEnginePositions';
+import { AudioEnginePositions, applySavedPositionWhenReady } from './audioEnginePositions';
+import { AudioEngineSecondaryController } from './audioEngineSecondary';
 import {
-  attachMediaElementListeners,
   cleanupAudioElement,
   computeTrackNormalization,
   handleStreamSourceError,
   resolveReplayGainRatio,
   type ReplayGainMode
 } from './audioEngineHelpers';
+import {
+  createAudioElement as createEngineAudioElement,
+  loadAudioSourceElement,
+  preparePreloadedAudio,
+  releasePreloadElement,
+  replayStreamIfDesired,
+  setupAudioElementListeners
+} from './audioEngineSource';
 
 export interface AudioEngineStateProvider {
   getCurrentTrackPath?: () => string | null;
@@ -27,7 +34,7 @@ export interface AudioEngineStateProvider {
 class AudioEngine {
   private graph = new AudioGraph();
   private audioEl: HTMLAudioElement | null = null;
-  private secondary: AudioSecondary | null = null;
+  private readonly secondaryAudio = new AudioEngineSecondaryController(() => this.graph);
   private readonly positionsStore = new AudioEnginePositions();
   private normalization = 1;
   private preloadEl: HTMLAudioElement | null = null;
@@ -116,51 +123,29 @@ class AudioEngine {
   }
 
   private createAudioElement(): HTMLAudioElement {
-    if (this.audioEl) {
-      this.audioEl.pause();
-      this.audioEl.removeAttribute('src');
-    }
-    this.audioEl = new Audio();
-    this.audioEl.preload = 'auto';
-    this.audioEl.crossOrigin = 'anonymous';
+    this.audioEl = createEngineAudioElement(this.audioEl);
     return this.audioEl;
   }
 
   private setupListeners(el: HTMLAudioElement): void {
-    attachMediaElementListeners(el, {
-      onEnded: () => {
-        const path = this.getActiveTrackPath();
-        if (path) {
-          this.clearSavedPosition(path);
-        }
-        this.handleEnded();
-      },
-      onError: (element) => this.handleStreamError(element),
-      loadStartTs: () => this.loadStartTs,
-      onCanplay: (element) => this.replayIfDesired(element),
-      onPause: () => {
-        this.savePosition();
-      },
-      onTimeUpdate: (currentTime) => {
-        if (Math.abs(currentTime - this.lastSavedPosition) > 3) {
-          this.lastSavedPosition = currentTime;
-          this.savePosition();
-        }
+    setupAudioElementListeners(el, {
+      getActiveTrackPath: () => this.getActiveTrackPath(),
+      clearSavedPosition: (path) => this.clearSavedPosition(path),
+      handleEnded: () => this.handleEnded(),
+      handleStreamError: (element) => this.handleStreamError(element),
+      getLoadStartTs: () => this.loadStartTs,
+      replayIfDesired: (element) => this.replayIfDesired(element),
+      savePosition: () => this.savePosition(),
+      getLastSavedPosition: () => this.lastSavedPosition,
+      setLastSavedPosition: (value) => {
+        this.lastSavedPosition = value;
       }
     });
   }
 
   private replayIfDesired(el: HTMLAudioElement): void {
-    // Ponów odtwarzanie po późnym/ponowionym wczytaniu: resumeAndPlay odpala play() po +50ms,
-    // co odrzuca, gdy element wciąż się ładuje lub ma błąd (np.
-    // strumień wymagający ponowień proxy lub bezpośredniego fallbacku). Gdy media
-    // są faktycznie gotowe, ponów play, jeśli użytkownik nadal chce odtwarzania.
     const isPlaying = this.stateProvider?.isPlaying?.() ?? this.desiredPlay;
-    if (this.streamMode && isPlaying && this.audioEl && this.audioEl.paused) {
-      el.play().catch(() => {
-        /* best-effort */
-      });
-    }
+    replayStreamIfDesired(el, this.streamMode, isPlaying, this.audioEl);
   }
 
   private handleStreamError(el: HTMLAudioElement): void {
@@ -230,42 +215,23 @@ class AudioEngine {
       this.setupListeners(el);
     }
     const mode = opts?.mode ?? null;
-    this.streamMode = mode;
-    if (!mode) {
-      this.streamUrl = null;
-      this.streamTriedDirect = false;
-      this.streamFinalRetried = false;
-    }
     this.loadStartTs = performance.now();
-    const effectiveVol = this.getEffectiveVolume();
-    if (mode === 'direct') {
-      // Odtwarzanie cross-origin bez CORS: brak atrybutu crossorigin (fetch w trybie CORS
-      // zostałby zablokowany przez googlevideo, które nie wysyła nagłówków ACAO)
-      // oraz brak połączenia MediaElementSource (skażony element byłby
-      // cichy przez graf). Głośność jest stosowana na samym elemencie.
-      this.audioEl!.crossOrigin = null;
-      this.graph.disconnectSourceNode();
-      this.disconnectSecondaryAudio();
-      this.audioEl!.volume = effectiveVol;
-    } else {
-      this.audioEl!.crossOrigin = 'anonymous';
-      this.audioEl!.volume = 1;
-      this.connectAudio(this.audioEl!);
-      if (this.graph.gainNode) {
-        this.graph.gainNode.gain.value = effectiveVol;
+    loadAudioSourceElement(this.audioEl!, src, mode, this.getEffectiveVolume(), {
+      setStreamMode: (next) => {
+        this.streamMode = next;
+      },
+      resetStreamAttempts: () => {
+        this.streamUrl = null;
+        this.streamTriedDirect = false;
+        this.streamFinalRetried = false;
+      },
+      disconnectSourceNode: () => this.graph.disconnectSourceNode(),
+      disconnectSecondary: () => this.disconnectSecondaryAudio(),
+      connectAudio: (el) => this.connectAudio(el),
+      setGain: (value) => {
+        if (this.graph.gainNode) this.graph.gainNode.gain.value = value;
       }
-    }
-    this.audioEl!.src = src;
-    // Jawne load(): bez niego element nie przeładuje się, gdy nowy src
-    // równa się bieżącemu (np. ponawianie zbuforowanego stream URL po
-    // potknięciu upstreamu), zostawiając odtwarzanie w poprzednim stanie błędu.
-    this.audioEl!.load();
-    logger.info(
-      'audioEngine',
-      `loadSource${mode === 'direct' ? ' (direct)' : ''} src=${src.slice(0, 160)}`
-    );
-    audioEvents.emit('bufferChange', 0);
-    audioEvents.emit('trackLoaded', undefined);
+    });
   }
 
   loadTrack(
@@ -310,23 +276,14 @@ class AudioEngine {
     }
   }
 
-  // Przewija do `position`, gdy metadane są dostępne, ale tylko dopóki `path` to
-  // wciąż wczytany utwór (zabezpiecza przed wolnym fetchem lądującym po tym, jak użytkownik
-  // już przełączył) i odtwarzanie nie poszło dalej.
   private applySavedPosition(path: string, position: number): void {
-    const el = this.audioEl;
-    if (!el) return;
-    const apply = (): void => {
-      if (!this.audioEl) return;
-      if (this.getActiveTrackPath() !== path) return;
-      if (this.audioEl.currentTime < 3) this.audioEl.currentTime = position;
-    };
-    // Szybkie lokalne pliki mogą skończyć ładowanie przed tym wywołaniem — przewiń natychmiast.
-    if (el.readyState >= 1) {
-      apply();
-      return;
-    }
-    el.addEventListener('loadedmetadata', apply, { once: true });
+    applySavedPositionWhenReady(
+      this.audioEl,
+      path,
+      position,
+      () => this.audioEl,
+      () => this.getActiveTrackPath()
+    );
   }
 
   private async restoreSavedPosition(path: string): Promise<void> {
@@ -381,67 +338,42 @@ class AudioEngine {
   // Rozgrzewa cache dla następnego utworu, żeby przejście było możliwie
   // płynne (używane przez ustawienie "odtwarzanie bez przerw").
   preloadNext(track: MediaFile): void {
-    // Ten sam utwór bywa preloadowany wielokrotnie (zmiany kolejki/ustawień) —
-    // ponowne ustawienie `src`+`load()` marnowałoby pasmo i odrzucało bufor.
-    if (this.preloadEl && this.lastPreloadPath === track.path) return;
-    if (!this.preloadEl) {
-      this.preloadEl = new Audio();
-      this.preloadEl.preload = 'auto';
-      this.preloadEl.crossOrigin = 'anonymous';
-    }
-    this.lastPreloadPath = track.path;
-    this.preloadEl.src = toMediaServerUrl(track.path);
-    this.preloadEl.load();
+    const prepared = preparePreloadedAudio(
+      this.preloadEl,
+      this.lastPreloadPath,
+      track.path,
+      toMediaServerUrl(track.path)
+    );
+    this.preloadEl = prepared.element;
+    this.lastPreloadPath = prepared.lastPath;
   }
 
   get hasSecondaryAudio(): boolean {
-    return this.secondary?.hasSecondaryAudio ?? false;
+    return this.secondaryAudio.hasSecondaryAudio;
   }
 
   set secondaryAudioTimeOffset(offset: number) {
-    if (this.secondary) this.secondary.timeOffset = offset;
+    this.secondaryAudio.timeOffset = offset;
   }
 
   async connectSecondaryAudio(audioPath: string, timeOffset = 0): Promise<void> {
-    await this.disconnectSecondaryAudio();
-
-    this.graph.ensureContext();
-
-    if (this.graph.sourceNode) {
-      try {
-        this.graph.sourceNode.disconnect();
-      } catch (e) {
-        logger.warn('audioEngine', 'disconnect source node failed', e);
-      }
-    }
-
-    if (!this.secondary) {
-      this.secondary = new AudioSecondary(this.graph.audioCtx!, this.graph.gainNode!);
-    }
-    await this.secondary.connect(audioPath, timeOffset);
-    try {
-      if (this.graph.sourceNode && this.graph.gainNode) {
-        this.graph.sourceNode.connect(this.graph.gainNode);
-      }
-    } catch (e) {
-      logger.warn('audioEngine', 'reconnect source node failed', e);
-    }
+    await this.secondaryAudio.connect(audioPath, timeOffset);
   }
 
   disconnectSecondaryAudio(): void {
-    this.secondary?.disconnect();
+    this.secondaryAudio.disconnect();
   }
 
   seekSecondaryAudio(videoTime: number): void {
-    this.secondary?.seek(videoTime);
+    this.secondaryAudio.seek(videoTime);
   }
 
   playSecondaryAudio(): void {
-    this.secondary?.play();
+    this.secondaryAudio.play();
   }
 
   pauseSecondaryAudio(): void {
-    this.secondary?.pause();
+    this.secondaryAudio.pause();
   }
 
   setEqBands(bands: readonly EqBand[]): void {
@@ -492,21 +424,16 @@ class AudioEngine {
   async destroy(): Promise<void> {
     this.desiredPlay = false;
     this.savePosition();
-    this.disconnectSecondaryAudio();
     // `secondary` powstał z kontekstu grafu; po jego zamknięciu musi zostać zresetowany,
     // inaczej kolejne `connectSecondaryAudio` użyłoby obiektu z martwym kontekstem.
-    this.secondary = null;
+    this.secondaryAudio.reset();
     this.graph.disconnectNodes();
     cleanupAudioElement(this.audioEl);
     this.audioEl = null;
     // Zwolnij element prefetch i cache pozycji per utwór; oba w przeciwnym razie
     // przeżyłyby silnik i trzymały bufor/uchwyt sieciowy przy życiu.
-    if (this.preloadEl) {
-      this.preloadEl.pause();
-      this.preloadEl.removeAttribute('src');
-      this.preloadEl.load();
-      this.preloadEl = null;
-    }
+    releasePreloadElement(this.preloadEl);
+    this.preloadEl = null;
     this.lastPreloadPath = '';
     this.positionsStore.clearAll();
     await this.graph.closeContext();

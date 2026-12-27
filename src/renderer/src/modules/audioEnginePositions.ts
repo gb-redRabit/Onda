@@ -51,3 +51,28 @@ export class AudioEnginePositions {
     }
   }
 }
+
+// Przewija do `position`, gdy metadane są dostępne, ale tylko dopóki `path` to
+// wciąż wczytany utwór (zabezpiecza przed wolnym fetchem lądującym po tym, jak użytkownik
+// już przełączył) i odtwarzanie nie poszło dalej.
+export function applySavedPositionWhenReady(
+  currentEl: HTMLAudioElement | null,
+  path: string,
+  position: number,
+  getElement: () => HTMLAudioElement | null,
+  getActiveTrackPath: () => string | null
+): void {
+  if (!currentEl) return;
+  const apply = (): void => {
+    const el = getElement();
+    if (!el) return;
+    if (getActiveTrackPath() !== path) return;
+    if (el.currentTime < 3) el.currentTime = position;
+  };
+  // Szybkie lokalne pliki mogą skończyć ładowanie przed tym wywołaniem — przewiń natychmiast.
+  if (currentEl.readyState >= 1) {
+    apply();
+    return;
+  }
+  currentEl.addEventListener('loadedmetadata', apply, { once: true });
+}
