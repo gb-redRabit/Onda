@@ -6,19 +6,11 @@ import { isStrictUnder, isUnder, isUnderAny } from '@renderer/utils/curatorPaths
 import { useLibraryStore } from './library';
 import { usePlayerStore } from './player';
 import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
+import { dedupeMedia as dedupe, shuffled } from './curatorHelpers';
 
 export type CuratorPhase = 'setup' | 'loading' | 'review' | 'summary';
 
 const BLUR_THRESHOLD = 80;
-
-function shuffled<T>(items: readonly T[]): T[] {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
-}
 
 export const useCuratorStore = defineStore('curator', () => {
   const library = useLibraryStore();
@@ -174,15 +166,6 @@ export const useCuratorStore = defineStore('curator', () => {
       }
     }
     return result;
-  }
-
-  function dedupe(items: readonly MediaFile[]): MediaFile[] {
-    const seen = new Set<string>();
-    return items.filter((file) => {
-      if (seen.has(file.path)) return false;
-      seen.add(file.path);
-      return true;
-    });
   }
 
   async function applyImageFilters(items: MediaFile[]): Promise<MediaFile[] | null> {
