@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Plus, Sparkles, Trash2, X } from '@lucide/vue';
 import ModalShell from '@renderer/components/ui/ModalShell.vue';
@@ -8,10 +7,7 @@ import { usePlayerStore } from '@renderer/stores/player';
 import type {
   SmartPlaylist,
   SmartPlaylistField,
-  SmartPlaylistOperator,
-  SmartPlaylistRule,
-  SmartPlaylistSort,
-  SmartPlaylistValue
+  SmartPlaylistOperator
 } from '@shared/types/smart-playlist';
 import {
   SMART_FIELD_DEFS,
@@ -19,10 +15,9 @@ import {
   SMART_PLAYLIST_TEMPLATES,
   SMART_SORT_KEYS,
   SMART_SORT_LABEL_KEYS,
-  countSmartPlaylist,
-  fieldDef,
-  type SmartPlaylistTemplate
+  fieldDef
 } from '@renderer/utils/smartPlaylists';
+import { useSmartPlaylistForm } from '@renderer/composables/useSmartPlaylistForm';
 
 const props = defineProps<{ playlist?: SmartPlaylist | null }>();
 const emit = defineEmits<{
@@ -35,125 +30,30 @@ const library = useLibraryStore();
 const player = usePlayerStore();
 void player.ensureFavorites();
 
-function defaultRule(): SmartPlaylistRule {
-  const def = SMART_FIELD_DEFS.find((d) => d.field === 'genre') ?? SMART_FIELD_DEFS[0];
-  return { field: def.field, operator: def.operators[0], value: def.defaultValue };
-}
-
-const name = ref(props.playlist?.name ?? '');
-const match = ref<'all' | 'any'>(props.playlist?.match ?? 'all');
-const rules = ref<SmartPlaylistRule[]>(
-  props.playlist?.rules.map((rule) => ({ ...rule })) ?? [defaultRule()]
-);
-const sort = ref<SmartPlaylistSort | ''>(props.playlist?.sort ?? '');
-const sortDir = ref<'asc' | 'desc'>(props.playlist?.sortDir ?? 'desc');
-const limit = ref(props.playlist?.limit ?? 0);
-
-const title = computed(() =>
-  props.playlist ? t('library.smartPlaylists.editTitle') : t('library.smartPlaylists.createTitle')
-);
-
-const preview = computed(() =>
-  countSmartPlaylist(
-    {
-      id: props.playlist?.id ?? 'preview',
-      name: name.value,
-      match: match.value,
-      rules: rules.value,
-      sort: sort.value || undefined,
-      sortDir: sortDir.value,
-      limit: limit.value,
-      createdAt: 0,
-      updatedAt: 0
-    },
-    library.tracks,
-    { favorites: new Set(player.favorites), now: Date.now() }
-  )
-);
-
-const canSave = computed(() => name.value.trim().length > 0 && rules.value.length > 0);
-
-function setField(index: number, field: SmartPlaylistField): void {
-  const def = fieldDef(field);
-  if (!def) return;
-  rules.value[index] = {
-    field,
-    operator: def.operators[0],
-    value: def.defaultValue
-  };
-}
-
-function setOperator(index: number, operator: SmartPlaylistOperator): void {
-  const rule = rules.value[index];
-  if (!rule) return;
-  let value = rule.value;
-  if (!SMART_OPERATOR_DEFS[operator].needsValue) {
-    value = operator === 'isFalse' ? false : true;
-  } else if (operator === 'between') {
-    value = Array.isArray(value) ? value : [0, 0];
-  } else if (Array.isArray(value)) {
-    value = 0;
-  }
-  rules.value[index] = { ...rule, operator, value };
-}
-
-function setValue(index: number, value: SmartPlaylistValue): void {
-  const rule = rules.value[index];
-  if (rule) rules.value[index] = { ...rule, value };
-}
-
-function setNumberValue(index: number, raw: string, part?: 0 | 1): void {
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return;
-  const rule = rules.value[index];
-  if (!rule) return;
-  if (part !== undefined && Array.isArray(rule.value)) {
-    const next: [number, number] = [rule.value[0], rule.value[1]];
-    next[part] = value;
-    setValue(index, next);
-    return;
-  }
-  setValue(index, value);
-}
-
-function valueKind(rule: SmartPlaylistRule): 'text' | 'number' | 'between' | 'days' | 'none' {
-  const def = fieldDef(rule.field);
-  if (!def) return 'none';
-  if (!SMART_OPERATOR_DEFS[rule.operator]?.needsValue) return 'none';
-  if (rule.operator === 'between') return 'between';
-  if (def.type === 'text') return 'text';
-  if (def.type === 'date') return 'days';
-  return 'number';
-}
-
-function addRule(): void {
-  rules.value.push(defaultRule());
-}
-
-function removeRule(index: number): void {
-  rules.value.splice(index, 1);
-}
-
-function applyTemplate(template: SmartPlaylistTemplate): void {
-  const built = template.build();
-  match.value = built.match;
-  rules.value = built.rules.map((rule) => ({ ...rule }));
-  sort.value = built.sort ?? '';
-  sortDir.value = built.sortDir ?? 'desc';
-  limit.value = built.limit ?? 0;
-  if (!name.value.trim()) name.value = t(template.labelKey);
-}
+const {
+  name,
+  match,
+  rules,
+  sort,
+  sortDir,
+  limit,
+  title,
+  preview,
+  canSave,
+  setField,
+  setOperator,
+  setValue,
+  setNumberValue,
+  valueKind,
+  addRule,
+  removeRule,
+  applyTemplate,
+  buildPayload
+} = useSmartPlaylistForm({ playlist: props.playlist, t, library, player });
 
 function save(): void {
-  if (!canSave.value) return;
-  emit('save', {
-    name: name.value.trim(),
-    match: match.value,
-    rules: rules.value.map((rule) => ({ ...rule })),
-    sort: sort.value || undefined,
-    sortDir: sortDir.value,
-    limit: limit.value
-  });
+  const payload = buildPayload();
+  if (payload) emit('save', payload);
 }
 
 function close(): void {
