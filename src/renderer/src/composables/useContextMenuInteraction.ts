@@ -1,19 +1,10 @@
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-  type ComponentPublicInstance
-} from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { CONTEXT_MENU_WIDTH, useUIStore, type ContextMenuItem } from '@renderer/stores/ui';
+import { navigableIndexes } from './contextMenuNavigation';
+import { useContextMenuSubmenu } from './useContextMenuSubmenu';
 
 const MENU_W = CONTEXT_MENU_WIDTH;
 const ITEM_H = 34;
-const SUB_W = 240;
-/** Wspólny „bezpieczny” czas na przejście między menu a podmenu. */
-const MENU_CLOSE_DELAY_MS = 500;
 
 /**
  * Stan i interakcje menu kontekstowego: pozycjonowanie, hover/podmenu, fokus
@@ -24,22 +15,31 @@ export function useContextMenuInteraction() {
   const ui = useUIStore();
   const rootEl = ref<HTMLElement | null>(null);
   const itemRefs = ref<Array<HTMLElement | null>>([]);
-  const openSubIndex = ref(-1);
   const activeIndex = ref(-1);
-  const subStyle = ref<Record<string, string>>({});
-  const subSide = ref<'left' | 'right'>('right');
   // Element, z którego otwarto menu (prawy przycisk lub przycisk `⋯`). Po Esc
   // wracamy do niego fokusem, żeby klawiatura nie zostawała na ciele dokumentu.
   const triggerEl = ref<HTMLElement | null>(null);
-  let openTimer: ReturnType<typeof setTimeout> | null = null;
-  let closeTimer: ReturnType<typeof setTimeout> | null = null;
   let typeAhead = '';
   let typeAheadTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Fokus podmenu (klawiatura) — by trafić do niego strzałkami/Tabem.
-  const subItemRefs = ref<Array<HTMLElement | null>>([]);
-  const submenuEl = ref<HTMLElement | null>(null);
-  const subActiveIndex = ref(-1);
+  const {
+    openSubIndex,
+    subStyle,
+    subSide,
+    subActiveIndex,
+    subItemRefs,
+    submenuEl,
+    closeSub,
+    onItemEnter,
+    onItemLeave,
+    onMenuEnter,
+    onMenuLeave,
+    onSubEnter,
+    setSubmenuEl,
+    openSubKeyboard,
+    onSubKeydown,
+    dispose
+  } = useContextMenuSubmenu({ ui, itemRefs, activeIndex });
 
   function resetTypeAhead(): void {
     typeAhead = '';
@@ -60,102 +60,6 @@ export function useContextMenuInteraction() {
     return { left: Math.max(8, x) + 'px', top: Math.max(8, y) + 'px', maxHeight: vh - 16 + 'px' };
   });
 
-  function closeSub() {
-    openSubIndex.value = -1;
-    subActiveIndex.value = -1;
-    subItemRefs.value = [];
-    submenuEl.value = null;
-    subStyle.value = {};
-    if (closeTimer) {
-      clearTimeout(closeTimer);
-      closeTimer = null;
-    }
-  }
-
-  async function openSub(idx: number, el: HTMLElement) {
-    openSubIndex.value = idx;
-    const rect = el.getBoundingClientRect();
-    // Panel dostaje własny padding od strony menu (mostek hover), więc lewa
-    // krawędź wrappera dotyka menu, a treść zaczyna się 4 px dalej.
-    const openRight = rect.right + 4 + SUB_W <= window.innerWidth;
-    subSide.value = openRight ? 'right' : 'left';
-    const left = openRight ? rect.right : Math.max(4, rect.left - SUB_W - 4);
-    // Wstępnie szacujemy, a po wyrenderowaniu mierzymy realną wysokość podmenu —
-    // sztywne 320 px wypychało krótkie podmenu poza dolną krawędź.
-    subStyle.value = {
-      left: left + 'px',
-      top: Math.max(4, Math.min(rect.top, window.innerHeight - 320 - 8)) + 'px'
-    };
-    await nextTick();
-    const height = submenuEl.value?.getBoundingClientRect().height ?? 0;
-    if (height > 0) {
-      const top = Math.max(4, Math.min(rect.top, window.innerHeight - height - 8));
-      subStyle.value = { left: left + 'px', top: top + 'px' };
-    }
-  }
-
-  function onItemEnter(idx: number, el: HTMLElement) {
-    if (closeTimer) {
-      clearTimeout(closeTimer);
-      closeTimer = null;
-    }
-    if (openTimer) {
-      clearTimeout(openTimer);
-    }
-    const item = ui.contextMenu?.items[idx];
-    if (item?.children?.length) {
-      openTimer = setTimeout(() => void openSub(idx, el), 120);
-    } else if (openSubIndex.value >= 0) {
-      // Przejście kursorem nad inną pozycją w drodze do podmenu nie może
-      // zamykać panelu natychmiast — dopiero po chwili bez wejścia w podmenu.
-      scheduleCloseSub(250);
-    }
-  }
-
-  function onItemLeave() {
-    // Samo opuszczenie pozycji nie zamyka podmenu: kursor musi przejść przez
-    // kilkupikselową przerwę do teleportowanego panelu. Zamykamy dopiero po
-    // wyjściu z całego menu/podmenu (onMenuLeave) albo wejściu w inną pozycję.
-    if (openTimer) {
-      clearTimeout(openTimer);
-      openTimer = null;
-    }
-  }
-
-  function scheduleCloseSub(delay = MENU_CLOSE_DELAY_MS): void {
-    if (closeTimer) clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => {
-      closeTimer = null;
-      // Kursor mógł już dojechać do podmenu (także w jego przezroczysty
-      // mostek) — wtedy panel zostaje otwarty.
-      if (submenuEl.value?.matches(':hover')) return;
-      closeSub();
-    }, delay);
-  }
-
-  function onMenuEnter(): void {
-    if (closeTimer) {
-      clearTimeout(closeTimer);
-      closeTimer = null;
-    }
-  }
-
-  function onMenuLeave() {
-    if (openTimer) {
-      clearTimeout(openTimer);
-      openTimer = null;
-    }
-    scheduleCloseSub();
-  }
-
-  function onSubEnter() {
-    if (openTimer) {
-      clearTimeout(openTimer);
-      openTimer = null;
-    }
-    onMenuEnter();
-  }
-
   function restoreFocus(): void {
     const el = triggerEl.value;
     triggerEl.value = null;
@@ -169,77 +73,10 @@ export function useContextMenuInteraction() {
     item.action?.();
   }
 
-  /** Indeksy pozycji, do których da się przenieść fokus strzałkami. */
-  function navigableIndexes(items: ContextMenuItem[] | undefined): number[] {
-    return (items ?? [])
-      .map((it, i) => (it.separator || it.disabled ? -1 : i))
-      .filter((i) => i >= 0);
-  }
-
-  // `ref` wewnątrz `v-for` dawał tablicę; funkcja ustawia pojedynczy element
-  // aktualnie otwartego podmenu (tylko jedno jest renderowane).
-  function setSubmenuEl(el: Element | ComponentPublicInstance | null): void {
-    submenuEl.value = (el as HTMLElement | null) ?? null;
-  }
-
-  function focusSubFirst(): void {
-    nextTick(() => {
-      const idx = navigableIndexes(ui.contextMenu?.items[openSubIndex.value]?.children)[0];
-      if (idx === undefined) return;
-      subActiveIndex.value = idx;
-      subItemRefs.value[idx]?.focus();
-    });
-  }
-
-  /** Otwiera podmenu wybranej pozycji i przenosi do niego fokus (ArrowRight/Enter). */
-  function openSubKeyboard(idx: number) {
-    const el = itemRefs.value[idx];
-    const item = ui.contextMenu?.items[idx];
-    if (!el || !item) return;
-    const first = navigableIndexes(item.children)[0];
-    if (first === undefined) return;
-    subActiveIndex.value = first;
-    void openSub(idx, el);
-    focusSubFirst();
-  }
-
-  function onSubKeydown(e: KeyboardEvent) {
-    const parent = ui.contextMenu?.items[openSubIndex.value];
-    const children = parent?.children ?? [];
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      moveSubActive(children, 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveSubActive(children, -1);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      closeSub();
-      itemRefs.value[openSubIndex.value >= 0 ? openSubIndex.value : activeIndex.value]?.focus();
-    } else if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      const indexes = navigableIndexes(children);
-      if (!indexes.length) return;
-      const next = e.key === 'Home' ? indexes[0] : indexes[indexes.length - 1];
-      subActiveIndex.value = next;
-      subItemRefs.value[next]?.focus();
-    }
-  }
-
-  function moveSubActive(children: ContextMenuItem[], dir: 1 | -1): void {
-    const indexes = navigableIndexes(children);
-    if (!indexes.length) return;
-    const pos = indexes.indexOf(subActiveIndex.value);
-    const next = indexes[(pos + dir + indexes.length) % indexes.length];
-    subActiveIndex.value = next;
-    subItemRefs.value[next]?.focus();
-  }
-
   function selectableIndexes(): number[] {
-    const items = ui.contextMenu?.items ?? [];
     // Pozycje z podmenu też są osiągalne z klawiatury (ArrowRight je otwiera),
     // więc nie wykluczamy ich z nawigacji strzałkami.
-    return items.map((it, i) => (it.separator || it.disabled ? -1 : i)).filter((i) => i >= 0);
+    return navigableIndexes(ui.contextMenu?.items);
   }
 
   // Po otwarciu ustaw aktywnego kandydata i przenieś fokus do menu, żeby strzałki
@@ -421,11 +258,8 @@ export function useContextMenuInteraction() {
     window.removeEventListener('scroll', onScroll, true);
     // W przeciwnym razie timery hover przeżywają komponent: menu odmontowane
     // w trakcie otwierania podmenu zostawiało timeout sięgający później martwego refa.
-    if (openTimer) clearTimeout(openTimer);
-    if (closeTimer) clearTimeout(closeTimer);
+    dispose();
     resetTypeAhead();
-    openTimer = null;
-    closeTimer = null;
   });
 
   function setRef(i: number, el: unknown) {
