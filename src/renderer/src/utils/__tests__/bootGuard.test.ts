@@ -32,11 +32,16 @@ describe('guardBootStep', () => {
   });
 });
 
-describe('App.vue boot guard wiring', () => {
+describe('App bootstrap guard wiring', () => {
   const APP = readFileSync(join(process.cwd(), 'src/renderer/src/App.vue'), 'utf8');
+  const BOOTSTRAP = readFileSync(
+    join(process.cwd(), 'src/renderer/src/composables/useAppBootstrap.ts'),
+    'utf8'
+  );
 
   it('guards its pre-readiness boot steps so rendererReady always runs', () => {
-    expect(APP).toMatch(/guardBootStep/);
-    expect(APP).toMatch(/app:rendererReady/);
+    expect(APP).toMatch(/useAppBootstrap\(/);
+    expect(BOOTSTRAP).toMatch(/guardBootStep/);
+    expect(BOOTSTRAP).toMatch(/app:rendererReady/);
   });
 });
