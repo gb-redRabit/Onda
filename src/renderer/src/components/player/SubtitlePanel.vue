@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { Check, Upload, Minus, Plus, Search, X } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { usePlayerStore } from '@renderer/stores/player';
@@ -11,6 +11,7 @@ import {
   resetSubtitleDelay,
   SUBTITLE_DELAY_STEP_MS
 } from '@renderer/composables/subtitleDelay';
+import { useSubtitleSearch } from '@renderer/composables/useSubtitleSearch';
 import { logger } from '@shared/logger';
 
 const player = usePlayerStore();
@@ -44,189 +45,20 @@ async function uploadSubtitles(): Promise<void> {
   if (added === 0) logger.error('Subtitles', 'no subtitle files could be read');
 }
 
-// ── Wyszukiwanie online (OpenSubtitles) ──────────────────────────────────────
-const searchQuery = ref('');
-const searchLang = ref('pl');
-const searching = ref(false);
-/** Ujednolicony wiersz wyników: OpenSubtitles (tytuł), NapiProjekt (hash), AnimeSub (tytuł). */
-interface PanelResult {
-  source: 'os' | 'napi' | 'an';
-  fileId?: number;
-  animeId?: string;
-  animeSh?: string;
-  language: string;
-  release: string;
-  downloads: number;
-}
-
-const downloading = ref<string | null>(null);
-const results = ref<PanelResult[]>([]);
-const searchError = ref('');
-const searched = ref(false);
-
-const searchErrorText = computed(() => {
-  switch (searchError.value) {
-    case '':
-      return '';
-    case 'missing-api-key':
-      return t('subtitles.onlineNoKey');
-    case 'rate-limit':
-      return t('subtitles.onlineRateLimit');
-    case 'missing-query':
-      return t('subtitles.onlineQueryRequired');
-    default:
-      return searchError.value;
-  }
-});
-
-function defaultQuery(): string {
-  const name = player.currentTrack?.name ?? '';
-  return name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[._]+/g, ' ')
-    .trim();
-}
-
-function resultKey(result: PanelResult): string {
-  if (result.source === 'napi') return 'napi';
-  if (result.source === 'an') return `an-${result.animeId}`;
-  return `os-${result.fileId}`;
-}
-
-/** Krótka plakietka dostawcy: OS / NP / AN. */
-function sourceBadge(source: PanelResult['source']): string {
-  if (source === 'napi') return 'NP';
-  if (source === 'an') return 'AN';
-  return 'OS';
-}
-
-function sourceTitle(source: PanelResult['source']): string {
-  if (source === 'napi') return 'NapiProjekt';
-  if (source === 'an') return 'AnimeSub.info';
-  return 'OpenSubtitles';
-}
-
-function appendResults(items: PanelResult[]): void {
-  results.value = [...results.value, ...items];
-}
-
-/** Licznik „pokoleń" wyszukiwania — wyniki starego zapytania nie dopisują się do nowego. */
-let searchSeq = 0;
-
-/**
- * Odpytuje wszystkich dostawców równolegle i dopisuje wyniki, gdy tylko wrócą — lista rośnie
- * na żywo (najszybszy serwis nie czeka na najwolniejszy).
- */
-async function runSearch(): Promise<void> {
-  if (!searchQuery.value.trim()) searchQuery.value = defaultQuery();
-  const query = searchQuery.value.trim();
-  if (!query) return;
-  const videoPath = player.currentTrack?.path;
-  const seq = ++searchSeq;
-  searching.value = true;
-  searchError.value = '';
-  results.value = [];
-  searched.value = false;
-
-  let osError = '';
-  const pending: Array<Promise<void>> = [];
-
-  pending.push(
-    (videoPath
-      ? window.api.napiProjektCheck({ videoPath }).catch(() => null)
-      : Promise.resolve(null)
-    ).then((napi) => {
-      if (seq !== searchSeq || !napi?.found) return;
-      appendResults([
-        { source: 'napi', language: 'pl', release: t('subtitles.napiDownload'), downloads: 0 }
-      ]);
-    })
-  );
-
-  pending.push(
-    window.api
-      .animeSubSearch({ query })
-      .catch(() => null)
-      .then((anime) => {
-        if (seq !== searchSeq || !anime?.success) return;
-        appendResults(
-          anime.results.map((r) => ({
-            source: 'an' as const,
-            animeId: r.id,
-            animeSh: r.sh,
-            language: r.language || 'pl',
-            release: r.title,
-            downloads: 0
-          }))
-        );
-      })
-  );
-
-  pending.push(
-    window.api
-      .openSubtitlesSearch({ query, languages: searchLang.value || undefined })
-      .catch(() => null)
-      .then((os) => {
-        if (seq !== searchSeq || !os) return;
-        if (!os.success) {
-          osError = os.error || 'unknown';
-          return;
-        }
-        appendResults(
-          os.results.map((r) => ({
-            source: 'os' as const,
-            fileId: r.fileId,
-            language: r.language || '',
-            release: r.release,
-            downloads: r.downloads
-          }))
-        );
-      })
-  );
-
-  await Promise.allSettled(pending);
-  if (seq !== searchSeq) return;
-  if (!results.value.length && osError) searchError.value = osError;
-  searching.value = false;
-  searched.value = true;
-}
-
-async function downloadResult(result: PanelResult): Promise<void> {
-  downloading.value = resultKey(result);
-  const videoPath = player.currentTrack?.path ?? '';
-  try {
-    const res =
-      result.source === 'napi'
-        ? await window.api.napiProjektDownload({ videoPath })
-        : result.source === 'an'
-          ? await window.api.animeSubDownload({
-              id: result.animeId ?? '',
-              sh: result.animeSh ?? '',
-              videoPath
-            })
-          : await window.api.openSubtitlesDownload({
-              fileId: result.fileId ?? 0,
-              videoPath: player.currentTrack?.path,
-              language: result.language || searchLang.value
-            });
-    if (res.success && res.path) {
-      const added = await player.loadCustomSubtitles([res.path]);
-      if (added > 0) {
-        ui.notify('success', t('subtitles.onlineDownloaded'));
-        return;
-      }
-    }
-    if (res.error === 'not-found') ui.notify('info', t('subtitles.napiNotFound'));
-    else if (res.error === 'no-session') ui.notify('error', t('subtitles.animeNoSession'));
-    else if (result.source === 'an') {
-      ui.notify('error', t('subtitles.animeDownloadError'), res.error);
-    } else ui.notify('error', t('subtitles.onlineError'), res.error);
-  } catch (e) {
-    ui.notify('error', t('subtitles.onlineError'), String(e));
-  } finally {
-    downloading.value = null;
-  }
-}
+const {
+  searchQuery,
+  searchLang,
+  searching,
+  downloading,
+  results,
+  searched,
+  searchErrorText,
+  resultKey,
+  sourceBadge,
+  sourceTitle,
+  runSearch,
+  downloadResult
+} = useSubtitleSearch({ player, ui, t });
 </script>
 
 <template>
