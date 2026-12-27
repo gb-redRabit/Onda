@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import {
@@ -27,7 +27,7 @@ import { useAudioPlayer } from '@renderer/composables/useAudioPlayer';
 import { useAudioPiP } from '@renderer/composables/useAudioPiP';
 import { useCompactSeek } from '@renderer/composables/useCompactSeek';
 import { useCompactShortcuts } from '@renderer/composables/useCompactShortcuts';
-import { useCompactPlaybackError } from '@renderer/composables/useCompactPlaybackError';
+import { useCompactViewModel } from '@renderer/composables/useCompactViewModel';
 import { useCompactLifecycle } from '@renderer/composables/useCompactLifecycle';
 import { registerMediaIpcEvents } from '@renderer/composables/appIpc/registerMediaIpcEvents';
 import { usePlayerStore } from '@renderer/stores/player';
@@ -51,48 +51,27 @@ const audioPip = useAudioPiP({ prewarm: false });
 audioPip.dock.value = settings.appearance.audioPipDock;
 audioPip.setAutoShow(settings.appearance.audioPipAutoShow);
 
-type Tab = 'tracks' | 'queue' | 'albums';
-const tab = ref<Tab>('tracks');
 const tracksRef = ref<InstanceType<typeof CompactTracks> | null>(null);
 
-function setTab(id: string): void {
-  if (id === 'tracks' || id === 'queue' || id === 'albums') tab.value = id;
-}
-
-const TAB_ORDER: Tab[] = ['tracks', 'queue', 'albums'];
-
-/** Standardowa nawigacja tablist: strzałki, Home/End, roving tabindex. */
-function onTabKeydown(event: KeyboardEvent, index: number): void {
-  let next = index;
-  if (event.key === 'ArrowRight') next = (index + 1) % TAB_ORDER.length;
-  else if (event.key === 'ArrowLeft') next = (index - 1 + TAB_ORDER.length) % TAB_ORDER.length;
-  else if (event.key === 'Home') next = 0;
-  else if (event.key === 'End') next = TAB_ORDER.length - 1;
-  else return;
-  event.preventDefault();
-  tab.value = TAB_ORDER[next];
-  void nextTick(() => document.getElementById(`compact-tab-${TAB_ORDER[next]}`)?.focus());
-}
-
-const current = computed(() => player.currentTrack);
-const title = computed(
-  () => current.value?.metadata?.title || current.value?.name || t('compact.nothingPlaying')
-);
-const artist = computed(
-  () => current.value?.metadata?.artist || current.value?.metadata?.album || ''
-);
-const duration = computed(() => audio.duration.value || current.value?.duration || 0);
-const progress = computed(() =>
-  duration.value > 0 ? Math.min(1, Math.max(0, audio.currentTime.value / duration.value)) : 0
-);
-
-function formatTime(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return '0:00';
-  const total = Math.floor(value);
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
+const {
+  tab,
+  setTab,
+  onTabKeydown,
+  current,
+  title,
+  artist,
+  duration,
+  progress,
+  formatTime,
+  setVolume,
+  hideToTray,
+  openMainWindow,
+  repeatLabel,
+  queueCount,
+  queueBadge,
+  playbackError,
+  dismissError
+} = useCompactViewModel({ t, player, audio });
 
 const {
   seekEl,
@@ -106,18 +85,6 @@ const {
 
 // Referencja szablonu (`ref="seekEl"`) nie jest liczona przez vue-tsc jako u?ycie.
 void seekEl;
-
-function setVolume(value: number): void {
-  player.setVolume(Number(value));
-}
-
-function hideToTray(): void {
-  void window.api?.invoke('app:hideCompact');
-}
-
-function openMainWindow(): void {
-  void window.api?.invoke('app:setWindowMode', 'main');
-}
 
 const { onKeydown } = useCompactShortcuts({
   tab,
@@ -135,27 +102,6 @@ const { pinned, togglePin } = useCompactLifecycle({
   mediaSession,
   removeMediaIpcEvents,
   onKeydown
-});
-
-const repeatLabel = computed(() =>
-  player.repeat === 'one'
-    ? t('compact.repeatOne')
-    : player.repeat === 'all'
-      ? t('compact.repeatAll')
-      : t('compact.repeat')
-);
-
-// Licznik pokazuje to, co compact faktycznie potrafi zagrać — wideo zostaje
-// w kolejce Core, ale nie jest tu klikalne.
-const queueCount = computed(
-  () => player.displayQueue.filter((track) => track.type === 'audio').length
-);
-const queueBadge = computed(() => (queueCount.value > 99 ? '99+' : String(queueCount.value)));
-
-const { playbackError, dismissError } = useCompactPlaybackError({
-  error: audio.error,
-  currentTrack: current,
-  t
 });
 </script>
 
