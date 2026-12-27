@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
+import { ref, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute } from 'vue-router';
 import { useLibraryStore } from '@renderer/stores/library';
 import { getAllTracksIndexed } from '@renderer/utils/libraryIndex';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { usePlayerStore } from '@renderer/stores/player';
 import { useUIStore } from '@renderer/stores/ui';
+import { useSmartPlaylists } from '@renderer/stores/smart-playlists';
 import { getDroppedFilePaths } from '@renderer/utils/fileDrag';
 import LibraryToolbar from '@renderer/components/library/LibraryToolbar.vue';
 import LibraryHeader from '@renderer/components/library/LibraryHeader.vue';
@@ -17,16 +17,8 @@ import { isCoreShell } from '@renderer/utils/runtimeMode';
 import { useLibraryFilters } from '@renderer/composables/useLibraryFilters';
 import { useLibraryTagEditor } from '@renderer/composables/useLibraryTagEditor';
 import { useViewSearch } from '@renderer/composables/useViewSearch';
-import {
-  applyLibraryChip,
-  sortLibraryTracks,
-  type ChipId,
-  type SortKey
-} from '@renderer/utils/libraryView';
-import { isTabId, buildLibraryTabs, type TabId } from '@renderer/utils/libraryTabs';
-import { SMART_FOLDERS } from '@renderer/utils/smartFolders';
-import { useSmartPlaylists } from '@renderer/stores/smart-playlists';
-import { readString, writeString, readStringArray, writeJson } from '@renderer/utils/localStore';
+import { useLibraryViewState } from '@renderer/composables/useLibraryViewState';
+import { readStringArray, writeJson } from '@renderer/utils/localStore';
 import { clonePlain } from '@renderer/utils/clone';
 import { shuffled } from '@renderer/utils/shuffle';
 
@@ -126,7 +118,7 @@ onMounted(() => {
 });
 onUnmounted(() => window.removeEventListener('onda:openMusicbrainz', onMbEvent));
 
-// Upuszczenie plikĂłw na BibliotekÄ™ dodaje je do biblioteki (a nie odtwarza).
+// Upuszczenie plików na Bibliotekę dodaje je do biblioteki (a nie odtwarza).
 // Globalny drop z `App.vue` widzi `defaultPrevented` i nie otwiera playera.
 async function onLibraryDrop(e: DragEvent): Promise<void> {
   e.preventDefault();
@@ -147,99 +139,20 @@ async function onLibraryDrop(e: DragEvent): Promise<void> {
   }
 }
 
-// Zakładki — domyślnie przegląd (Minimal Spotify)
-const route = useRoute();
-const savedTab = readString('onda.libraryTab');
-const storedTab: TabId = isTabId(route.query.tab)
-  ? route.query.tab
-  : isTabId(savedTab)
-    ? savedTab
-    : 'overview';
-const tab = ref<TabId>(storedTab);
-watch(tab, (v) => writeString('onda.libraryTab', v));
-
-// Nagłówek zwija się, gdy przewija się jakakolwiek lista zakładki. Scroll nie
-// bąbelkuje, więc słuchamy w fazie capture na katalogu widoku.
-const scrolled = ref(false);
-function onScrollCapture(event: Event): void {
-  const target = event.target as HTMLElement | null;
-  if (!target || typeof target.scrollTop !== 'number') return;
-  const next = target.scrollTop > 6;
-  if (next !== scrolled.value) scrolled.value = next;
-}
-watch(tab, () => {
-  scrolled.value = false;
-});
-// Nawigacja z innych widoków (np. Pobrane "w bibliotece") przekazuje ?tab=… .
-watch(
-  () => route.query.tab,
-  (q) => {
-    if (isTabId(q)) tab.value = q;
-  }
-);
-
-const viewMode = computed(() => settings.library.viewModes[tab.value] ?? 'list');
-function setViewMode(mode: 'list' | 'grid') {
-  const viewModes = { ...settings.library.viewModes, [tab.value]: mode };
-  settings.updateLibrary({ viewModes });
-}
-
-// Szybkie filtry + sortowanie w stylu Spotify (dla zakĹ‚adki utworĂłw)
-const chip = ref<ChipId>('all');
-const sortKey = ref<SortKey>('added');
-const sortDir = ref<'asc' | 'desc'>('desc');
-
-const tabs = computed(() =>
-  buildLibraryTabs(t, {
-    total: library.totalCount,
-    audio: library.audioCount,
-    video: library.videoCount,
-    images: library.imageCount,
-    folders: library.folders.length,
-    artists: library.artists.length,
-    albums: library.albums.length,
-    playlists: library.playlists.length,
-    smart: SMART_FOLDERS.length + smartPlaylists.smartPlaylists.length
-  })
-);
-
-// Dynamiczne zwijanie zakĹ‚adek znajduje siÄ™ w LibraryTabBar (plan 6.3).
-
-const chips = computed(() => [
-  { id: 'all' as const, label: t('library.chipAll') },
-  { id: 'liked' as const, label: t('library.chipLiked') },
-  { id: 'recent' as const, label: t('library.chipRecent') },
-  { id: 'most' as const, label: t('library.chipMost') }
-]);
-
-const sortedFilteredTracks = computed(() =>
-  sortLibraryTracks(
-    applyLibraryChip(filteredTracks.value, chip.value, player.favorites),
-    sortKey.value,
-    sortDir.value
-  )
-);
-
-function handleOverviewShowAll(section: string) {
-  if (section === 'liked') chip.value = 'liked';
-  else if (section === 'recent') {
-    chip.value = 'all';
-    sortKey.value = 'added';
-    sortDir.value = 'desc';
-  } else if (section === 'most') {
-    chip.value = 'most';
-    sortKey.value = 'plays';
-    sortDir.value = 'desc';
-  } else if (section === 'newest') {
-    chip.value = 'all';
-    sortKey.value = 'added';
-    sortDir.value = 'desc';
-  } else if (section === 'random') {
-    chip.value = 'all';
-    // tasowanie obsĹ‚uguje sam przeglÄ…d
-  }
-  tab.value = 'tracks';
-}
+const {
+  tab,
+  scrolled,
+  onScrollCapture,
+  viewMode,
+  setViewMode,
+  chip,
+  sortKey,
+  sortDir,
+  tabs,
+  chips,
+  sortedFilteredTracks,
+  handleOverviewShowAll
+} = useLibraryViewState({ t, library, settings, player, smartPlaylists, filteredTracks });
 
 function openImageViewer(index: number) {
   const files = clonePlain(
@@ -293,7 +206,7 @@ function navigateToFolder(path: string) {
   query.value = path.split(/[\\/]/).pop() || '';
   const set = new Set<string>(readStringArray('onda.libraryExpanded'));
   set.add(path);
-  // dodaj teĹĽ przodkĂłw ĹĽeby drzewo byĹ‚o rozwiniÄ™te do pliku
+  // dodaj też przodków żeby drzewo było rozwinięte do pliku
   let cur = path;
   while (cur.includes('/') || cur.includes('\\')) {
     const idx = Math.max(cur.lastIndexOf('/'), cur.lastIndexOf('\\'));
