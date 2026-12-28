@@ -1,4 +1,4 @@
-import { shell } from 'electron';
+import { app, shell } from 'electron';
 import { lstat, readFile, readdir, stat, unlink } from 'fs/promises';
 import { basename, dirname, extname, join } from 'path';
 import { handleIpc } from '../typed-handle';
@@ -17,6 +17,7 @@ import { createScanBudget, scanDir } from '../library/library-scan';
 import { sha256Buffer } from '../../utils/hash';
 import { mapLimit } from '../../utils/map-limit';
 import { loadSharp } from '../../utils/lazy-sharp';
+import { quarantineFile } from '../../fs/quarantine';
 import type {
   CuratorCategory,
   CuratorDeleteRequest,
@@ -87,11 +88,19 @@ async function findCompanionVideo(audioPath: string): Promise<string | null> {
   return null;
 }
 
-async function deleteOne(filePath: string, permanent: boolean): Promise<void> {
+async function deleteOne(
+  filePath: string,
+  permanent: boolean,
+  quarantineRoot?: string,
+  quarantineIds?: string[]
+): Promise<void> {
   const info = await lstat(filePath);
   if (info.isDirectory()) throw new Error('not a file');
   if (permanent) {
     await unlink(filePath);
+  } else if (quarantineRoot) {
+    const item = await quarantineFile(quarantineRoot, filePath);
+    quarantineIds?.push(item.id);
   } else {
     await shell.trashItem(filePath);
   }
@@ -253,15 +262,20 @@ export function registerCuratorHandlers(): void {
         }
       }
 
+      const quarantineRoot =
+        !permanent && request.quarantine === true
+          ? join(app.getPath('userData'), 'quarantine')
+          : undefined;
+      const quarantineIds: string[] = [];
       for (const path of targets) {
         try {
-          await deleteOne(path, permanent);
+          await deleteOne(path, permanent, quarantineRoot, quarantineIds);
           deleted.push(path);
         } catch (e) {
           failed.push({ path, error: e instanceof Error ? e.message : String(e) });
         }
       }
-      return { deleted, failed };
+      return quarantineIds.length > 0 ? { deleted, failed, quarantineIds } : { deleted, failed };
     }
   );
 

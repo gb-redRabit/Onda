@@ -54,6 +54,14 @@ export default {
     deleteHint: 'Przeciągnij w lewo, aby usunąć, w prawo, aby zostawić, w górę, aby odłożyć.',
     keyboardHint: '← usuń · → zostaw · ↑ odłóż · Esc wyjdź',
     deleteConfirmPermanent: 'Trwałe usunięcie jest nieodwracalne. Kontynuować?',
-    blurScore: 'Ostrość: {score}'
+    blurScore: 'Ostrość: {score}',
+    keepPermanently: 'Zachowaj na sta?e',
+    keepDialogTitle: 'Chronione przed porz?dkowaniem',
+    keepEmpty: 'Brak chronionych plik?w i regu?.',
+    keepRemove: 'Usu? ochron?',
+    keepKindPath: 'Plik',
+    keepKindFolder: 'Folder',
+    keepKindAlbum: 'Album',
+    keepKindArtist: 'Wykonawca'
   }
 };

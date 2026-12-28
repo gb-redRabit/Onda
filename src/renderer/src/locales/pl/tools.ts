@@ -145,6 +145,8 @@ export default {
     tagEditorChanged: 'zmienione',
     tagEditorSelectAll: 'Zaznacz wszystkie pliki',
     tagEditorSelected: 'Zaznaczono {selected} z {total}',
+    tagEditorNormalize: 'Normalizuj tagi',
+    tagEditorNormalized: 'Znormalizowano wiersze: {count}',
     tagEditorApply: 'Zastosuj',
     tagEditorBatchValue: 'Wartość dla zaznaczonych',
     tagEditorHint: 'Edytuj wartości w tabeli lub wypełnij pole dla zaznaczonych, a potem zapisz.',

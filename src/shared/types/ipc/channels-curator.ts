@@ -3,7 +3,9 @@ import type {
   CuratorCategory,
   CuratorDeleteRequest,
   CuratorDeleteResult,
-  CuratorImageAnalysis
+  CuratorImageAnalysis,
+  CuratorKeepRule,
+  CuratorKeepKind
 } from '../curator';
 
 export interface CuratorChannels {
@@ -31,5 +33,14 @@ export interface CuratorChannels {
   'curator:cancelAnalyze': {
     args: [];
     result: boolean;
+  };
+  'curator:keep:list': { args: []; result: CuratorKeepRule[] };
+  'curator:keep:add': {
+    args: [rule: { kind: CuratorKeepKind; value: string }];
+    result: CuratorKeepRule[];
+  };
+  'curator:keep:remove': {
+    args: [kind: CuratorKeepKind, value: string];
+    result: CuratorKeepRule[];
   };
 }

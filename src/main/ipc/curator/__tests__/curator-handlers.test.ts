@@ -7,6 +7,7 @@ import type { MediaFile } from '../../../../shared/types/media';
 
 const state = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
+  userData: '',
   trashItem: vi.fn(),
   scanDir: vi.fn(),
   readable: vi.fn((_path: string) => true),
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
+  app: { getPath: () => state.userData },
   ipcMain: {
     handle: (channel: string, handler: (...args: any[]) => any) => {
       state.handlers.set(channel, handler);
@@ -86,6 +88,7 @@ let root = '';
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'onda-curator-'));
+  state.userData = join(root, 'user-data');
   state.handlers.clear();
   state.trashItem.mockReset().mockResolvedValue(undefined);
   state.scanDir.mockReset();
@@ -534,5 +537,30 @@ describe('curator:analyze', () => {
     }
 
     await expect(analyzing).resolves.toBeNull();
+  });
+});
+
+describe('curator:delete quarantine', () => {
+  it('moves files to the app quarantine and returns their ids', async () => {
+    const audio = join(root, 'a.mp3');
+    await writeFile(audio, 'audio');
+    const handler = state.handlers.get('curator:delete')!;
+
+    const result = await handler(
+      {},
+      {
+        paths: [audio],
+        roots: [root],
+        category: 'music',
+        permanent: false,
+        quarantine: true
+      }
+    );
+
+    expect(result.deleted).toEqual([audio]);
+    expect(result.quarantineIds).toHaveLength(1);
+    expect(existsSync(audio)).toBe(false);
+    expect(existsSync(join(state.userData, 'quarantine', 'manifest.json'))).toBe(true);
+    expect(state.trashItem).not.toHaveBeenCalled();
   });
 });

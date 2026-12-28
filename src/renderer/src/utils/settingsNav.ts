@@ -15,6 +15,8 @@
   Music2,
   Key,
   Puzzle,
+  Archive,
+  Zap,
   Activity,
   Captions,
   MessageCircle,
@@ -173,6 +175,20 @@ export const SETTINGS_TABS = [
     labelKey: 'settings.diagnostics',
     descKey: 'settings.tabDesc.diagnostics',
     icon: Activity,
+    section: 'system'
+  },
+  {
+    id: 'quarantine',
+    labelKey: 'settings.quarantineTab',
+    descKey: 'settings.tabDesc.quarantine',
+    icon: Archive,
+    section: 'system'
+  },
+  {
+    id: 'automation',
+    labelKey: 'settings.automationTab',
+    descKey: 'settings.tabDesc.automation',
+    icon: Zap,
     section: 'system'
   },
   {

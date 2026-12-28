@@ -321,5 +321,14 @@ export default {
     applyAll: 'Zastosuj dla wszystkich ({total})',
     cancelProgress: 'Anuluj ({progress}/{total})'
   },
-  folders: {}
+  folders: {},
+  libraryFilters: {
+    toggle: 'Filtry',
+    extension: 'Rozszerzenie',
+    genre: 'Gatunek',
+    minDuration: 'Min. d?ugo?? (s)',
+    onlyMissingCover: 'Tylko bez ok?adki',
+    onlyMissingTags: 'Tylko bez tag?w',
+    clear: 'Wyczy?? filtry'
+  }
 };

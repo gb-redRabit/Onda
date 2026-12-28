@@ -268,7 +268,8 @@ describe('curator review', () => {
       paths: [current.path],
       roots: ['C:/music'],
       category: 'music',
-      permanent: false
+      permanent: false,
+      quarantine: true
     });
     expect(state.library.removeTrack).toHaveBeenCalledWith(current.path);
     expect(state.send).toHaveBeenCalledWith('explorer:changed', {
@@ -749,5 +750,55 @@ describe('curator review', () => {
 
     expect(store.phase).toBe('setup');
     expect(store.files).toEqual([]);
+  });
+});
+
+describe('curator keep rules', () => {
+  it('loads, filters, adds and removes keep rules', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.selectedFolders = ['C:/music'];
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'curator:keep:list') {
+        return [{ kind: 'path', value: 'C:/music/a.mp3', addedAt: 1 }];
+      }
+      if (channel === 'curator:keep:add') {
+        return [
+          { kind: 'path', value: 'C:/music/a.mp3', addedAt: 1 },
+          { kind: 'path', value: 'C:/music/b.mp3', addedAt: 2 }
+        ];
+      }
+      if (channel === 'curator:keep:remove') return [];
+      return undefined;
+    });
+
+    await store.loadKeepRules();
+    expect(store.keepRules).toHaveLength(1);
+
+    store.shuffle = false;
+    await store.start();
+    expect(store.files.map((f) => f.path)).toEqual(['C:/music/b.mp3']);
+    expect(store.current?.path).toBe('C:/music/b.mp3');
+
+    await store.keepPermanently();
+    expect(store.keepRules).toHaveLength(2);
+    expect(store.keptCount).toBe(1);
+
+    await store.removeKeepRule('path', 'C:/music/b.mp3');
+    expect(store.keepRules).toEqual([]);
+  });
+
+  it('handles keep rule fallbacks and inactive review state', async () => {
+    const store = useCuratorStore();
+    store.init();
+    state.invoke.mockResolvedValueOnce(undefined);
+    await store.loadKeepRules();
+    expect(store.keepRules).toEqual([]);
+
+    state.invoke.mockResolvedValueOnce(undefined);
+    await store.removeKeepRule('path', 'missing');
+
+    await store.keepPermanently();
+    expect(store.keptCount).toBe(0);
   });
 });

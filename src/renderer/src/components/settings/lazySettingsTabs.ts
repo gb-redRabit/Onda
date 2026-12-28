@@ -26,6 +26,8 @@ export const SETTINGS_TAB_COMPONENTS: Record<string, ReturnType<typeof defineAsy
   dependencies: defineAsyncComponent(() => import('./SettingsDependencies.vue')),
   diagnostics: defineAsyncComponent(() => import('./SettingsDiagnostics.vue')),
   about: defineAsyncComponent(() => import('./SettingsAbout.vue')),
+  quarantine: defineAsyncComponent(() => import('./SettingsQuarantine.vue')),
+  automation: defineAsyncComponent(() => import('./SettingsAutomation.vue')),
   apiKeys: defineAsyncComponent(() => import('./SettingsApiKeys.vue')),
   plugins: defineAsyncComponent(() => import('./SettingsPlugins.vue'))
 };

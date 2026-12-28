@@ -54,6 +54,14 @@ export default {
     deleteHint: 'Swipe left to delete, right to keep, up to defer.',
     keyboardHint: '← delete · → keep · ↑ defer · Esc exit',
     deleteConfirmPermanent: 'Permanent deletion cannot be undone. Continue?',
-    blurScore: 'Sharpness: {score}'
+    blurScore: 'Sharpness: {score}',
+    keepPermanently: 'Keep permanently',
+    keepDialogTitle: 'Protected from tidying',
+    keepEmpty: 'No protected files or rules.',
+    keepRemove: 'Remove protection',
+    keepKindPath: 'File',
+    keepKindFolder: 'Folder',
+    keepKindAlbum: 'Album',
+    keepKindArtist: 'Artist'
   }
 };

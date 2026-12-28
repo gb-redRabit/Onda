@@ -10,6 +10,7 @@ import {
   type AudioTagField,
   type TagEditorFile
 } from '@shared/types/tools';
+import { normalizeTags } from '@shared/tagNormalize';
 
 export type RowTags = Record<AudioTagField, string>;
 
@@ -61,6 +62,7 @@ export function useTagEditor(prompt: { showConfirm: (message: string) => Promise
   const coverBusy = ref(false);
   const coverSummary = ref<{ ok: number; failed: number } | null>(null);
   const coverError = ref('');
+  const normalizedCount = ref<number | null>(null);
 
   const selectedRows = computed(() =>
     files.value.filter((row) => row.selected && row.writable && !row.error)
@@ -184,6 +186,20 @@ export function useTagEditor(prompt: { showConfirm: (message: string) => Promise
     }
   }
 
+  function normalizeSelected(): void {
+    const rows = selectedRows.value;
+    if (rows.length === 0) return;
+    let changedRows = 0;
+    for (const row of rows) {
+      const result = normalizeTags(row.tags);
+      if (result.changed.length === 0) continue;
+      for (const field of result.changed) row.tags[field] = result.tags[field];
+      markDirty(row);
+      changedRows++;
+    }
+    normalizedCount.value = changedRows;
+  }
+
   async function save(): Promise<void> {
     const entries = dirtyRows.value.map((row) => ({ path: row.path, tags: { ...row.tags } }));
     if (entries.length === 0) return;
@@ -294,6 +310,7 @@ export function useTagEditor(prompt: { showConfirm: (message: string) => Promise
     coverBusy,
     coverSummary,
     coverError,
+    normalizedCount,
     selectedRows,
     selectedCount,
     dirtyRows,
@@ -307,6 +324,7 @@ export function useTagEditor(prompt: { showConfirm: (message: string) => Promise
     toggleAll,
     markDirty,
     applyBatch,
+    normalizeSelected,
     save,
     pickCoverImage,
     applyCover,

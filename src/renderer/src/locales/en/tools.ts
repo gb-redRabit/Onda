@@ -142,6 +142,8 @@ export default {
     tagEditorChanged: 'changed',
     tagEditorSelectAll: 'Select all files',
     tagEditorSelected: '{selected} of {total} selected',
+    tagEditorNormalize: 'Normalise tags',
+    tagEditorNormalized: 'Normalised rows: {count}',
     tagEditorApply: 'Apply',
     tagEditorBatchValue: 'Value for selected',
     tagEditorHint: 'Edit values inline or fill a field for the selected files, then save.',

@@ -19,6 +19,8 @@ export default {
     updates: 'Aktualizacje',
     notifications: 'Powiadomienia',
     library: 'Biblioteka',
+    quarantineTab: 'Kwarantanna',
+    automationTab: 'Automatyzacja',
     dependencies: 'Zależności',
     tabDesc: {
       playback: 'Prędkość, wznawianie, normalizacja głośności i equalizer.',
@@ -41,6 +43,8 @@ export default {
       toast: 'Powiadomienia i czas ich wyświetlania.',
       updates: 'Aktualizacje aplikacji i kanał wydań.',
       dependencies: 'Zewnętrzne narzędzia: ffmpeg, yt-dlp i inne.',
+      quarantine: 'Pliki przeniesione do kwarantanny aplikacji z mo?liwo?ci? przywr?cenia.',
+      automation: 'Regu?y automatycznego przenoszenia i porz?dkowania plik?w.',
       diagnostics: 'Stan, wydajność i narzędzia naprawcze.',
       about: 'Wersja, autorzy i licencje open source.',
       apiKeys: 'Klucze API używane przez źródła i usługi.',
@@ -633,5 +637,40 @@ export default {
     errorRateLimited: 'Limit serwisu — spróbuj ponownie później',
     errorDiskFull: 'Za mało miejsca na dysku — zwolnij miejsce i spróbuj ponownie',
     errorUnsupported: 'Ten typ linku nie jest obsługiwany (personalizowane sety SoundCloud)'
+  },
+  quarantine: {
+    title: 'Kwarantanna',
+    description:
+      'Pliki usuni?te z Kuratora lub Eksploratora trafiaj? tutaj na 30 dni. Mo?esz je przywr?ci? na pierwotne miejsce.',
+    refresh: 'Od?wie?',
+    empty: 'Kwarantanna jest pusta.',
+    restore: 'Przywr??',
+    purge: 'Usu? teraz',
+    movedOne: 'Przeniesiono do kwarantanny',
+    moved: 'Przeniesiono do kwarantanny ({n})',
+    undo: 'Cofnij'
+  },
+  automation: {
+    title: 'Automatyzacja',
+    description: 'Regu?y przenosz?ce pliki z folderu ?r?d?owego do docelowego lub do kwarantanny.',
+    name: 'Nazwa regu?y',
+    sourceFolder: 'Folder ?r?d?owy',
+    extensions: 'Rozszerzenia po przecinku (puste = wszystkie)',
+    actionMove: 'Przenie? do folderu',
+    actionQuarantine: 'Do kwarantanny',
+    targetFolder: 'Folder docelowy',
+    triggerManual: 'R?cznie',
+    triggerDaily: 'Codziennie',
+    enabled: 'W??czona',
+    save: 'Zapisz',
+    clear: 'Wyczy??',
+    empty: 'Brak regu? automatyzacji.',
+    saved: 'Zapisano regu??.',
+    failed: 'Nie uda?o si? wykona? operacji.',
+    run: 'Uruchom',
+    runResult: 'Dopasowano: {matched}, przeniesiono: {moved}, b??dy: {failed}',
+    enable: 'W??cz',
+    disable: 'Wy??cz',
+    delete: 'Usu? regu??'
   }
 };

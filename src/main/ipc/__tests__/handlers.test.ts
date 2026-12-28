@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
 const modules: Array<[string, string]> = [
   ['../guard', 'installIpcGuards'],
   ['../fs/fs-handlers', 'registerFsHandlers'],
+  ['../../fs/quarantine-handlers', 'registerQuarantineHandlers'],
   ['../library/library-handlers', 'registerLibraryHandlers'],
   ['../settings/settings-handlers', 'registerSettingsHandlers'],
   ['../media/media-handlers', 'registerMediaHandlers'],
@@ -43,7 +44,9 @@ const modules: Array<[string, string]> = [
   ['../scrobbling/scrobbling-handlers', 'registerScrobblingHandlers'],
   ['../../tools/tools-handlers', 'registerToolsHandlers'],
   ['../../discord/discord-handlers', 'registerDiscordHandlers'],
-  ['../curator/curator-handlers', 'registerCuratorHandlers']
+  ['../curator/curator-handlers', 'registerCuratorHandlers'],
+  ['../curator/curator-keep-handlers', 'registerCuratorKeepHandlers'],
+  ['../../automation/automation-handlers', 'registerAutomationHandlers']
 ];
 
 async function load() {

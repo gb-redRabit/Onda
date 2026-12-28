@@ -203,3 +203,23 @@ describe('cleanup', () => {
     expect(filters.debouncedQuery.value).toBe('');
   });
 });
+
+describe('advanced filters', () => {
+  it('tracks active filters and clears them', () => {
+    const filters = setup();
+    expect(filters.hasActiveFilters.value).toBe(false);
+    filters.filters.value.onlyMissingTags = true;
+    filters.filters.value.extension = 'mp3';
+    expect(filters.hasActiveFilters.value).toBe(true);
+    void filters.filteredTracks.value;
+    filters.clearFilters();
+    expect(filters.hasActiveFilters.value).toBe(false);
+    expect(filters.filters.value).toEqual({
+      extension: '',
+      genre: '',
+      minDuration: 0,
+      onlyMissingCover: false,
+      onlyMissingTags: false
+    });
+  });
+});

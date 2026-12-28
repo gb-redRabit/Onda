@@ -1,7 +1,13 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { MediaFile } from '@renderer/types/media';
-import type { CuratorCategory, CuratorImageAnalysis } from '@shared/types/curator';
+import type {
+  CuratorCategory,
+  CuratorImageAnalysis,
+  CuratorKeepKind,
+  CuratorKeepRule
+} from '@shared/types/curator';
+import { filterKeptFiles } from '@shared/curatorKeep';
 import { isStrictUnder, isUnder, isUnderAny } from '@renderer/utils/curatorPaths';
 import { useLibraryStore } from './library';
 import { usePlayerStore } from './player';
@@ -39,6 +45,7 @@ export const useCuratorStore = defineStore('curator', () => {
   const analysisProgress = ref<{ done: number; total: number } | null>(null);
   const loadingMessage = ref('');
   const error = ref<string | null>(null);
+  const keepRules = ref<CuratorKeepRule[]>([]);
   // Numer sesji unieważnia wyniki asynchronicznego startu po wyjściu/resecie.
   let sessionSeq = 0;
 
@@ -75,6 +82,20 @@ export const useCuratorStore = defineStore('curator', () => {
     expandedFolders.value = {};
     subfolders.value = {};
     loadingFolders.value = {};
+  }
+
+  async function loadKeepRules(): Promise<void> {
+    keepRules.value = (await window.api?.invoke('curator:keep:list')) ?? [];
+  }
+
+  async function addKeepRule(kind: CuratorKeepKind, value: string): Promise<void> {
+    keepRules.value =
+      (await window.api?.invoke('curator:keep:add', { kind, value })) ?? keepRules.value;
+  }
+
+  async function removeKeepRule(kind: CuratorKeepKind, value: string): Promise<void> {
+    keepRules.value =
+      (await window.api?.invoke('curator:keep:remove', kind, value)) ?? keepRules.value;
   }
 
   function init(): void {
@@ -226,7 +247,7 @@ export const useCuratorStore = defineStore('curator', () => {
       let pool = collectLibraryFiles();
       pool.push(...(await collectExtraFiles()));
       if (seq !== sessionSeq) return;
-      pool = dedupe(pool);
+      pool = filterKeptFiles(dedupe(pool), keepRules.value);
       if (category.value === 'music' && onlyMissingCover.value) {
         pool = pool.filter((file) => file.hasCover !== true);
       }
@@ -268,6 +289,13 @@ export const useCuratorStore = defineStore('curator', () => {
     advance();
   }
 
+  async function keepPermanently(): Promise<void> {
+    const file = current.value;
+    if (phase.value !== 'review' || !file) return;
+    await addKeepRule('path', file.path);
+    if (phase.value === 'review') keep();
+  }
+
   function defer(): void {
     if (phase.value !== 'review') return;
     const file = current.value;
@@ -295,7 +323,8 @@ export const useCuratorStore = defineStore('curator', () => {
         paths: [file.path],
         roots,
         category: category.value,
-        permanent: permanent.value
+        permanent: permanent.value,
+        quarantine: !permanent.value
       });
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e);
@@ -361,6 +390,8 @@ export const useCuratorStore = defineStore('curator', () => {
     analysisProgress,
     loadingMessage,
     error,
+    keepRules,
+    loadKeepRules,
     current,
     progress,
     finished,
@@ -375,6 +406,8 @@ export const useCuratorStore = defineStore('curator', () => {
     start,
     cancelAnalysis,
     keep,
+    keepPermanently,
+    removeKeepRule,
     defer,
     reviewLater,
     remove,

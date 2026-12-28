@@ -19,6 +19,8 @@ export default {
     updates: 'Updates',
     notifications: 'Notifications',
     library: 'Library',
+    quarantineTab: 'Quarantine',
+    automationTab: 'Automation',
     dependencies: 'Dependencies',
     tabDesc: {
       playback: 'Speed, resume, volume normalisation and equaliser.',
@@ -41,6 +43,8 @@ export default {
       toast: 'Notifications and how long they stay.',
       updates: 'Application updates and release channel.',
       dependencies: 'External tools: ffmpeg, yt-dlp and more.',
+      quarantine: 'Files moved to the in-app quarantine can be restored here.',
+      automation: 'Rules for automatically moving and organising files.',
       diagnostics: 'Health, performance and repair tools.',
       about: 'Version, credits and open-source licences.',
       apiKeys: 'Optional API keys used by sources and services.',
@@ -628,5 +632,40 @@ export default {
     errorRateLimited: 'Provider limit reached - try again later',
     errorDiskFull: 'Not enough disk space — free up space and retry',
     errorUnsupported: 'This link type is not supported (personalized SoundCloud sets)'
+  },
+  quarantine: {
+    title: 'Quarantine',
+    description:
+      'Files deleted from Curator or Explorer stay here for 30 days. You can restore them to their original location.',
+    refresh: 'Refresh',
+    empty: 'Quarantine is empty.',
+    restore: 'Restore',
+    purge: 'Delete now',
+    movedOne: 'Moved to quarantine',
+    moved: 'Moved to quarantine ({n})',
+    undo: 'Undo'
+  },
+  automation: {
+    title: 'Automation',
+    description: 'Rules that move files from a source folder to a target folder or to quarantine.',
+    name: 'Rule name',
+    sourceFolder: 'Source folder',
+    extensions: 'Comma-separated extensions (empty = all)',
+    actionMove: 'Move to folder',
+    actionQuarantine: 'Move to quarantine',
+    targetFolder: 'Target folder',
+    triggerManual: 'Manual',
+    triggerDaily: 'Daily',
+    enabled: 'Enabled',
+    save: 'Save',
+    clear: 'Clear',
+    empty: 'No automation rules.',
+    saved: 'Rule saved.',
+    failed: 'Operation failed.',
+    run: 'Run',
+    runResult: 'Matched: {matched}, moved: {moved}, failed: {failed}',
+    enable: 'Enable',
+    disable: 'Disable',
+    delete: 'Delete rule'
   }
 };

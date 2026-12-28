@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, mkdir, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
+const state = vi.hoisted(() => ({
+  userData: '',
+  handlers: new Map<string, (...args: any[]) => any>()
+}));
+
+vi.mock('electron', () => ({
+  app: { getPath: () => state.userData },
+  ipcMain: {
+    handle: (channel: string, handler: (...args: any[]) => any) => {
+      state.handlers.set(channel, handler);
+    }
+  }
+}));
+
+const { registerQuarantineHandlers } = await import('../quarantine-handlers');
+
+async function load() {
+  state.handlers.clear();
+  registerQuarantineHandlers();
+}
+function invoke(channel: string, ...args: unknown[]) {
+  const fn = state.handlers.get(channel);
+  if (!fn) throw new Error(`missing ${channel}`);
+  return fn({}, ...args);
+}
+
+let userData = '';
+let sourceDir = '';
+
+beforeEach(async () => {
+  userData = await mkdtemp(join(tmpdir(), 'onda-qh-user-'));
+  sourceDir = await mkdtemp(join(tmpdir(), 'onda-qh-src-'));
+  state.userData = userData;
+  await load();
+});
+
+afterEach(async () => {
+  await rm(userData, { recursive: true, force: true });
+  await rm(sourceDir, { recursive: true, force: true });
+});
+
+describe('quarantine handlers', () => {
+  it('validates, quarantines, lists, restores and purges through IPC', async () => {
+    const file = join(sourceDir, 'a.txt');
+    await writeFile(file, 'hello');
+
+    expect(await invoke('fs:quarantine', 'relative.txt')).toBeNull();
+    expect(await invoke('fs:quarantine', join(userData, 'secret.txt'))).toBeNull();
+    expect(await invoke('fs:quarantine', sourceDir)).toBeNull();
+    const item = await invoke('fs:quarantine', file);
+    expect(item.name).toBe('a.txt');
+    expect(await invoke('fs:quarantine:list')).toHaveLength(1);
+    expect(await invoke('fs:quarantine:restore', '')).toEqual({
+      success: false,
+      error: 'invalid'
+    });
+    const restored = await invoke('fs:quarantine:restore', item.id);
+    expect(restored.success).toBe(true);
+    expect(await invoke('fs:quarantine:purge', '')).toBe(false);
+  });
+
+  it('returns safe fallbacks when operations fail', async () => {
+    expect(await invoke('fs:quarantine', join(sourceDir, 'missing.txt'))).toBeNull();
+    await mkdir(join(userData, 'quarantine'), { recursive: true });
+    await writeFile(join(userData, 'quarantine', 'manifest.json'), '{bad');
+    expect(await invoke('fs:quarantine:list')).toEqual([]);
+    expect(await invoke('fs:quarantine:purge', 'unknown')).toBe(false);
+  });
+});

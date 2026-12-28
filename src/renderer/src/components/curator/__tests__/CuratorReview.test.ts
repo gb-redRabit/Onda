@@ -65,6 +65,7 @@ beforeEach(() => {
     isBlurred: vi.fn(() => false),
     remove: vi.fn(async () => undefined),
     keep: vi.fn(),
+    keepPermanently: vi.fn(async () => undefined),
     defer: vi.fn()
   });
   h.player = reactive({
@@ -109,6 +110,12 @@ describe('CuratorReview', () => {
 
     await buttons[2].trigger('click');
     expect(h.store.defer).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps permanently with the dedicated button', async () => {
+    const wrapper = setup();
+    await wrapper.get('[data-testid="curator-keep-permanent"]').trigger('click');
+    expect(h.store.keepPermanently).toHaveBeenCalledTimes(1);
   });
 
   it('uses the permanent label and confirms once', async () => {

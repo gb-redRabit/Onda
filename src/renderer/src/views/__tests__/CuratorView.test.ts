@@ -19,6 +19,12 @@ import CuratorView from '../CuratorView.vue';
 const SetupStub = { name: 'CuratorSetup', template: '<div data-testid="setup" />' };
 const ReviewStub = { name: 'CuratorReview', template: '<div data-testid="review" />' };
 const SummaryStub = { name: 'CuratorSummary', template: '<div data-testid="summary" />' };
+const KeepDialogStub = {
+  name: 'CuratorKeepDialog',
+  props: ['open'],
+  emits: ['update:open'],
+  template: '<div data-testid="keep-dialog" />'
+};
 
 function mountView() {
   return mount(CuratorView, {
@@ -28,7 +34,8 @@ function mountView() {
         CuratorSetup: SetupStub,
         CuratorReview: ReviewStub,
         CuratorSummary: SummaryStub,
-        PageHeader: { template: '<header><slot /></header>' }
+        CuratorKeepDialog: KeepDialogStub,
+        PageHeader: { template: '<header><slot name="actions" /></header>' }
       }
     }
   });
@@ -42,7 +49,8 @@ beforeEach(() => {
     analysisProgress: null as { done: number; total: number } | null,
     init: vi.fn(),
     reset: vi.fn(),
-    cancelAnalysis: vi.fn()
+    cancelAnalysis: vi.fn(),
+    loadKeepRules: vi.fn()
   });
 });
 
@@ -152,6 +160,21 @@ describe('CuratorView', () => {
     wrapper.unmount();
   });
 
+  it('opens and closes the protected items dialog from the header', async () => {
+    const wrapper = mountView();
+    expect(h.store.loadKeepRules).toHaveBeenCalled();
+    const dialog = wrapper.findComponent(KeepDialogStub);
+    expect(dialog.props('open')).toBe(false);
+
+    await wrapper.get('[data-testid="curator-keep-open"]').trigger('click');
+    expect(dialog.props('open')).toBe(true);
+
+    dialog.vm.$emit('update:open', false);
+    await wrapper.vm.$nextTick();
+    expect(dialog.props('open')).toBe(false);
+    wrapper.unmount();
+  });
+
   it('shows image analysis progress and lets the user cancel it', async () => {
     h.store.phase = 'loading';
     h.store.loadingMessage = 'analyzing';
@@ -159,7 +182,9 @@ describe('CuratorView', () => {
     const wrapper = mountView();
 
     expect(wrapper.text()).toContain('curator.analyzingProgress');
-    const cancel = wrapper.get('button');
+    const cancel = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('curator.cancel'))!;
     await cancel.trigger('click');
     expect(h.store.cancelAnalysis).toHaveBeenCalledTimes(1);
     wrapper.unmount();

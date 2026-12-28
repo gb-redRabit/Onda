@@ -1,5 +1,6 @@
 import type { IpcFileItem, OpenFileOptions } from './media';
 import type { ExplorerChangeSet, FsTransferChange } from '../explorer';
+import type { QuarantineItem, QuarantineRestoreResult } from '../quarantine';
 
 // Kanały systemu plików, dialogów i powłoki (wydzielone z byłego `channels-system.ts`).
 export type { ExplorerChangeSet, FsTransferChange };
@@ -16,6 +17,10 @@ export interface FsChannels {
   };
   'fs:mkdir': { args: [dirPath: string]; result: boolean };
   'fs:delete': { args: [filePath: string]; result: boolean };
+  'fs:quarantine': { args: [filePath: string]; result: QuarantineItem | null };
+  'fs:quarantine:list': { args: []; result: QuarantineItem[] };
+  'fs:quarantine:restore': { args: [id: string]; result: QuarantineRestoreResult };
+  'fs:quarantine:purge': { args: [id: string]; result: boolean };
   'fs:move': { args: [paths: string[], destination: string]; result: FsTransferChange[] };
   'fs:copy': { args: [paths: string[], destination: string]; result: FsTransferChange[] };
   'fs:findDuplicates': {

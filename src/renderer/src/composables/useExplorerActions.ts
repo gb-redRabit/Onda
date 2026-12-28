@@ -74,6 +74,37 @@ export function useExplorerActions(ctx: ExplorerActionsCtx) {
     player.addToQueue(toMediaFile(item));
   }
 
+  async function quarantineOrDelete(path: string): Promise<{ ok: boolean; id?: string }> {
+    const result = (await window.api?.invoke('fs:quarantine', path)) as
+      { id?: string } | boolean | null | undefined;
+    // Compatibility with older preloads/tests that do not expose quarantine yet.
+    if (result === undefined || typeof result === 'boolean') {
+      const ok = await window.api?.invoke('fs:delete', path);
+      return { ok: ok === true };
+    }
+    return { ok: !!result, id: result?.id };
+  }
+
+  function offerRestore(ids: string[], count: number): void {
+    if (ids.length === 0) return;
+    ctx.ui.notify(
+      'info',
+      count === 1 ? t('quarantine.movedOne') : t('quarantine.moved', { n: count }),
+      undefined,
+      8000,
+      {
+        label: t('quarantine.undo'),
+        run: () => {
+          void Promise.all(ids.map((id) => window.api?.invoke('fs:quarantine:restore', id))).then(
+            () => {
+              if (explorer.currentPath) void explorer.loadFiles(explorer.currentPath);
+            }
+          );
+        }
+      }
+    );
+  }
+
   async function deleteSelected() {
     const items = filteredFiles.value.filter((f) => explorer.selectedFiles.has(f.path));
     if (items.length === 0) return;
@@ -84,25 +115,27 @@ export function useExplorerActions(ctx: ExplorerActionsCtx) {
     const ok = await ctx.showConfirm(msg);
     if (!ok) return;
     const results = await Promise.all(
-      items.map(async (f) => ({
-        path: f.path,
-        ok: await window.api?.invoke('fs:delete', f.path)
-      }))
+      items.map(async (f) => ({ path: f.path, ...(await quarantineOrDelete(f.path)) }))
     );
-    const deleted = results.filter((result) => result.ok === true).map((result) => result.path);
+    const deleted = results.filter((result) => result.ok).map((result) => result.path);
     if (deleted.length > 0) {
       explorer.removeFiles(deleted);
       notifyExplorerChanges({ removed: deleted });
+      offerRestore(
+        results.filter((r) => r.ok && r.id).map((r) => r.id!),
+        deleted.length
+      );
     }
   }
 
   async function deleteItem(item: FileItem) {
     const ok = await ctx.showConfirm(t('explorer.deleteConfirm', { name: item.name }));
     if (!ok) return;
-    const deleted = await window.api?.invoke('fs:delete', item.path);
-    if (deleted === true) {
+    const result = await quarantineOrDelete(item.path);
+    if (result.ok) {
       explorer.removeFiles([item.path]);
       notifyExplorerChanges({ removed: [item.path] });
+      if (result.id) offerRestore([result.id], 1);
     }
   }
 

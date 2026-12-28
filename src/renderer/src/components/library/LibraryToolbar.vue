@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { ArrowUpDown, ChevronDown, Disc3, Search, X } from '@lucide/vue';
+import { ArrowUpDown, ChevronDown, Disc3, Search, SlidersHorizontal, X } from '@lucide/vue';
 import type { ChipId, SortDir, SortKey } from '@renderer/utils/libraryView';
 import Input from '@renderer/components/ui/Input.vue';
 
-defineProps<{ tab: string; chips: Array<{ id: ChipId; label: string }> }>();
-const emit = defineEmits<{ openMusicbrainz: [] }>();
+withDefaults(
+  defineProps<{
+    tab: string;
+    chips: Array<{ id: ChipId; label: string }>;
+    filtersActive?: boolean;
+  }>(),
+  { filtersActive: false }
+);
+const emit = defineEmits<{ openMusicbrainz: []; toggleFilters: [] }>();
 
 const query = defineModel<string>('query', { required: true });
 const sortKey = defineModel<SortKey>('sortKey', { required: true });
@@ -73,6 +80,21 @@ const { t } = useI18n();
         />
       </button>
     </div>
+
+    <button
+      v-if="tab === 'tracks' || tab === 'video' || tab === 'images'"
+      type="button"
+      data-testid="library-filters-toggle"
+      class="inline-flex h-9 items-center gap-1.5 px-3 rounded-field border text-xs font-medium transition-colors shrink-0"
+      :class="
+        filtersActive
+          ? 'bg-primary/18 text-primary-text border-primary/35'
+          : 'bg-base-200/70 text-base-content/65 border-hairline/80 hover:border-primary/40'
+      "
+      @click="emit('toggleFilters')"
+    >
+      <SlidersHorizontal :size="13" /> {{ t('libraryFilters.toggle') }}
+    </button>
 
     <button
       v-if="tab === 'tracks'"

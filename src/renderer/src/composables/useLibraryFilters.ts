@@ -5,10 +5,21 @@ import {
   filterSearchIndex,
   searchableTerms
 } from '@renderer/utils/librarySearch';
+import {
+  applyLibraryFilters,
+  emptyLibraryFilters,
+  hasActiveLibraryFilters,
+  type LibraryTrackFilters
+} from '@renderer/utils/libraryFilters';
 
 export function useLibraryFilters(library: ReturnType<typeof useLibraryStore>) {
   const query = ref('');
   const debouncedQuery = ref('');
+  const filters = ref<LibraryTrackFilters>(emptyLibraryFilters());
+  const hasActiveFilters = computed(() => hasActiveLibraryFilters(filters.value));
+  function clearFilters(): void {
+    filters.value = emptyLibraryFilters();
+  }
   let queryTimer: ReturnType<typeof setTimeout> | null = null;
 
   watch(
@@ -42,21 +53,24 @@ export function useLibraryFilters(library: ReturnType<typeof useLibraryStore>) {
   const normalizedQuery = computed(() => debouncedQuery.value.trim());
 
   const filteredTracks = computed(() => {
-    return normalizedQuery.value
+    const list = normalizedQuery.value
       ? filterSearchIndex(audioIndex.value, normalizedQuery.value)
       : library.audioTracks;
+    return applyLibraryFilters(list, filters.value);
   });
 
   const filteredVideo = computed(() => {
-    return normalizedQuery.value
+    const list = normalizedQuery.value
       ? filterSearchIndex(videoIndex.value, normalizedQuery.value)
       : library.videoTracks;
+    return applyLibraryFilters(list, filters.value);
   });
 
   const filteredImages = computed(() => {
-    return normalizedQuery.value
+    const list = normalizedQuery.value
       ? filterSearchIndex(imageIndex.value, normalizedQuery.value)
       : library.imageTracks;
+    return applyLibraryFilters(list, filters.value);
   });
 
   const filteredArtists = computed(() => {
@@ -88,6 +102,9 @@ export function useLibraryFilters(library: ReturnType<typeof useLibraryStore>) {
   return {
     query,
     debouncedQuery,
+    filters,
+    hasActiveFilters,
+    clearFilters,
     filteredTracks,
     filteredAll,
     filteredVideo,

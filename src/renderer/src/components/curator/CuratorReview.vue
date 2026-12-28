@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Check, Clock, Pause, Play, Trash2 } from '@lucide/vue';
+import { Check, Clock, Pause, Play, ShieldCheck, Trash2 } from '@lucide/vue';
 import { useI18n } from 'vue-i18n';
 import { useCuratorStore } from '@renderer/stores/curator';
 import { usePlayerStore } from '@renderer/stores/player';
@@ -75,6 +75,12 @@ async function removeCurrent(): Promise<void> {
 
 function keepCurrent(): void {
   store.keep();
+  dragX.value = 0;
+  dragY.value = 0;
+}
+
+async function keepPermanently(): Promise<void> {
+  await store.keepPermanently();
   dragX.value = 0;
   dragY.value = 0;
 }
@@ -199,6 +205,15 @@ onBeforeUnmount(() => {
       >
         <Check :size="16" />
         {{ t('curator.keep') }}
+      </button>
+      <button
+        type="button"
+        data-testid="curator-keep-permanent"
+        class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-success/40 bg-success/10 px-5 py-2.5 text-sm font-semibold text-success transition-colors hover:bg-success/20"
+        @click="keepPermanently"
+      >
+        <ShieldCheck :size="16" />
+        {{ t('curator.keepPermanently') }}
       </button>
     </div>
 

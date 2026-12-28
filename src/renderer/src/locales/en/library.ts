@@ -321,5 +321,14 @@ export default {
     applyAll: 'Apply for all ({total})',
     cancelProgress: 'Cancel ({progress}/{total})'
   },
-  folders: {}
+  folders: {},
+  libraryFilters: {
+    toggle: 'Filters',
+    extension: 'Extension',
+    genre: 'Genre',
+    minDuration: 'Min. duration (s)',
+    onlyMissingCover: 'Only missing cover',
+    onlyMissingTags: 'Only untagged',
+    clear: 'Clear filters'
+  }
 };

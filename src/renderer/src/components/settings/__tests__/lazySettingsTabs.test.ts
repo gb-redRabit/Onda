@@ -24,6 +24,8 @@ vi.mock('../SettingsDiagnostics.vue', () => ({ default: { name: 'SettingsTabStub
 vi.mock('../SettingsAbout.vue', () => ({ default: { name: 'SettingsTabStub' } }));
 vi.mock('../SettingsApiKeys.vue', () => ({ default: { name: 'SettingsTabStub' } }));
 vi.mock('../SettingsPlugins.vue', () => ({ default: { name: 'SettingsTabStub' } }));
+vi.mock('../SettingsQuarantine.vue', () => ({ default: { name: 'SettingsTabStub' } }));
+vi.mock('../SettingsAutomation.vue', () => ({ default: { name: 'SettingsTabStub' } }));
 
 import { SETTINGS_TAB_COMPONENTS } from '../lazySettingsTabs';
 
@@ -51,7 +53,9 @@ const EXPECTED_TABS = [
   'diagnostics',
   'about',
   'apiKeys',
-  'plugins'
+  'plugins',
+  'quarantine',
+  'automation'
 ];
 
 describe('SETTINGS_TAB_COMPONENTS', () => {

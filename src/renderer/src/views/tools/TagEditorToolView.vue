@@ -36,6 +36,7 @@ const {
   coverBusy,
   coverSummary,
   coverError,
+  normalizedCount,
   selectedCount,
   dirtyRows,
   allSelected,
@@ -46,6 +47,7 @@ const {
   toggleAll,
   markDirty,
   applyBatch,
+  normalizeSelected,
   save,
   pickCoverImage,
   applyCover,
@@ -80,6 +82,9 @@ const {
           {{ t('tools.clear') }}
         </Button>
 
+        <span v-if="normalizedCount !== null" class="text-2xs text-base-content/55">
+          {{ t('tools.tagEditorNormalized', { count: normalizedCount }) }}
+        </span>
         <span class="text-2xs text-base-content/50">
           {{ t('tools.tagEditorSelected', { selected: selectedCount, total: files.length }) }}
         </span>
@@ -105,6 +110,15 @@ const {
             :placeholder="t('tools.tagEditorBatchValue')"
             @keydown.enter="applyBatch"
           />
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="tools-tag-normalize"
+            :disabled="saving || selectedCount === 0"
+            @click="normalizeSelected"
+          >
+            {{ t('tools.tagEditorNormalize') }}
+          </Button>
           <Button
             variant="solid"
             size="sm"

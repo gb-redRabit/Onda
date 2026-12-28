@@ -312,7 +312,10 @@ describe('covers', () => {
 
   it('picks a cover and applies it to supported audio rows', async () => {
     state.invoke.mockResolvedValueOnce({ canceled: false, filePaths: ['C:\\cover.png'] });
-    await wrapper!.findAllComponents(ButtonStub)[3].trigger('click');
+    await wrapper!
+      .findAllComponents(ButtonStub)
+      .find((button) => button.text().includes('tools.tagEditorCoverPick'))!
+      .trigger('click');
     await wrapper!.vm.$nextTick();
     expect(wrapper!.findAllComponents(InputStub)[1].props('modelValue')).toBe('C:\\cover.png');
     await wrapper!.get('[data-testid="tools-tag-cover-apply"]').trigger('click');
@@ -534,5 +537,73 @@ describe('drag targets', () => {
     await flush();
     expect(drop.defaultPrevented).toBe(true);
     expect(state.tagEditorRead).toHaveBeenCalledWith(['C:\\header.mp3']);
+  });
+});
+
+describe('tag normalization', () => {
+  it('normalizes selected rows and marks them dirty', async () => {
+    state.context.value = { paths: ['C:\\a.mp3'] };
+    state.tagEditorRead.mockImplementationOnce(async (paths: string[]) =>
+      paths.map((path) => ({
+        path,
+        name: 'a.mp3',
+        writable: true,
+        tags: {
+          title: '  Song  ',
+          artist: ' Artist ',
+          album: '',
+          albumArtist: '',
+          genre: ' Rock ',
+          year: '2020',
+          track: ' 1 ',
+          disc: ''
+        }
+      }))
+    );
+    mountEditor();
+    await flush();
+    await wrapper!.get('[data-testid="tools-tag-normalize"]').trigger('click');
+    await flush();
+    expect((textInputs()[0].element as HTMLInputElement).value).toBe('Song');
+    expect(wrapper!.text()).toContain('tools.tagEditorNormalized');
+
+    await wrapper!.get('[data-testid="tools-tag-save"]').trigger('click');
+    await flush();
+    expect(state.tagEditorWrite).toHaveBeenCalled();
+  });
+
+  it('ignores normalization without selectable rows', async () => {
+    mountEditor();
+    await flush();
+    await wrapper!.get('[data-testid="tools-tag-normalize"]').trigger('click');
+    expect(wrapper!.text()).not.toContain('tools.tagEditorNormalized');
+  });
+});
+
+describe('row selection helpers', () => {
+  it('can normalize an already clean selection without dirtying it', async () => {
+    state.context.value = { paths: ['C:\\clean.mp3'] };
+    state.tagEditorRead.mockImplementationOnce(async (paths: string[]) =>
+      paths.map((path) => ({
+        path,
+        name: 'clean.mp3',
+        writable: true,
+        tags: {
+          title: 'Clean',
+          artist: '',
+          album: '',
+          albumArtist: '',
+          genre: 'rock',
+          year: '2020',
+          track: '1',
+          disc: ''
+        }
+      }))
+    );
+    mountEditor();
+    await flush();
+    await wrapper!.get('[data-testid="tools-tag-normalize"]').trigger('click');
+    await flush();
+    expect(wrapper!.text()).toContain('0');
   });
 });

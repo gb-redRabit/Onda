@@ -36,6 +36,9 @@ import { registerScrobblingHandlers } from './scrobbling/scrobbling-handlers';
 import { registerToolsHandlers } from '../tools/tools-handlers';
 import { registerDiscordHandlers } from '../discord/discord-handlers';
 import { registerCuratorHandlers } from './curator/curator-handlers';
+import { registerCuratorKeepHandlers } from './curator/curator-keep-handlers';
+import { registerQuarantineHandlers } from '../fs/quarantine-handlers';
+import { registerAutomationHandlers } from '../automation/automation-handlers';
 
 export interface IpcHandlerContext {
   getMainWindow: () => BrowserWindow | null;
@@ -44,6 +47,7 @@ export interface IpcHandlerContext {
 export function registerIPC(context: IpcHandlerContext): void {
   installIpcGuards();
   registerFsHandlers();
+  registerQuarantineHandlers();
   registerLibraryHandlers();
   registerSettingsHandlers();
   registerMediaHandlers();
@@ -79,4 +83,6 @@ export function registerIPC(context: IpcHandlerContext): void {
   registerToolsHandlers(context);
   registerDiscordHandlers();
   registerCuratorHandlers();
+  registerCuratorKeepHandlers();
+  registerAutomationHandlers();
 }

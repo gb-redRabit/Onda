@@ -251,7 +251,7 @@ describe('deleting', () => {
     showConfirm.mockResolvedValue(true);
     state.invoke.mockResolvedValue(true);
     await actions.deleteSelected();
-    expect(state.invoke).toHaveBeenCalledTimes(2);
+    expect(state.invoke).toHaveBeenCalledTimes(4);
     expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3', '/dir/b.jpg']);
   });
 
@@ -530,5 +530,124 @@ describe('keyboard shortcuts', () => {
     const { actions, explorer } = setup();
     actions.onKeydown(key('z'));
     expect(explorer.clearSelection).not.toHaveBeenCalled();
+  });
+});
+
+describe('edge branches', () => {
+  it('stops item deletion when confirmation is canceled and uses legacy fallback', async () => {
+    const { actions, explorer, showConfirm, ui } = setup();
+    await actions.deleteItem(item('a.mp3'));
+    expect(showConfirm).toHaveBeenCalledWith(expect.stringContaining('explorer.deleteConfirm'));
+    expect(explorer.removeFiles).not.toHaveBeenCalled();
+
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:quarantine') return undefined;
+      if (channel === 'fs:delete') return true;
+      return { success: true };
+    });
+    await actions.deleteItem(item('a.mp3'));
+    expect(state.invoke).toHaveBeenCalledWith('fs:delete', '/dir/a.mp3');
+    expect(ui.notify).not.toHaveBeenCalled();
+  });
+
+  it('skips reload after undo when the explorer has no current folder', async () => {
+    const { actions, explorer, showConfirm, ui } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:quarantine') return { id: 'q1' };
+      return { success: true };
+    });
+    await actions.deleteSelected();
+    explorer.currentPath = '';
+    const action = ui.notify.mock.calls[0][4] as { run: () => void };
+    action.run();
+    await vi.waitFor(() =>
+      expect(state.invoke).toHaveBeenCalledWith('fs:quarantine:restore', 'q1')
+    );
+    expect(explorer.loadFiles).not.toHaveBeenCalled();
+  });
+
+  it('handles keyboard actions without a target and missing mime type', () => {
+    const { actions, player, openProperties } = setup();
+    actions.onKeydown(key('Enter'));
+    actions.onKeydown(key('Enter', { altKey: true }));
+    expect(player.setTrack).not.toHaveBeenCalled();
+    expect(openProperties).not.toHaveBeenCalled();
+
+    actions.addToQueueItem(item('a.mp3', { mimeType: undefined as never }));
+    expect(state.buildMediaFile).toHaveBeenCalledWith(expect.objectContaining({ mimeType: '' }));
+  });
+});
+
+describe('quarantine and undo', () => {
+  it('quarantines one item and restores it through the toast action', async () => {
+    const { actions, explorer, showConfirm, ui } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:quarantine') return { id: 'q1' };
+      return { success: true };
+    });
+
+    await actions.deleteSelected();
+    expect(state.invoke).toHaveBeenCalledWith('fs:quarantine', '/dir/a.mp3');
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3']);
+    expect(ui.notify).toHaveBeenCalledWith(
+      'info',
+      'quarantine.movedOne',
+      undefined,
+      8000,
+      expect.objectContaining({ label: 'quarantine.undo' })
+    );
+    const action = ui.notify.mock.calls[0][4] as { run: () => void };
+    action.run();
+    await vi.waitFor(() =>
+      expect(state.invoke).toHaveBeenCalledWith('fs:quarantine:restore', 'q1')
+    );
+    await vi.waitFor(() => expect(explorer.loadFiles).toHaveBeenCalledWith('/dir'));
+  });
+
+  it('supports mixed quarantine and legacy fallback results', async () => {
+    const { actions, explorer, showConfirm, ui } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    explorer.selectedFiles.add('/dir/b.jpg');
+    showConfirm.mockResolvedValue(true);
+    let call = 0;
+    state.invoke.mockImplementation(async (channel: string, path?: unknown) => {
+      if (channel === 'fs:quarantine') {
+        call++;
+        if (call === 1) return { id: 'q2' };
+        return undefined;
+      }
+      if (channel === 'fs:delete') return path === '/dir/b.jpg';
+      return { success: true };
+    });
+
+    await actions.deleteSelected();
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3', '/dir/b.jpg']);
+    expect(ui.notify.mock.calls[0][1]).toBe('quarantine.moved:{"n":2}');
+  });
+
+  it('handles quarantine failure and item deletion', async () => {
+    const { actions, explorer, showConfirm, ui } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValueOnce(null);
+    await actions.deleteSelected();
+    expect(explorer.removeFiles).not.toHaveBeenCalled();
+    expect(ui.notify).not.toHaveBeenCalled();
+
+    state.invoke.mockResolvedValueOnce({ id: 'q3' });
+    await actions.deleteItem(item('a.mp3'));
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3']);
+    expect(ui.notify).toHaveBeenCalledWith(
+      'info',
+      'quarantine.movedOne',
+      undefined,
+      8000,
+      expect.any(Object)
+    );
   });
 });

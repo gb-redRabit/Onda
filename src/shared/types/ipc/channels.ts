@@ -13,6 +13,7 @@ import type { ToolsChannels } from './channels-tools';
 import type { DiscordChannels } from './channels-discord';
 import type { CoreChannels } from './channels-core';
 import type { CuratorChannels } from './channels-curator';
+import type { AutomationChannels } from './channels-automation';
 
 // Kontrakt IPC podzielony domenami (plan 3.4). `IpcChannels` agreguje je, żeby
 // `keyof IpcChannels` / `IpcChannel` pozostały jednym źródłem prawdy.
@@ -32,6 +33,7 @@ export interface IpcChannels
     ToolsChannels,
     DiscordChannels,
     CoreChannels,
-    CuratorChannels {}
+    CuratorChannels,
+    AutomationChannels {}
 
 export type IpcChannel = keyof IpcChannels;

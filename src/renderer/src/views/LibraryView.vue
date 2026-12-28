@@ -9,6 +9,7 @@ import { useUIStore } from '@renderer/stores/ui';
 import { useSmartPlaylists } from '@renderer/stores/smart-playlists';
 import { getDroppedFilePaths } from '@renderer/utils/fileDrag';
 import LibraryToolbar from '@renderer/components/library/LibraryToolbar.vue';
+import LibraryFilterPanel from '@renderer/components/library/LibraryFilterPanel.vue';
 import LibraryHeader from '@renderer/components/library/LibraryHeader.vue';
 import LibraryTabBar from '@renderer/components/library/LibraryTabBar.vue';
 import Loader from '@renderer/components/layout/Loader.vue';
@@ -85,6 +86,9 @@ const smartPlaylists = useSmartPlaylists();
 const {
   query,
   debouncedQuery,
+  filters,
+  hasActiveFilters,
+  clearFilters,
   filteredTracks,
   filteredAll,
   filteredVideo,
@@ -97,6 +101,7 @@ const { editingTrack, showingMBLookup, onTagSaved, onMBApply } = useLibraryTagEd
   library,
   player
 );
+const showFilters = ref(false);
 const mbInitialQuery = ref('');
 const mbBatchTracks = ref<typeof library.tracks | undefined>(undefined);
 // 8.9 — odbierz query z menu kontekstowego (track → MusicBrainz)
@@ -262,8 +267,11 @@ function onTrackEdit(tr: (typeof library.tracks)[0]) {
           v-model:chip="chip"
           :tab="tab"
           :chips="chips"
+          :filters-active="hasActiveFilters || showFilters"
+          @toggle-filters="showFilters = !showFilters"
           @open-musicbrainz="showingMBLookup = true"
         />
+        <LibraryFilterPanel v-if="showFilters" v-model:filters="filters" @clear="clearFilters" />
       </div>
     </div>
 
