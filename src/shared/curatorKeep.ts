@@ -28,3 +28,9 @@ export function filterKeptFiles(
   if (rules.length === 0) return [...files];
   return files.filter((file) => !rules.some((rule) => matchesCuratorKeepRule(rule, file)));
 }
+
+/** Parent directory of a path using either separator, or empty when none. */
+export function parentFolderOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return index > 0 ? path.slice(0, index) : '';
+}

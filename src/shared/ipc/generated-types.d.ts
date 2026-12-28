@@ -6,6 +6,7 @@ export type IpcInvokeChannel =
   | 'fs:getDrives'
   | 'fs:getDriveUsage'
   | 'fs:findDuplicates'
+  | 'fs:findSimilarDuplicates'
   | 'fs:delete'
   | 'fs:quarantine'
   | 'fs:quarantine:list'

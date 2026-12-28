@@ -23,7 +23,7 @@ import {
   parentOf
 } from '../../path-policy';
 import { getStore } from '../cover/cover-cache';
-import { findDuplicates, moveItems, copyItems } from './fs-transfer';
+import { findDuplicates, findSimilarDuplicates, moveItems, copyItems } from './fs-transfer';
 import {
   showItemInFolder,
   openTerminal,
@@ -316,6 +316,10 @@ export function registerFsHandlers(): void {
 
   handleIpc('fs:findDuplicates', async (_event, directory: unknown) => {
     return findDuplicates(directory as string);
+  });
+
+  handleIpc('fs:findSimilarDuplicates', async (_event, directory: unknown) => {
+    return findSimilarDuplicates(directory as string);
   });
 
   handleIpc('shell:showItemInFolder', (_event, fullPath: unknown) => {

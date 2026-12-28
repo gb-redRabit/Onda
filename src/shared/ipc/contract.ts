@@ -21,6 +21,7 @@ export const INVOKE_CHANNELS = [
   'fs:getDrives',
   'fs:getDriveUsage',
   'fs:findDuplicates',
+  'fs:findSimilarDuplicates',
   'fs:delete',
   'fs:quarantine',
   'fs:quarantine:list',

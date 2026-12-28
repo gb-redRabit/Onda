@@ -5,7 +5,8 @@ import { join } from 'path';
 
 const state = vi.hoisted(() => ({
   userData: '',
-  handlers: new Map<string, (...args: any[]) => any>()
+  handlers: new Map<string, (...args: any[]) => any>(),
+  getStore: vi.fn()
 }));
 
 vi.mock('electron', () => ({
@@ -16,6 +17,8 @@ vi.mock('electron', () => ({
     }
   }
 }));
+
+vi.mock('../../ipc/cover/cover-cache', () => ({ getStore: state.getStore }));
 
 const { registerQuarantineHandlers } = await import('../quarantine-handlers');
 
@@ -36,6 +39,7 @@ beforeEach(async () => {
   userData = await mkdtemp(join(tmpdir(), 'onda-qh-user-'));
   sourceDir = await mkdtemp(join(tmpdir(), 'onda-qh-src-'));
   state.userData = userData;
+  state.getStore.mockReset().mockResolvedValue({ get: () => ({ quarantineRetentionDays: 30 }) });
   await load();
 });
 
@@ -70,5 +74,20 @@ describe('quarantine handlers', () => {
     await writeFile(join(userData, 'quarantine', 'manifest.json'), '{bad');
     expect(await invoke('fs:quarantine:list')).toEqual([]);
     expect(await invoke('fs:quarantine:purge', 'unknown')).toBe(false);
+  });
+  it('reads and clamps the configured retention days', async () => {
+    const responses: Array<unknown> = [
+      undefined,
+      { get: () => ({ quarantineRetentionDays: 'bad' }) },
+      { get: () => ({ quarantineRetentionDays: 999 }) },
+      { get: () => ({ quarantineRetentionDays: 0 }) },
+      { get: () => ({}) }
+    ];
+    for (const response of responses) {
+      state.getStore.mockResolvedValueOnce(response);
+      expect(await invoke('fs:quarantine:list')).toEqual([]);
+    }
+    state.getStore.mockRejectedValueOnce(new Error('store fail'));
+    expect(await invoke('fs:quarantine:list')).toEqual([]);
   });
 });

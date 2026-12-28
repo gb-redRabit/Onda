@@ -801,4 +801,31 @@ describe('curator keep rules', () => {
     await store.keepPermanently();
     expect(store.keptCount).toBe(0);
   });
+
+  it('keeps album, artist and folder kinds and ignores missing values', async () => {
+    const store = useCuratorStore();
+    store.init();
+    store.selectedFolders = ['C:/music'];
+    state.library.audioTracks = [
+      file('C:/music/a.mp3', { metadata: { album: 'Alb', artist: 'Art' } }),
+      file('C:/music/b.mp3', { metadata: { album: 'Alb', artist: 'Art' } }),
+      file('C:/music/c.mp3', { metadata: { album: 'Alb', artist: 'Art' } }),
+      file('C:/music/d.mp3', { metadata: { album: 'Alb', artist: 'Art' } })
+    ];
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'curator:keep:add') return [];
+      return undefined;
+    });
+    store.shuffle = false;
+    await store.start();
+    await store.keepPermanently('album', 'Alb');
+    expect(state.invoke).toHaveBeenCalledWith('curator:keep:add', { kind: 'album', value: 'Alb' });
+    await store.keepPermanently('artist', 'Art');
+    await store.keepPermanently('folder', '');
+    await store.keepPermanently('folder', 'C:/music');
+    expect(state.invoke).toHaveBeenCalledWith('curator:keep:add', {
+      kind: 'folder',
+      value: 'C:/music'
+    });
+  });
 });

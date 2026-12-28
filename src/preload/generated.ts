@@ -6,6 +6,7 @@ export const ALLOWED_INVOKE_CHANNELS: ReadonlySet<string> = new Set([
   'fs:getDrives',
   'fs:getDriveUsage',
   'fs:findDuplicates',
+  'fs:findSimilarDuplicates',
   'fs:delete',
   'fs:quarantine',
   'fs:quarantine:list',

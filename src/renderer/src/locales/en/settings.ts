@@ -634,6 +634,7 @@ export default {
     errorUnsupported: 'This link type is not supported (personalized SoundCloud sets)'
   },
   quarantine: {
+    retention: 'Retention days',
     title: 'Quarantine',
     description:
       'Files deleted from Curator or Explorer stay here for 30 days. You can restore them to their original location.',

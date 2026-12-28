@@ -96,6 +96,51 @@ export async function findDuplicates(directory: string): Promise<DupGroup[]> {
   return groups;
 }
 
+// Podobne duplikaty: ten sam bazowy tytul (bez rozszerzenia i sufiksu kopii), ale
+// inne pliki (format, jakosc, rozmiar). Najwiekszy plik jest proponowany jako oryginal.
+export async function findSimilarDuplicates(directory: string): Promise<DupGroup[]> {
+  const groups: DupGroup[] = [];
+  if (!isSafeAbsolutePath(directory)) {
+    logger.warn('fs', 'findSimilarDuplicates rejected invalid path');
+    return groups;
+  }
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    const files = entries
+      .filter((e) => e.isFile())
+      .slice(0, MAX_DUPLICATE_CANDIDATES)
+      .map((e) => join(directory, e.name));
+    const bucket = new Map<string, string[]>();
+    for (const file of files) {
+      const name = basename(file);
+      const stripped = stripDuplicateSuffix(name) ?? name;
+      const dot = stripped.lastIndexOf('.');
+      const base = (dot > 0 ? stripped.slice(0, dot) : stripped).trim().toLowerCase();
+      if (!base) continue;
+      if (!bucket.has(base)) bucket.set(base, []);
+      bucket.get(base)!.push(file);
+    }
+    for (const candidates of bucket.values()) {
+      if (candidates.length < 2) continue;
+      const sized: Array<{ path: string; size: number }> = [];
+      for (const path of candidates) {
+        try {
+          const info = await stat(path);
+          if (info.isFile()) sized.push({ path, size: info.size });
+        } catch (e) {
+          logger.warn('fs', `similar duplicate stat failed for ${path}`, e);
+        }
+      }
+      if (sized.length < 2) continue;
+      sized.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
+      groups.push({ original: sized[0].path, duplicates: sized.slice(1).map((item) => item.path) });
+    }
+  } catch (e) {
+    logger.warn('fs', `findSimilarDuplicates failed for ${directory}`, e);
+  }
+  return groups;
+}
+
 /**
  * Ścieżka do sprawdzenia po rozwiązaniu symlinków. Dla nieistniejącego celu
  * rozwiązujemy rodzica i dokładamy nazwę, żeby kopiowanie do nowego folderu

@@ -62,6 +62,9 @@ export default {
     keepKindPath: 'File',
     keepKindFolder: 'Folder',
     keepKindAlbum: 'Album',
-    keepKindArtist: 'Artist'
+    keepKindArtist: 'Artist',
+    keepAlbum: 'Keep album',
+    keepArtist: 'Keep artist',
+    keepFolder: 'Keep folder'
   }
 };

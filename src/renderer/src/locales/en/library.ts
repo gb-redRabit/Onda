@@ -256,6 +256,8 @@ export default {
     toggleNav: 'Show or hide the navigation pane',
     navPane: 'Navigation',
     duplicates: 'Find duplicates',
+    duplicatesIdentical: 'Identical',
+    duplicatesSimilar: 'Similar (same name)',
     openInWindow: 'Open in new window (Ctrl+Shift+N)',
     pinAsTab: 'Send as tab to main window',
     duplicatesScanning: 'Scanning for duplicates…',
@@ -329,6 +331,13 @@ export default {
     minDuration: 'Min. duration (s)',
     onlyMissingCover: 'Only missing cover',
     onlyMissingTags: 'Only untagged',
+    clear: 'Clear filters'
+  },
+  explorerFilters: {
+    toggle: 'File filters',
+    extension: 'Extension',
+    minSizeMb: 'Min. size (MB)',
+    onlyFolders: 'Folders only',
     clear: 'Clear filters'
   }
 };

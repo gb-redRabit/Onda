@@ -28,6 +28,7 @@ const dupLoading = ref(false);
 const dupGroups = ref<DupGroup[]>([]);
 const dupSelected = ref<Set<string>>(new Set());
 const undoIds = ref<string[]>([]);
+const mode = ref<'identical' | 'similar'>('identical');
 // Każde kliknięcie ma pokazać wynik dla folderu otwartego w Eksploratorze, więc
 // skan startuje od nowa. Numer sekwencji odrzuca spóźnione odpowiedzi po szybkiej
 // zmianie folderu.
@@ -62,13 +63,20 @@ async function runDuplicatesScan() {
   dupLoading.value = true;
   dupSelected.value = new Set();
   try {
-    const result = ((await window.api?.invoke('fs:findDuplicates', directory)) as DupGroup[]) || [];
+    const channel = mode.value === 'similar' ? 'fs:findSimilarDuplicates' : 'fs:findDuplicates';
+    const result = ((await window.api?.invoke(channel, directory)) as DupGroup[]) || [];
     if (seq === scanSeq) dupGroups.value = result;
   } catch {
     if (seq === scanSeq) dupGroups.value = [];
   } finally {
     if (seq === scanSeq) dupLoading.value = false;
   }
+}
+
+function setMode(next: 'identical' | 'similar'): void {
+  if (mode.value === next) return;
+  mode.value = next;
+  rescanDuplicates();
 }
 
 function selectAllDuplicates() {
@@ -152,6 +160,35 @@ function revealDupFile(path: string) {
       <h3 class="text-xs font-semibold text-base-content flex items-center gap-2">
         <Copy :size="14" class="text-primary-text" /> {{ $t('explorer.duplicates') }}
       </h3>
+      <div class="flex gap-1">
+        <button
+          type="button"
+          data-testid="explorer-duplicates-mode-identical"
+          class="rounded-field px-2 py-1 text-2xs"
+          :class="
+            mode === 'identical'
+              ? 'bg-primary/15 text-primary-text'
+              : 'text-base-content/60 hover:bg-base-content/10'
+          "
+          @click="setMode('identical')"
+        >
+          {{ $t('explorer.duplicatesIdentical') }}
+        </button>
+        <button
+          type="button"
+          data-testid="explorer-duplicates-mode-similar"
+          class="rounded-field px-2 py-1 text-2xs"
+          :class="
+            mode === 'similar'
+              ? 'bg-primary/15 text-primary-text'
+              : 'text-base-content/60 hover:bg-base-content/10'
+          "
+          @click="setMode('similar')"
+        >
+          {{ $t('explorer.duplicatesSimilar') }}
+        </button>
+      </div>
+
       <button
         type="button"
         data-testid="explorer-duplicates-close"

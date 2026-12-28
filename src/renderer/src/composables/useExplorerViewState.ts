@@ -6,6 +6,12 @@ import { clonePlain } from '@renderer/utils/clone';
 import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
 import { IMAGE_EXTS } from '@shared/constants';
 import type { FileItem } from '@renderer/types/explorer';
+import {
+  applyExplorerFilters,
+  emptyExplorerFilters,
+  hasActiveExplorerFilters,
+  type ExplorerFilters
+} from '@renderer/utils/explorerFilters';
 
 const NAV_BREAKPOINT = 1024;
 
@@ -20,6 +26,11 @@ export function useExplorerViewState() {
 
   const searchQuery = ref('');
   useViewSearch(searchQuery);
+  const filters = ref<ExplorerFilters>(emptyExplorerFilters());
+  const hasActiveFilters = computed(() => hasActiveExplorerFilters(filters.value));
+  function clearFilters(): void {
+    filters.value = emptyExplorerFilters();
+  }
   const dupPanelOpen = ref(false);
   const propertiesItem = ref<FileItem | null>(null);
   const contentRef = ref<{ reveal(path: string): void } | null>(null);
@@ -83,10 +94,12 @@ export function useExplorerViewState() {
 
   const filteredFiles = computed(() => {
     const q = searchQuery.value.toLowerCase().trim();
-    if (!q) return explorer.sortedFiles;
-    return explorer.sortedFiles.filter(
-      (f) => f.name.toLowerCase().includes(q) || (f.extension || '').toLowerCase().includes(q)
-    );
+    const searched = !q
+      ? explorer.sortedFiles
+      : explorer.sortedFiles.filter(
+          (f) => f.name.toLowerCase().includes(q) || (f.extension || '').toLowerCase().includes(q)
+        );
+    return applyExplorerFilters(searched, filters.value);
   });
 
   function toggleDuplicatesPanel(): void {
@@ -130,6 +143,9 @@ export function useExplorerViewState() {
   return {
     settings,
     searchQuery,
+    filters,
+    hasActiveFilters,
+    clearFilters,
     dupPanelOpen,
     propertiesItem,
     contentRef,

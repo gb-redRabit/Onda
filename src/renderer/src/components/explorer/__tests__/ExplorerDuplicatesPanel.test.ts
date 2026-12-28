@@ -356,3 +356,26 @@ describe('ExplorerDuplicatesPanel quarantine undo', () => {
     expect(wrapper.find('[data-testid="explorer-duplicates-undo-bar"]').exists()).toBe(false);
   });
 });
+
+describe('ExplorerDuplicatesPanel similar mode', () => {
+  it('switches between identical and similar scans', async () => {
+    const wrapper = await openWithGroups();
+    h.invoke.mockClear();
+    h.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:findSimilarDuplicates') {
+        return [{ original: '/music/a/song.flac', duplicates: ['/music/a/song.mp3'] }];
+      }
+      return [];
+    });
+
+    await wrapper.get('[data-testid="explorer-duplicates-mode-similar"]').trigger('click');
+    await flushPromises();
+    expect(h.invoke).toHaveBeenCalledWith('fs:findSimilarDuplicates', '/music/a');
+    expect(wrapper.text()).toContain('song.mp3');
+
+    await wrapper.get('[data-testid="explorer-duplicates-mode-similar"]').trigger('click');
+    await wrapper.get('[data-testid="explorer-duplicates-mode-identical"]').trigger('click');
+    await flushPromises();
+    expect(h.invoke).toHaveBeenCalledWith('fs:findDuplicates', '/music/a');
+  });
+});

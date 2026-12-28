@@ -256,6 +256,8 @@ export default {
     toggleNav: 'Pokaż lub ukryj panel nawigacji',
     navPane: 'Nawigacja',
     duplicates: 'Znajdź duplikaty',
+    duplicatesIdentical: 'Identyczne',
+    duplicatesSimilar: 'Podobne (ta sama nazwa)',
     openInWindow: 'Otwórz w osobnym oknie (Ctrl+Shift+N)',
     pinAsTab: 'Wyślij jako kartę do głównego okna',
     duplicatesScanning: 'Skanowanie w poszukiwaniu duplikatów…',
@@ -330,5 +332,12 @@ export default {
     onlyMissingCover: 'Tylko bez ok?adki',
     onlyMissingTags: 'Tylko bez tag?w',
     clear: 'Wyczy?? filtry'
+  },
+  explorerFilters: {
+    toggle: 'Filtry plik\u00f3w',
+    extension: 'Rozszerzenie',
+    minSizeMb: 'Min. rozmiar (MB)',
+    onlyFolders: 'Tylko foldery',
+    clear: 'Wyczy\u015b\u0107 filtry'
   }
 };

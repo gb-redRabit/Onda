@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n';
 import { useCuratorStore } from '@renderer/stores/curator';
 import { usePlayerStore } from '@renderer/stores/player';
 import CuratorCard from './CuratorCard.vue';
+import type { CuratorKeepKind } from '@shared/types/curator';
+import { parentFolderOf } from '@shared/curatorKeep';
 
 const { t } = useI18n();
 const store = useCuratorStore();
@@ -34,6 +36,9 @@ const progressLabel = computed(() =>
     total: store.files.length
   })
 );
+const albumName = computed(() => current.value?.metadata?.album?.trim() ?? '');
+const artistName = computed(() => current.value?.metadata?.artist?.trim() ?? '');
+const folderPath = computed(() => parentFolderOf(current.value?.path ?? ''));
 const deleteLabel = computed(() =>
   store.permanent ? t('curator.deletePermanent') : t('curator.deleteTrash')
 );
@@ -79,8 +84,8 @@ function keepCurrent(): void {
   dragY.value = 0;
 }
 
-async function keepPermanently(): Promise<void> {
-  await store.keepPermanently();
+async function keepPermanently(kind: CuratorKeepKind = 'path', value?: string): Promise<void> {
+  await store.keepPermanently(kind, value);
   dragX.value = 0;
   dragY.value = 0;
 }
@@ -210,10 +215,43 @@ onBeforeUnmount(() => {
         type="button"
         data-testid="curator-keep-permanent"
         class="fx-noise fx-depth flex items-center gap-2 rounded-field border border-success/40 bg-success/10 px-5 py-2.5 text-sm font-semibold text-success transition-colors hover:bg-success/20"
-        @click="keepPermanently"
+        @click="keepPermanently('path')"
       >
         <ShieldCheck :size="16" />
         {{ t('curator.keepPermanently') }}
+      </button>
+    </div>
+
+    <div
+      v-if="albumName || artistName || folderPath"
+      class="flex flex-wrap items-center justify-center gap-2"
+    >
+      <button
+        v-if="albumName"
+        type="button"
+        data-testid="curator-keep-album"
+        class="rounded-field border border-hairline px-3 py-1.5 text-2xs text-base-content/70 hover:bg-base-content/10"
+        @click="keepPermanently('album', albumName)"
+      >
+        {{ t('curator.keepAlbum') }}
+      </button>
+      <button
+        v-if="artistName"
+        type="button"
+        data-testid="curator-keep-artist"
+        class="rounded-field border border-hairline px-3 py-1.5 text-2xs text-base-content/70 hover:bg-base-content/10"
+        @click="keepPermanently('artist', artistName)"
+      >
+        {{ t('curator.keepArtist') }}
+      </button>
+      <button
+        v-if="folderPath"
+        type="button"
+        data-testid="curator-keep-folder"
+        class="rounded-field border border-hairline px-3 py-1.5 text-2xs text-base-content/70 hover:bg-base-content/10"
+        @click="keepPermanently('folder', folderPath)"
+      >
+        {{ t('curator.keepFolder') }}
       </button>
     </div>
 

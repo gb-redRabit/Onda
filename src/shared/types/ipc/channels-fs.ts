@@ -27,6 +27,10 @@ export interface FsChannels {
     args: [directory: string];
     result: { original: string; duplicates: string[] }[];
   };
+  'fs:findSimilarDuplicates': {
+    args: [directory: string];
+    result: { original: string; duplicates: string[] }[];
+  };
   'fs:getProperties': {
     args: [filePath: string];
     result: {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterKeptFiles, matchesCuratorKeepRule } from '../curatorKeep';
+import { filterKeptFiles, matchesCuratorKeepRule, parentFolderOf } from '../curatorKeep';
 import type { CuratorKeepRule } from '../types/curator';
 import type { MediaFile } from '../types/media';
 
@@ -45,5 +45,11 @@ describe('curator keep matching', () => {
     expect(filterKeptFiles([a, b], [])).toEqual([a, b]);
     expect(filterKeptFiles([a, b], [rule('path', 'D:/a.mp3')])).toEqual([b]);
     expect(filterKeptFiles([a, b], [rule('album', 'keep')])).toEqual([a]);
+  });
+
+  it('extracts parent folders for both separators', () => {
+    expect(parentFolderOf('C:/music/rock/a.mp3')).toBe('C:/music/rock');
+    expect(parentFolderOf('C:\\music\\a.mp3')).toBe('C:\\music');
+    expect(parentFolderOf('a.mp3')).toBe('');
   });
 });

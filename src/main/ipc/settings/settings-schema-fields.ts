@@ -131,6 +131,7 @@ const GENERAL_FIELDS: Record<string, Sanitizer> = {
   firstRunDone: bool,
   logLevel: enumOf(['debug', 'info', 'warn', 'error']),
   logMaxSizeMB: numClamped(1, 100),
+  quarantineRetentionDays: numClamped(1, 365),
   discordRichPresence: bool,
   discordClientId: str,
   discordOnlineCovers: bool,

@@ -7,7 +7,7 @@ import type {
   CuratorKeepKind,
   CuratorKeepRule
 } from '@shared/types/curator';
-import { filterKeptFiles } from '@shared/curatorKeep';
+import { filterKeptFiles, parentFolderOf } from '@shared/curatorKeep';
 import { isStrictUnder, isUnder, isUnderAny } from '@renderer/utils/curatorPaths';
 import { useLibraryStore } from './library';
 import { usePlayerStore } from './player';
@@ -289,10 +289,20 @@ export const useCuratorStore = defineStore('curator', () => {
     advance();
   }
 
-  async function keepPermanently(): Promise<void> {
+  async function keepPermanently(kind: CuratorKeepKind = 'path', rawValue?: string): Promise<void> {
     const file = current.value;
     if (phase.value !== 'review' || !file) return;
-    await addKeepRule('path', file.path);
+    const value =
+      rawValue ??
+      (kind === 'path'
+        ? file.path
+        : kind === 'album'
+          ? file.metadata?.album
+          : kind === 'artist'
+            ? file.metadata?.artist
+            : parentFolderOf(file.path));
+    if (!value || !value.trim()) return;
+    await addKeepRule(kind, value.trim());
     if (phase.value === 'review') keep();
   }
 

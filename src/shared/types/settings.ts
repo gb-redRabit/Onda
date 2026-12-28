@@ -67,6 +67,8 @@ export interface GeneralSettings {
   firstRunDone: boolean;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   logMaxSizeMB: number;
+  /** Dni przechowywania plik?w w kwarantannie aplikacji (1-365). */
+  quarantineRetentionDays: number;
   /** Discord Rich Presence (integracja #21). */
   discordRichPresence: boolean;
   /** Discord Application ID z Developer Portal (wymagany, by presence działało). */

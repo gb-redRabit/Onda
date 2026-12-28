@@ -268,4 +268,16 @@ describe('CuratorReview', () => {
 
     expect(h.player.pause).toHaveBeenCalled();
   });
+
+  it('keeps album, artist and folder through the quick actions', async () => {
+    h.store.current = { ...file(), metadata: { album: 'Album', artist: 'Artist' } };
+    h.store.files = [h.store.current];
+    const wrapper = setup();
+    await wrapper.get('[data-testid="curator-keep-album"]').trigger('click');
+    await wrapper.get('[data-testid="curator-keep-artist"]').trigger('click');
+    await wrapper.get('[data-testid="curator-keep-folder"]').trigger('click');
+    expect(h.store.keepPermanently).toHaveBeenNthCalledWith(1, 'album', 'Album');
+    expect(h.store.keepPermanently).toHaveBeenNthCalledWith(2, 'artist', 'Artist');
+    expect(h.store.keepPermanently).toHaveBeenNthCalledWith(3, 'folder', '/music');
+  });
 });

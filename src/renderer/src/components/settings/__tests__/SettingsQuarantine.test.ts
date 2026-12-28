@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import SettingsQuarantine from '../SettingsQuarantine.vue';
 
-const state = vi.hoisted(() => ({ invoke: vi.fn() }));
+const state = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  settings: null as any
+}));
+
+vi.mock('@renderer/stores/settings', () => ({ useSettingsStore: () => state.settings }));
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
@@ -17,6 +22,7 @@ const item = {
 };
 
 beforeEach(() => {
+  state.settings = { general: { quarantineRetentionDays: 30 }, updateGeneral: vi.fn() };
   state.invoke.mockReset().mockImplementation(async (channel: string) => {
     if (channel === 'fs:quarantine:list') return [item];
     if (channel === 'fs:quarantine:restore') return { success: true, path: item.originalPath };
@@ -87,5 +93,21 @@ describe('SettingsQuarantine', () => {
     await wrapper.get('[data-testid="quarantine-refresh"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="quarantine-empty"]').exists()).toBe(true);
+  });
+  it('updates the retention days setting and clamps invalid input', async () => {
+    const wrapper = mount(SettingsQuarantine, {
+      global: { mocks: { $t: (key: string) => key }, stubs: { SettingsGroup: GroupStub } }
+    });
+    await flushPromises();
+    const input = wrapper.get('[data-testid="quarantine-retention"]');
+    await input.setValue('14');
+    await input.trigger('change');
+    expect(state.settings.updateGeneral).toHaveBeenCalledWith({ quarantineRetentionDays: 14 });
+    await input.setValue('999');
+    await input.trigger('change');
+    expect(state.settings.updateGeneral).toHaveBeenLastCalledWith({ quarantineRetentionDays: 365 });
+    await input.setValue('');
+    await input.trigger('change');
+    expect(state.settings.updateGeneral).toHaveBeenLastCalledWith({ quarantineRetentionDays: 30 });
   });
 });

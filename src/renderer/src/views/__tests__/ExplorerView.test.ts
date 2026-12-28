@@ -744,4 +744,31 @@ describe('ExplorerView drag and dialog wiring', () => {
     expect(wrapper!.find('[data-testid="duplicates"]').exists()).toBe(false);
     expect(prompt.props('value')).toBe('typed');
   });
+
+  it('toggles, applies and clears explorer file filters', async () => {
+    state.explorer.sortedFiles = [
+      { name: 'a.mp3', path: 'C:/dir/a.mp3', extension: '.mp3', size: 10, isDirectory: false },
+      {
+        name: 'big.flac',
+        path: 'C:/dir/big.flac',
+        extension: '.flac',
+        size: 5 * 1024 * 1024,
+        isDirectory: false
+      },
+      { name: 'sub', path: 'C:/dir/sub', isDirectory: true, size: 0 }
+    ];
+    await mountView();
+    expect(wrapper!.find('[data-testid="explorer-filter-panel"]').exists()).toBe(false);
+    await button('explorer-filters-toggle').trigger('click');
+    expect(wrapper!.find('[data-testid="explorer-filter-panel"]').exists()).toBe(true);
+    await wrapper!.get('[data-testid="explorer-filter-extension"]').setValue('flac');
+    await wrapper!.get('[data-testid="explorer-filter-size"]').setValue('1');
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.findComponent(ContentStub).props('files')).toHaveLength(1);
+    await button('explorer-filter-clear').trigger('click');
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.findComponent(ContentStub).props('files')).toHaveLength(3);
+    await button('explorer-filters-toggle').trigger('click');
+    expect(wrapper!.find('[data-testid="explorer-filter-panel"]').exists()).toBe(false);
+  });
 });

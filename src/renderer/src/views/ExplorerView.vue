@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, provide, defineAsyncComponent } from 'vue';
+import { onMounted, onBeforeUnmount, provide, defineAsyncComponent, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { Monitor, Plus, Pin, PinOff, Copy, Eye, EyeOff, PanelLeft, Info } from '@lucide/vue';
+import {
+  Monitor,
+  Plus,
+  Pin,
+  PinOff,
+  Copy,
+  Eye,
+  EyeOff,
+  PanelLeft,
+  Info,
+  SlidersHorizontal
+} from '@lucide/vue';
 import { useExplorerStore } from '@renderer/stores/explorer';
 import { joinPath } from '@renderer/utils/path';
 import { useClipboardStore } from '@renderer/stores/clipboard';
@@ -20,6 +31,7 @@ import ExplorerViewModeDropdown from '@renderer/components/explorer/ExplorerView
 import ExplorerContent from '@renderer/components/explorer/ExplorerContent.vue';
 import ExplorerTabs from '@renderer/components/explorer/ExplorerTabs.vue';
 import ExplorerPromptDialog from '@renderer/components/explorer/ExplorerPromptDialog.vue';
+import ExplorerFilterPanel from '@renderer/components/explorer/ExplorerFilterPanel.vue';
 // Panele i dialogi są ładowane dopiero po otwarciu — nie blokują pierwszego
 // malowania listy plików i nie rozdymają chunka Eksploratora.
 const ExplorerDuplicatesPanel = defineAsyncComponent(
@@ -63,6 +75,9 @@ const { pinned, togglePin } = useAlwaysOnTop();
 const {
   settings,
   searchQuery,
+  filters,
+  hasActiveFilters,
+  clearFilters,
   dupPanelOpen,
   propertiesItem,
   contentRef,
@@ -83,6 +98,8 @@ const {
 } = useExplorerViewState();
 // Referencja szablonu (`ref="contentRef"`) nie jest liczona przez vue-tsc jako użycie.
 void contentRef;
+
+const showFilters = ref(false);
 
 const actions = useExplorerActions({
   explorer,
@@ -224,6 +241,23 @@ onBeforeUnmount(() => {
 
         <ExplorerToolbar @search="searchQuery = $event" />
 
+        <button
+          type="button"
+          data-testid="explorer-filters-toggle"
+          class="fx-noise p-1.5 fx-depth rounded-field transition-colors"
+          :class="
+            hasActiveFilters || showFilters
+              ? 'text-primary-text bg-primary/10'
+              : 'text-base-content/50 hover:text-base-content hover:bg-base-content/10'
+          "
+          :title="$t('explorerFilters.toggle')"
+          :aria-label="$t('explorerFilters.toggle')"
+          :aria-pressed="hasActiveFilters || showFilters"
+          @click="showFilters = !showFilters"
+        >
+          <SlidersHorizontal :size="14" class="pointer-events-none" />
+        </button>
+
         <ExplorerViewModeDropdown />
 
         <button
@@ -325,6 +359,8 @@ onBeforeUnmount(() => {
           >{{ t('explorer.nItems', { n: explorer.selectedCount }) }}</span
         >
       </div>
+
+      <ExplorerFilterPanel v-if="showFilters" v-model:filters="filters" @clear="clearFilters" />
 
       <ExplorerContent
         ref="contentRef"

@@ -639,6 +639,7 @@ export default {
     errorUnsupported: 'Ten typ linku nie jest obsługiwany (personalizowane sety SoundCloud)'
   },
   quarantine: {
+    retention: 'Dni przechowywania',
     title: 'Kwarantanna',
     description:
       'Pliki usuni?te z Kuratora lub Eksploratora trafiaj? tutaj na 30 dni. Mo?esz je przywr?ci? na pierwotne miejsce.',

@@ -5,8 +5,10 @@ import { Archive, RefreshCw, RotateCcw, Trash2 } from '@lucide/vue';
 import { formatBytes } from '@shared/formatBytes';
 import type { QuarantineItem } from '@shared/types/quarantine';
 import SettingsGroup from './SettingsGroup.vue';
+import { useSettingsStore } from '@renderer/stores/settings';
 
 const { t } = useI18n();
+const settings = useSettingsStore();
 const items = ref<QuarantineItem[]>([]);
 const loading = ref(false);
 
@@ -29,6 +31,12 @@ async function purge(item: QuarantineItem): Promise<void> {
   if (ok) await load();
 }
 
+function onRetentionChange(event: Event): void {
+  const raw = Number((event.target as HTMLInputElement).value);
+  const days = Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 30;
+  settings.updateGeneral({ quarantineRetentionDays: Math.max(1, Math.min(365, days)) });
+}
+
 function dateLabel(value: number): string {
   return new Date(value).toLocaleString();
 }
@@ -40,6 +48,19 @@ onMounted(() => {
 
 <template>
   <SettingsGroup :title="t('quarantine.title')" :description="t('quarantine.description')">
+    <label class="flex items-center gap-2 py-2 text-xs text-base-content/70">
+      {{ t('quarantine.retention') }}
+      <input
+        type="number"
+        min="1"
+        max="365"
+        data-testid="quarantine-retention"
+        class="h-8 w-20 rounded-field border border-hairline bg-base-200/60 px-2"
+        :aria-label="t('quarantine.retention')"
+        :value="settings.general.quarantineRetentionDays"
+        @change="onRetentionChange"
+      />
+    </label>
     <div class="flex items-center justify-end pb-2">
       <button
         type="button"

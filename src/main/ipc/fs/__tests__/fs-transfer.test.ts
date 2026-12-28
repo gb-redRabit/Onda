@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { copyItems, findDuplicates, moveItems, validateTransferArgs } from '../fs-transfer';
+import {
+  copyItems,
+  findDuplicates,
+  findSimilarDuplicates,
+  moveItems,
+  validateTransferArgs
+} from '../fs-transfer';
 
 const state = vi.hoisted(() => ({
   readdir: vi.fn(),
@@ -448,5 +454,60 @@ describe('copyItems', () => {
     state.isSafeStringArray.mockReturnValue(false);
     await copyItems(null, 'C:/dst');
     expect(state.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('findSimilarDuplicates', () => {
+  it('rejects invalid directories', async () => {
+    state.isSafeAbsolutePath.mockReturnValue(false);
+    expect(await findSimilarDuplicates('bad')).toEqual([]);
+    expect(state.warn).toHaveBeenCalledWith('fs', 'findSimilarDuplicates rejected invalid path');
+  });
+
+  it('groups same base names by size and strips copy suffixes', async () => {
+    state.stripDuplicateSuffix.mockImplementation((name: string) =>
+      name.includes(' - Copy') ? name.replace(' - Copy', '') : null
+    );
+    state.readdir.mockResolvedValue([
+      dirent('song.mp3'),
+      dirent('song.flac'),
+      dirent('song - Copy.mp3'),
+      dirent('other.mp3'),
+      dirent('   '),
+      dirent('folder', false)
+    ]);
+    state.stat.mockImplementation(async (path: string) => {
+      if (path.endsWith('song.flac')) return fileStats(300);
+      if (path.endsWith('song - Copy.mp3')) return fileStats(200);
+      if (path.endsWith('song.mp3')) return fileStats(100);
+      return fileStats(50);
+    });
+    const groups = await findSimilarDuplicates('C:/dir');
+    expect(groups).toEqual([
+      {
+        original: join('C:/dir', 'song.flac'),
+        duplicates: [join('C:/dir', 'song - Copy.mp3'), join('C:/dir', 'song.mp3')]
+      }
+    ]);
+  });
+
+  it('skips failed/stat-non-file candidates and logs failures', async () => {
+    state.stripDuplicateSuffix.mockReturnValue(null);
+    state.readdir.mockResolvedValue([dirent('a.mp3'), dirent('a.flac')]);
+    state.stat.mockRejectedValueOnce(new Error('gone')).mockResolvedValueOnce(dirStats());
+    expect(await findSimilarDuplicates('C:/dir')).toEqual([]);
+    expect(state.warn).toHaveBeenCalledWith(
+      'fs',
+      expect.stringContaining('similar duplicate stat failed'),
+      expect.any(Error)
+    );
+
+    state.readdir.mockRejectedValueOnce(new Error('readdir'));
+    expect(await findSimilarDuplicates('C:/dir')).toEqual([]);
+    expect(state.warn).toHaveBeenCalledWith(
+      'fs',
+      expect.stringContaining('findSimilarDuplicates failed'),
+      expect.any(Error)
+    );
   });
 });

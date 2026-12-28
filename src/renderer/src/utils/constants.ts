@@ -36,6 +36,7 @@ export const DEFAULT_GENERAL: GeneralSettings = {
   firstRunDone: false,
   logLevel: 'info' as const,
   logMaxSizeMB: 10,
+  quarantineRetentionDays: 30,
   discordRichPresence: false,
   discordClientId: '',
   discordOnlineCovers: true,
