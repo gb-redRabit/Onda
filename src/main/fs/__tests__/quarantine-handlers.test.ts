@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -66,6 +66,24 @@ describe('quarantine handlers', () => {
     const restored = await invoke('fs:quarantine:restore', item.id);
     expect(restored.success).toBe(true);
     expect(await invoke('fs:quarantine:purge', '')).toBe(false);
+  });
+
+  it('rejects protected source paths and tampered restore targets', async () => {
+    const blocked = process.platform === 'win32' ? 'C:/Windows/System32/win.ini' : '/etc/hosts';
+    expect(await invoke('fs:quarantine', blocked)).toBeNull();
+
+    const file = join(sourceDir, 'tampered.txt');
+    await writeFile(file, 'x');
+    const item = await invoke('fs:quarantine', file);
+    expect(item).toBeTruthy();
+    const manifestFile = join(userData, 'quarantine', 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestFile, 'utf-8'));
+    manifest.items[0].originalPath = join(userData, 'escape.txt');
+    await writeFile(manifestFile, JSON.stringify(manifest));
+    expect(await invoke('fs:quarantine:restore', item.id)).toEqual({
+      success: false,
+      error: 'blocked'
+    });
   });
 
   it('returns safe fallbacks when operations fail', async () => {

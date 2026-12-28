@@ -42,6 +42,54 @@ describe('quarantine store', () => {
     await expect(quarantineFile(root, sourceDir)).rejects.toThrow('not a file');
   });
 
+  it('rejects blocked source paths', async () => {
+    await expect(quarantineFile(root, 'relative.txt')).rejects.toThrow('blocked path');
+  });
+
+  it('serializes concurrent quarantines without losing manifest entries', async () => {
+    const names = ['a.txt', 'b.txt', 'c.txt', 'd.txt'];
+    const files = names.map((name) => join(sourceDir, name));
+    await Promise.all(files.map((file, index) => writeFile(file, String(index))));
+
+    await Promise.all(files.map((file) => quarantineFile(root, file)));
+
+    const list = await listQuarantine(root);
+    expect(list).toHaveLength(names.length);
+    expect(new Set(list.map((entry) => entry.name))).toEqual(new Set(names));
+  });
+
+  it('ignores malformed or unsafe manifest entries', async () => {
+    const entry = {
+      id: 'q_valid',
+      originalPath: join(sourceDir, 'valid.txt'),
+      name: 'valid.txt',
+      size: 1,
+      quarantinedAt: Date.now()
+    };
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      join(root, 'manifest.json'),
+      JSON.stringify({
+        items: [
+          null,
+          'x',
+          { ...entry, id: 1 },
+          { ...entry, id: 'bad/id' },
+          { ...entry, originalPath: 1 },
+          { ...entry, originalPath: 'relative' },
+          { ...entry, name: 1 },
+          { ...entry, name: 'a/b' },
+          { ...entry, name: '.' },
+          { ...entry, name: '..' },
+          { ...entry, size: '1' },
+          { ...entry, quarantinedAt: '1' },
+          entry
+        ]
+      })
+    );
+    expect(await listQuarantine(root)).toEqual([entry]);
+  });
+
   it('restores a file to its original path and handles collisions', async () => {
     const file = join(sourceDir, 'track.txt');
     await writeFile(file, 'one');
@@ -67,6 +115,16 @@ describe('quarantine store', () => {
     const result = await restoreQuarantine(root, item.id);
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
+  });
+
+  it('refuses to restore into a blocked location', async () => {
+    const file = join(sourceDir, 'blocked.txt');
+    await writeFile(file, 'x');
+    const item = await quarantineFile(root, file);
+
+    const result = await restoreQuarantine(root, item.id, { appDataRoot: sourceDir });
+    expect(result).toEqual({ success: false, error: 'blocked' });
+    expect(await listQuarantine(root)).toHaveLength(1);
   });
 
   it('purges an entry and ignores unknown ids', async () => {

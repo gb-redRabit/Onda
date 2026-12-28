@@ -1,6 +1,7 @@
-import { mkdir, readFile, writeFile } from 'fs/promises';
-import { dirname } from 'path';
+import { readFile } from 'fs/promises';
 import { logger } from '../../shared/logger';
+import { writeJsonAtomic } from '../utils/write-queue';
+import type { PathGuardOptions } from '../utils/path-guard';
 import { loadAutomationRules, runAutomationRule } from './automation';
 import type { AutomationRunResult } from '../../shared/types/automation';
 
@@ -25,8 +26,7 @@ async function readState(file: string): Promise<SchedulerState> {
 }
 
 async function writeState(file: string, state: SchedulerState): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify({ version: 1, lastRuns: state.lastRuns }, null, 2), 'utf-8');
+  await writeJsonAtomic(file, { version: 1, lastRuns: state.lastRuns });
 }
 
 /** Runs enabled daily rules whose last run is at least 24h old. */
@@ -34,7 +34,8 @@ export async function runDueDailyRules(
   rulesFile: string,
   stateFile: string,
   quarantineRoot: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  pathOptions: PathGuardOptions = {}
 ): Promise<AutomationRunResult> {
   const total: AutomationRunResult = { matched: 0, moved: 0, failed: 0, errors: [] };
   const rules = (await loadAutomationRules(rulesFile)).filter(
@@ -46,7 +47,7 @@ export async function runDueDailyRules(
   for (const rule of rules) {
     const last = state.lastRuns[rule.id] ?? 0;
     if (now - last < DAY_MS) continue;
-    const result = await runAutomationRule(rule, quarantineRoot);
+    const result = await runAutomationRule(rule, quarantineRoot, pathOptions);
     total.matched += result.matched;
     total.moved += result.moved;
     total.failed += result.failed;
@@ -64,6 +65,7 @@ export interface AutomationSchedulerOptions {
   quarantineRoot: string;
   intervalMs?: number;
   initialDelayMs?: number;
+  pathOptions?: PathGuardOptions;
 }
 
 /** Starts the background daily-rule scheduler; returns a stop function. */
@@ -73,7 +75,13 @@ export function startAutomationScheduler(options: AutomationSchedulerOptions): (
   const tick = async (): Promise<void> => {
     if (stopped) return;
     try {
-      await runDueDailyRules(options.rulesFile, options.stateFile, options.quarantineRoot);
+      await runDueDailyRules(
+        options.rulesFile,
+        options.stateFile,
+        options.quarantineRoot,
+        Date.now(),
+        options.pathOptions
+      );
     } catch (e) {
       logger.warn('automation', 'scheduler tick failed', e);
     }

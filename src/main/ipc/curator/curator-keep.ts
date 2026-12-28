@@ -1,8 +1,9 @@
-import { mkdir, readFile, writeFile } from 'fs/promises';
-import { dirname } from 'path';
+import { readFile } from 'fs/promises';
 import type { CuratorKeepKind, CuratorKeepRule } from '../../../shared/types/curator';
+import { createWriteLock, writeJsonAtomic } from '../../utils/write-queue';
 
 const KINDS: CuratorKeepKind[] = ['path', 'folder', 'album', 'artist'];
+const keepLock = createWriteLock();
 
 export function isCuratorKeepKind(value: unknown): value is CuratorKeepKind {
   return typeof value === 'string' && KINDS.includes(value as CuratorKeepKind);
@@ -30,38 +31,41 @@ export async function loadKeepRules(file: string): Promise<CuratorKeepRule[]> {
 }
 
 async function saveKeepRules(file: string, rules: CuratorKeepRule[]): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify({ version: 1, rules }, null, 2), 'utf-8');
+  await writeJsonAtomic(file, { version: 1, rules });
 }
 
-export async function addKeepRule(
+export function addKeepRule(
   file: string,
   kind: CuratorKeepKind,
   rawValue: string
 ): Promise<CuratorKeepRule[]> {
-  const value = rawValue.trim();
-  const current = await loadKeepRules(file);
-  if (!value) return current;
-  if (
-    current.some((rule) => rule.kind === kind && rule.value.toLowerCase() === value.toLowerCase())
-  ) {
-    return current;
-  }
-  const next = [...current, { kind, value, addedAt: Date.now() }];
-  await saveKeepRules(file, next);
-  return next;
+  return keepLock(async () => {
+    const value = rawValue.trim();
+    const current = await loadKeepRules(file);
+    if (!value) return current;
+    if (
+      current.some((rule) => rule.kind === kind && rule.value.toLowerCase() === value.toLowerCase())
+    ) {
+      return current;
+    }
+    const next = [...current, { kind, value, addedAt: Date.now() }];
+    await saveKeepRules(file, next);
+    return next;
+  });
 }
 
-export async function removeKeepRule(
+export function removeKeepRule(
   file: string,
   kind: CuratorKeepKind,
   rawValue: string
 ): Promise<CuratorKeepRule[]> {
-  const value = rawValue.trim().toLowerCase();
-  const current = await loadKeepRules(file);
-  const next = current.filter(
-    (rule) => !(rule.kind === kind && rule.value.toLowerCase() === value)
-  );
-  if (next.length !== current.length) await saveKeepRules(file, next);
-  return next;
+  return keepLock(async () => {
+    const value = rawValue.trim().toLowerCase();
+    const current = await loadKeepRules(file);
+    const next = current.filter(
+      (rule) => !(rule.kind === kind && rule.value.toLowerCase() === value)
+    );
+    if (next.length !== current.length) await saveKeepRules(file, next);
+    return next;
+  });
 }

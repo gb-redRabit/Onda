@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -57,14 +57,50 @@ describe('automation handlers', () => {
       sourceFolder: source,
       extensions: ['txt'],
       action: 'move',
-      targetFolder: join(userData, 'out')
+      targetFolder: join(source, 'out')
     });
     expect(rules).toHaveLength(1);
     expect(await invoke('automation:list')).toHaveLength(1);
     await writeFile(join(source, 'a.txt'), 'x');
     const result = await invoke('automation:run', 'r1');
     expect(result.moved).toBe(1);
+    expect(await readFile(join(source, 'out', 'a.txt'), 'utf-8')).toBe('x');
     expect(await invoke('automation:delete', 'r1')).toEqual([]);
+  });
+
+  it('rejects malformed rules and blocked folders', async () => {
+    const base = {
+      id: 'r1',
+      name: 'Move',
+      enabled: true,
+      trigger: 'manual' as const,
+      sourceFolder: source,
+      extensions: ['txt'],
+      action: 'move' as const,
+      targetFolder: join(source, 'out')
+    };
+    expect(await invoke('automation:save', null)).toEqual([]);
+    expect(await invoke('automation:save', 'bad')).toEqual([]);
+    expect(await invoke('automation:save', { sourceFolder: 1 })).toEqual([]);
+    expect(await invoke('automation:save', { ...base, sourceFolder: userData })).toEqual([]);
+    expect(
+      await invoke('automation:save', { ...base, targetFolder: join(userData, 'out') })
+    ).toEqual([]);
+    expect(await invoke('automation:save', { ...base, targetFolder: undefined })).toEqual([]);
+
+    const quarantineRule = { ...base, id: 'q1', action: 'quarantine' as const };
+    const saved = await invoke('automation:save', quarantineRule);
+    expect(saved).toHaveLength(1);
+
+    await writeFile(
+      join(userData, 'automation-rules.json'),
+      JSON.stringify({
+        version: 1,
+        rules: [{ ...base, id: 'blocked', sourceFolder: userData }]
+      })
+    );
+    const result = await invoke('automation:run', 'blocked');
+    expect(result.errors).toEqual(['Invalid source folder']);
   });
 
   it('falls back when saving fails', async () => {

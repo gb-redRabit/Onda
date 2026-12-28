@@ -34,7 +34,12 @@ vi.mock('../../../media/read-access', () => ({ isReadableMediaPath: state.readab
 vi.mock('../../../path-policy', () => ({
   isSensitivePath: () => state.flags.sensitive,
   isPersistencePath: () => state.flags.persistence,
-  isProtectedDestructivePath: async () => state.flags.destructive,
+  isProtectedDestructivePath: () => state.flags.destructive,
+  isSystemTempPath: () => false,
+  parentOf: (target: string) => {
+    const idx = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\'));
+    return idx <= 0 ? null : target.slice(0, idx);
+  },
   isWithinRoot: (target: string, root: string) => {
     const t = target.replace(/\\/g, '/').replace(/\/+$/, '');
     const r = root.replace(/\\/g, '/').replace(/\/+$/, '');

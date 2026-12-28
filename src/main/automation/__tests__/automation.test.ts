@@ -107,6 +107,18 @@ describe('automation store', () => {
     expect(missing).toHaveLength(1);
     expect(await deleteAutomationRule(rulesFile, created[0].id)).toEqual([]);
   });
+
+  it('serializes concurrent saves without losing rules', async () => {
+    const base = rule();
+    await Promise.all([
+      saveAutomationRule(rulesFile, { ...base, id: 'a' }),
+      saveAutomationRule(rulesFile, { ...base, id: 'b' })
+    ]);
+    expect((await loadAutomationRules(rulesFile)).map((entry) => entry.id).sort()).toEqual([
+      'a',
+      'b'
+    ]);
+  });
 });
 
 describe('automation runner', () => {
@@ -116,6 +128,21 @@ describe('automation runner', () => {
     ).toEqual(['Invalid source folder']);
     expect(
       (await runAutomationRule(rule({ targetFolder: 'relative' }), quarantineRoot)).errors
+    ).toEqual(['Invalid target folder']);
+    expect(
+      (await runAutomationRule(rule({ targetFolder: undefined }), quarantineRoot)).errors
+    ).toEqual(['Invalid target folder']);
+  });
+
+  it('rejects blocked folders and moving into the source directory', async () => {
+    expect(
+      (await runAutomationRule(rule(), quarantineRoot, { extraRoots: [source] })).errors
+    ).toEqual(['Invalid source folder']);
+    expect(
+      (await runAutomationRule(rule(), quarantineRoot, { extraRoots: [target] })).errors
+    ).toEqual(['Invalid target folder']);
+    expect(
+      (await runAutomationRule(rule({ targetFolder: source }), quarantineRoot)).errors
     ).toEqual(['Invalid target folder']);
   });
 

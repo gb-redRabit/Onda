@@ -11,6 +11,7 @@ import { createRateLimiter } from './rate-limit';
 const RATE_LIMITED_CHANNELS = new Set<string>([
   'library:scan',
   'fs:findDuplicates',
+  'fs:findSimilarDuplicates',
   'fs:copy',
   'fs:move',
   'fs:delete',
@@ -37,6 +38,10 @@ const RATE_LIMITED_CHANNELS = new Set<string>([
   'providers:cred:login',
   'providers:subs:checkAll',
   'sources:enqueue',
+  // Automatyzacja skanuje i przenosi pliki; zapis reguł czyta/zapisuje JSON i
+  // waliduje ścieżki (realpath), więc nie może być zalewany z renderera.
+  'automation:save',
+  'automation:run',
   // Zapis ustawień serializuje cały store i może uruchomić PBKDF2; UI debounce'uje
   // go do ~3/s, więc 20/s nikogo legalnego nie blokuje.
   'settings:set'

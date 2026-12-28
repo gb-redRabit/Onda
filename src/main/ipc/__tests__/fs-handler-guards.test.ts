@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { makeGrantableScratch } from '../../__tests__/scratch-dirs';
 
 // Eksploracyjne kanały fs przyjmowały argumenty z renderera bez sprawdzenia. `fs:readdir`
@@ -129,6 +130,7 @@ describe('exploratory fs channels validate their arguments', () => {
     ['fs:getProperties', ['relative/dir']],
     ['fs:getProperties', [42]],
     ['fs:findDuplicates', ['relative/dir']],
+    ['fs:findSimilarDuplicates', ['relative/dir']],
     ['shell:showItemInFolder', ['relative/file']],
     ['shell:openTerminal', ['relative/dir']],
     ['shell:getFileIcon', ['relative/file']],
@@ -192,6 +194,15 @@ describe('exploratory fs channels validate their arguments', () => {
 
   it('fs:findDuplicates returns no groups for an invalid path', async () => {
     expect(await invoke('fs:findDuplicates', 'nope')).toEqual([]);
+    expect(await invoke('fs:findSimilarDuplicates', 'nope')).toEqual([]);
+  });
+
+  it('duplicate scans accept allowed folders and reject restricted ones', async () => {
+    expect(await invoke('fs:findDuplicates', mediaDir)).toEqual([]);
+    expect(await invoke('fs:findSimilarDuplicates', mediaDir)).toEqual([]);
+    const restricted = join(dirname(tmpdir()), '.ssh');
+    expect(await invoke('fs:findDuplicates', restricted)).toEqual([]);
+    expect(await invoke('fs:findSimilarDuplicates', restricted)).toEqual([]);
   });
 
   it('shell:openTerminal spawns one shell for a burst of overlapping calls', async () => {

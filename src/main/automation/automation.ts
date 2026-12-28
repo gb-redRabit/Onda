@@ -1,8 +1,12 @@
-import { access, copyFile, mkdir, readFile, readdir, unlink, writeFile } from 'fs/promises';
-import { basename, dirname, extname, join } from 'path';
+import { access, mkdir, readFile, readdir } from 'fs/promises';
+import { basename, extname, join } from 'path';
 import type { AutomationRule, AutomationRunResult } from '../../shared/types/automation';
-import { isSafeAbsolutePath } from '../utils/validate';
+import { createWriteLock, writeJsonAtomic } from '../utils/write-queue';
+import { moveFile } from '../utils/move-file';
+import { isDangerousPathDeep, type PathGuardOptions } from '../utils/path-guard';
 import { quarantineFile } from '../fs/quarantine';
+
+const rulesLock = createWriteLock();
 
 async function loadRaw(file: string): Promise<AutomationRule[]> {
   try {
@@ -36,40 +40,40 @@ export async function loadAutomationRules(file: string): Promise<AutomationRule[
 }
 
 async function saveRules(file: string, rules: AutomationRule[]): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify({ version: 1, rules }, null, 2), 'utf-8');
+  await writeJsonAtomic(file, { version: 1, rules });
 }
 
-export async function saveAutomationRule(
-  file: string,
-  rule: AutomationRule
-): Promise<AutomationRule[]> {
-  const cleanId = rule.id || `rule_${Date.now().toString(36)}`;
-  const clean: AutomationRule = {
-    id: cleanId,
-    name: rule.name.trim() || cleanId,
-    enabled: rule.enabled === true,
-    trigger: rule.trigger === 'daily' ? 'daily' : 'manual',
-    sourceFolder: rule.sourceFolder.trim(),
-    extensions: rule.extensions
-      .map((ext) => ext.trim().toLowerCase().replace(/^\./, ''))
-      .filter((ext) => ext.length > 0),
-    action: rule.action === 'quarantine' ? 'quarantine' : 'move',
-    ...(rule.targetFolder ? { targetFolder: rule.targetFolder.trim() } : {})
-  };
-  const current = await loadRaw(file);
-  const next = current.some((entry) => entry.id === clean.id)
-    ? current.map((entry) => (entry.id === clean.id ? clean : entry))
-    : [...current, clean];
-  await saveRules(file, next);
-  return next;
+export function saveAutomationRule(file: string, rule: AutomationRule): Promise<AutomationRule[]> {
+  return rulesLock(async () => {
+    const cleanId = rule.id || `rule_${Date.now().toString(36)}`;
+    const clean: AutomationRule = {
+      id: cleanId,
+      name: rule.name.trim() || cleanId,
+      enabled: rule.enabled === true,
+      trigger: rule.trigger === 'daily' ? 'daily' : 'manual',
+      sourceFolder: rule.sourceFolder.trim(),
+      extensions: rule.extensions
+        .map((ext) => ext.trim().toLowerCase().replace(/^\./, ''))
+        .filter((ext) => ext.length > 0),
+      action: rule.action === 'quarantine' ? 'quarantine' : 'move',
+      ...(rule.targetFolder ? { targetFolder: rule.targetFolder.trim() } : {})
+    };
+    const current = await loadRaw(file);
+    const next = current.some((entry) => entry.id === clean.id)
+      ? current.map((entry) => (entry.id === clean.id ? clean : entry))
+      : [...current, clean];
+    await saveRules(file, next);
+    return next;
+  });
 }
 
-export async function deleteAutomationRule(file: string, id: string): Promise<AutomationRule[]> {
-  const current = await loadRaw(file);
-  const next = current.filter((rule) => rule.id !== id);
-  if (next.length !== current.length) await saveRules(file, next);
-  return next;
+export function deleteAutomationRule(file: string, id: string): Promise<AutomationRule[]> {
+  return rulesLock(async () => {
+    const current = await loadRaw(file);
+    const next = current.filter((rule) => rule.id !== id);
+    if (next.length !== current.length) await saveRules(file, next);
+    return next;
+  });
 }
 
 async function uniqueMoveTarget(directory: string, name: string): Promise<string> {
@@ -89,18 +93,31 @@ async function uniqueMoveTarget(directory: string, name: string): Promise<string
   return candidate;
 }
 
+function sameDirectory(a: string, b: string): boolean {
+  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normalize(a) === normalize(b);
+}
+
 export async function runAutomationRule(
   rule: AutomationRule,
-  quarantineRoot: string
+  quarantineRoot: string,
+  pathOptions: PathGuardOptions = {}
 ): Promise<AutomationRunResult> {
   const result: AutomationRunResult = { matched: 0, moved: 0, failed: 0, errors: [] };
-  if (!isSafeAbsolutePath(rule.sourceFolder)) {
+  if (await isDangerousPathDeep(rule.sourceFolder, pathOptions)) {
     result.errors.push('Invalid source folder');
     return result;
   }
-  if (rule.action === 'move' && (!rule.targetFolder || !isSafeAbsolutePath(rule.targetFolder))) {
-    result.errors.push('Invalid target folder');
-    return result;
+  if (rule.action === 'move') {
+    const targetFolder = rule.targetFolder;
+    if (
+      !targetFolder ||
+      (await isDangerousPathDeep(targetFolder, pathOptions)) ||
+      sameDirectory(rule.sourceFolder, targetFolder)
+    ) {
+      result.errors.push('Invalid target folder');
+      return result;
+    }
   }
   try {
     const entries = await readdir(rule.sourceFolder, { withFileTypes: true });
@@ -113,13 +130,12 @@ export async function runAutomationRule(
       result.matched++;
       try {
         if (rule.action === 'quarantine') {
-          await quarantineFile(quarantineRoot, source);
+          await quarantineFile(quarantineRoot, source, pathOptions);
         } else {
           const targetDir = rule.targetFolder!;
           await mkdir(targetDir, { recursive: true });
           const destination = await uniqueMoveTarget(targetDir, entry.name);
-          await copyFile(source, destination);
-          await unlink(source);
+          await moveFile(source, destination);
         }
         result.moved++;
       } catch (e) {

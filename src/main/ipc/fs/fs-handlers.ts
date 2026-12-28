@@ -125,6 +125,11 @@ async function isRestrictedMetadataTarget(filePath: string): Promise<boolean> {
   }
 }
 
+async function isRestrictedScanDirectory(directory: unknown): Promise<boolean> {
+  if (!isSafeAbsolutePath(directory)) return true;
+  return isRestrictedMetadataTarget(directory);
+}
+
 export function registerFsHandlers(): void {
   handleIpc('fs:getDrives', async (): Promise<FileItem[]> => {
     return getDrives();
@@ -315,10 +320,12 @@ export function registerFsHandlers(): void {
   });
 
   handleIpc('fs:findDuplicates', async (_event, directory: unknown) => {
+    if (await isRestrictedScanDirectory(directory)) return [];
     return findDuplicates(directory as string);
   });
 
   handleIpc('fs:findSimilarDuplicates', async (_event, directory: unknown) => {
+    if (await isRestrictedScanDirectory(directory)) return [];
     return findSimilarDuplicates(directory as string);
   });
 
