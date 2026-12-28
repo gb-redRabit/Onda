@@ -11,10 +11,12 @@ import { useThumbnails } from '@renderer/composables/useThumbnails';
 
 const props = defineProps<{
   track: MediaFile;
+  selected?: boolean;
 }>();
 
 const emit = defineEmits<{
   play: [track: MediaFile];
+  select: [track: MediaFile];
 }>();
 
 const { t } = useI18n();
@@ -53,11 +55,20 @@ function onDragStart(e: DragEvent) {
 <template>
   <div
     class="group flex items-center gap-3 px-3 py-2 rounded-box hover:bg-base-content/10 transition-colors cursor-pointer"
+    :class="selected ? 'bg-primary/10 ring-1 ring-primary/30' : ''"
     draggable="true"
     @dblclick="playNow"
     @contextmenu.prevent="onContextMenu"
     @dragstart="onDragStart"
   >
+    <input
+      type="checkbox"
+      data-testid="video-row-select"
+      class="accent-primary shrink-0"
+      :checked="selected"
+      :aria-label="$t('common.select')"
+      @click.stop="emit('select', track)"
+    />
     <div class="relative shrink-0 w-16 h-9 rounded-field overflow-hidden bg-base-100">
       <MediaCover :cover="cover" :size="14" fallback="film" />
       <button

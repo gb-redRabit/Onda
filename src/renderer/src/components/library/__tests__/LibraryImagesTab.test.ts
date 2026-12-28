@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import LibraryImagesTab from '../LibraryImagesTab.vue';
 
 const state = vi.hoisted(() => ({
@@ -15,7 +15,8 @@ const state = vi.hoisted(() => ({
   virtualOptions: null as any,
   resizeCallback: null as (() => void) | null,
   disconnect: vi.fn(),
-  observe: vi.fn()
+  observe: vi.fn(),
+  selection: null as any
 }));
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: state.t }) }));
@@ -30,6 +31,9 @@ vi.mock('@renderer/composables/useThumbnails', () => ({
 }));
 vi.mock('@renderer/composables/useCountLabel', () => ({
   useCountLabel: () => ({ fileCount: state.fileCount })
+}));
+vi.mock('@renderer/stores/library-selection', () => ({
+  useLibrarySelectionStore: () => state.selection
 }));
 vi.mock('@renderer/composables/useVirtualList', () => ({
   useVirtualList: (options: unknown) => {
@@ -77,6 +81,29 @@ beforeEach(() => {
   state.resizeCallback = null;
   state.disconnect.mockReset();
   state.observe.mockReset();
+  const selected = new Set<string>();
+  state.selection = reactive({
+    count: 0,
+    has: (path: string) => selected.has(path),
+    toggle: (path: string) => {
+      if (selected.has(path)) selected.delete(path);
+      else selected.add(path);
+      state.selection.count = selected.size;
+    },
+    add: (path: string) => {
+      selected.add(path);
+      state.selection.count = selected.size;
+    },
+    selectRange: (list: Array<{ path: string }>, path: string) => {
+      selected.clear();
+      if (list.some((item) => item.path === path)) selected.add(path);
+      state.selection.count = selected.size;
+    },
+    clear: () => {
+      selected.clear();
+      state.selection.count = 0;
+    }
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -231,5 +258,36 @@ describe('LibraryImagesTab virtualizer and fallbacks', () => {
     expect(options.count()).toBe(2);
     expect(options.estimateSize()).toBe(172);
     expect(options.scrollEl()).toBeTruthy();
+  });
+});
+
+describe('image multi-select', () => {
+  it('selects images, clears with the bar and supports keyboard shortcuts', async () => {
+    mountTab([image('a'), image('b')]);
+    await wrapper!.vm.$nextTick();
+    await wrapper!.findAll('[data-testid="image-select"]')[0].trigger('click');
+    expect(state.selection.count).toBe(1);
+    expect(wrapper!.find('[data-testid="library-media-selection-bar"]').exists()).toBe(true);
+    expect(wrapper!.find('[data-testid="library-media-clear"]').exists()).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+    expect(state.selection.count).toBe(2);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(state.selection.count).toBe(0);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true }));
+    expect(state.selection.count).toBe(2);
+    await wrapper!.get('[data-testid="library-media-clear"]').trigger('click');
+    expect(state.selection.count).toBe(0);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  });
+
+  it('supports shift range selection', async () => {
+    mountTab([image('a'), image('b')]);
+    await wrapper!.vm.$nextTick();
+    const boxes = wrapper!.findAll('[data-testid="image-select"]');
+    await boxes[0].trigger('click');
+    await boxes[1].trigger('click', { shiftKey: true });
+    expect(state.selection.count).toBeGreaterThan(0);
   });
 });

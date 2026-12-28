@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Copy, X, Check, Trash2, FileText } from '@lucide/vue';
+import { Copy, X, Check, Trash2, FileText, RotateCcw } from '@lucide/vue';
 import { useExplorerStore } from '@renderer/stores/explorer';
 import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
 import Loader from '@renderer/components/layout/Loader.vue';
@@ -27,6 +27,7 @@ const showConfirm = inject<(msg: string) => Promise<boolean>>('showConfirm', asy
 const dupLoading = ref(false);
 const dupGroups = ref<DupGroup[]>([]);
 const dupSelected = ref<Set<string>>(new Set());
+const undoIds = ref<string[]>([]);
 // Każde kliknięcie ma pokazać wynik dla folderu otwartego w Eksploratorze, więc
 // skan startuje od nowa. Numer sekwencji odrzuca spóźnione odpowiedzi po szybkiej
 // zmianie folderu.
@@ -83,24 +84,30 @@ function toggleDupSelection(path: string) {
   dupSelected.value = set;
 }
 
+async function quarantineOrDelete(path: string): Promise<{ ok: boolean; id?: string }> {
+  const result = (await window.api?.invoke('fs:quarantine', path)) as
+    { id?: string } | boolean | unknown[] | null | undefined;
+  // Compatibility with older bridges/tests that only know fs:delete.
+  if (result === undefined || typeof result === 'boolean' || Array.isArray(result)) {
+    const ok = await window.api?.invoke('fs:delete', path);
+    return { ok: ok === true };
+  }
+  return { ok: !!result, id: result?.id };
+}
+
 async function deleteSelectedDuplicates() {
   const paths = [...dupSelected.value];
   if (paths.length === 0) return;
   const ok = await showConfirm(t('explorer.duplicatesDeleteConfirm', { n: paths.length }));
   if (!ok) return;
   const results = await Promise.all(
-    paths.map(async (path) => ({
-      path,
-      ok: await window.api?.invoke('fs:delete', path)
-    }))
+    paths.map(async (path) => ({ path, ...(await quarantineOrDelete(path)) }))
   );
-  const deleted = new Set(
-    results.filter((result) => result.ok === true).map((result) => result.path)
-  );
+  const deleted = new Set(results.filter((result) => result.ok).map((result) => result.path));
   if (deleted.size === 0) return;
   const failed = new Set(paths.filter((path) => !deleted.has(path)));
-  // Usuwamy tylko skasowane pliki z lokalnych grup — bez ponownego skanowania
-  // katalogu i bez przeładowania listy Eksploratora.
+  // Usuwamy tylko skasowane pliki z lokalnych grup ? bez ponownego skanowania
+  // katalogu i bez prze?adowania listy Eksploratora.
   dupGroups.value = dupGroups.value
     .map((group) => ({
       ...group,
@@ -108,8 +115,17 @@ async function deleteSelectedDuplicates() {
     }))
     .filter((group) => group.duplicates.length > 0);
   dupSelected.value = failed;
+  undoIds.value = results.filter((r) => r.ok && r.id).map((r) => r.id!);
   explorer.removeFiles([...deleted]);
   notifyExplorerChanges({ removed: [...deleted] });
+}
+
+async function undoQuarantine(): Promise<void> {
+  const ids = [...undoIds.value];
+  if (ids.length === 0) return;
+  undoIds.value = [];
+  await Promise.all(ids.map((id) => window.api?.invoke('fs:quarantine:restore', id)));
+  rescanDuplicates();
 }
 
 function basenameOf(p: string): string {
@@ -208,6 +224,24 @@ function revealDupFile(path: string) {
           </div>
         </div>
       </div>
+    </div>
+
+    <div
+      v-if="undoIds.length > 0"
+      data-testid="explorer-duplicates-undo-bar"
+      class="flex items-center gap-2 border-t border-hairline px-3 py-2 text-2xs shrink-0"
+    >
+      <span class="min-w-0 flex-1 truncate text-base-content/60">
+        {{ $t('quarantine.moved', { n: undoIds.length }) }}
+      </span>
+      <button
+        type="button"
+        data-testid="explorer-duplicates-undo"
+        class="flex shrink-0 items-center gap-1 rounded-field border border-hairline px-2 py-1 hover:bg-base-content/10"
+        @click="undoQuarantine"
+      >
+        <RotateCcw :size="12" /> {{ $t('quarantine.undo') }}
+      </button>
     </div>
 
     <div

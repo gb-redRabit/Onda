@@ -323,3 +323,36 @@ describe('ExplorerDuplicatesPanel empty deletion', () => {
     expect(h.explorer.loadFiles).not.toHaveBeenCalled();
   });
 });
+
+describe('ExplorerDuplicatesPanel quarantine undo', () => {
+  it('quarantines duplicates and restores them from the undo bar', async () => {
+    const wrapper = await openWithGroups();
+    await wrapper.get('[data-testid="explorer-duplicates-select-all"]').trigger('click');
+    h.invoke.mockImplementation(async (channel: string, path?: unknown) => {
+      if (channel === 'fs:quarantine') return { id: `q-${String(path)}` };
+      if (channel === 'fs:quarantine:restore') return { success: true };
+      if (channel === 'fs:findDuplicates') {
+        return [
+          {
+            original: '/music/a/main.mp3',
+            duplicates: ['/music/a/dup1.mp3', '/music/a/dup2.mp3']
+          }
+        ];
+      }
+      return [];
+    });
+
+    await wrapper.get('[data-testid="explorer-duplicates-delete"]').trigger('click');
+    await flushPromises();
+    expect(h.invoke).toHaveBeenCalledWith('fs:quarantine', '/music/a/dup1.mp3');
+    expect(h.explorer.removeFiles).toHaveBeenCalledWith(['/music/a/dup1.mp3', '/music/a/dup2.mp3']);
+    expect(wrapper.find('[data-testid="explorer-duplicates-undo-bar"]').exists()).toBe(true);
+
+    h.invoke.mockClear();
+    await wrapper.get('[data-testid="explorer-duplicates-undo"]').trigger('click');
+    await flushPromises();
+    expect(h.invoke).toHaveBeenCalledWith('fs:quarantine:restore', 'q-/music/a/dup1.mp3');
+    expect(h.invoke).toHaveBeenCalledWith('fs:findDuplicates', '/music/a');
+    expect(wrapper.find('[data-testid="explorer-duplicates-undo-bar"]').exists()).toBe(false);
+  });
+});

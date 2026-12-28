@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useVirtualList } from '@renderer/composables/useVirtualList';
 import { Film, LayoutList, LayoutGrid } from '@lucide/vue';
 import type { MediaFile } from '@renderer/types/media';
 import { useVirtualGrid } from '@renderer/composables/useVirtualGrid';
 import { useCountLabel } from '@renderer/composables/useCountLabel';
 import LibraryVideoRow from '@renderer/components/library/LibraryVideoRow.vue';
+import LibraryMediaBulkBar from '@renderer/components/library/LibraryMediaBulkBar.vue';
+import { useLibrarySelectionStore } from '@renderer/stores/library-selection';
+import { usePlayerStore } from '@renderer/stores/player';
 import VideoCard from '@renderer/components/library/VideoCard.vue';
 
 const props = defineProps<{
@@ -30,6 +33,43 @@ const videoListVirtualizer = useVirtualList({
 const videoGridRef = ref<HTMLElement | null>(null);
 const grid = useVirtualGrid(videoGridRef, 210, 6);
 const { fileCount } = useCountLabel();
+const selection = useLibrarySelectionStore();
+const player = usePlayerStore();
+const selectedCount = computed(() => selection.count);
+
+function getSelectedVideos(): MediaFile[] {
+  return props.tracks.filter((track) => selection.has(track.path));
+}
+function toggleSelect(e: MouseEvent | undefined, track: MediaFile): void {
+  if (e?.shiftKey) selection.selectRange(props.tracks, track.path);
+  else selection.toggle(track.path);
+}
+function clearSelection(): void {
+  selection.clear();
+}
+function playSelected(): void {
+  const list = getSelectedVideos();
+  if (list.length === 0) return;
+  player.clearQueue();
+  if (list.length > 1) player.addToQueueMultiple(list.slice(1));
+  player.setTrack(list[0]);
+  player.play();
+  clearSelection();
+}
+function queueSelected(): void {
+  for (const track of getSelectedVideos()) player.addToQueue(track);
+  clearSelection();
+}
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && selectedCount.value > 0) {
+    e.preventDefault();
+    clearSelection();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && props.tracks.length > 0) {
+    e.preventDefault();
+    for (const track of props.tracks) selection.add(track.path);
+  }
+}
+watch(() => props.tracks, clearSelection);
 
 const videoRowVirtualizer = useVirtualList({
   count: () => Math.ceil(props.tracks.length / grid.cols.value),
@@ -53,8 +93,14 @@ const visibleVideo = computed(() => {
   return result;
 });
 
-onMounted(() => grid.observe());
-onUnmounted(() => grid.destroy());
+onMounted(() => {
+  grid.observe();
+  window.addEventListener('keydown', onKeydown);
+});
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown);
+  grid.destroy();
+});
 </script>
 
 <template>
@@ -67,6 +113,14 @@ onUnmounted(() => grid.destroy());
     <p class="text-xs">{{ $t('library.addFolderHint') }}</p>
   </div>
   <template v-else>
+    <LibraryMediaBulkBar
+      v-if="selectedCount > 0"
+      :count="selectedCount"
+      can-play
+      @play="playSelected"
+      @queue="queueSelected"
+      @clear="clearSelection"
+    />
     <div class="flex items-center justify-between px-4 py-2 border-b border-hairline shrink-0">
       <span class="text-xs text-base-content/50">{{ fileCount(tracks.length) }}</span>
       <div class="flex items-center gap-2">
@@ -129,7 +183,12 @@ onUnmounted(() => grid.destroy());
               transform: 'translateY(' + v.start + 'px)'
             }"
           >
-            <LibraryVideoRow :track="tracks[v.index]" @play="emit('play', $event)" />
+            <LibraryVideoRow
+              :track="tracks[v.index]"
+              :selected="selection.has(tracks[v.index].path)"
+              @play="emit('play', $event)"
+              @select="toggleSelect(undefined, $event)"
+            />
           </div>
         </div>
       </div>
@@ -155,7 +214,9 @@ onUnmounted(() => grid.destroy());
               v-for="videoCard in row.tracks"
               :key="videoCard.path"
               :track="videoCard"
+              :selected="selection.has(videoCard.path)"
               @play="emit('play', $event)"
+              @select="toggleSelect(undefined, $event)"
             />
           </div>
         </div>

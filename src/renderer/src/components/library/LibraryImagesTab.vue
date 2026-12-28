@@ -6,6 +6,8 @@ import type { MediaFile } from '@renderer/types/media';
 import { useLibraryContextMenu } from '@renderer/composables/useLibraryContextMenu';
 import { useThumbnails } from '@renderer/composables/useThumbnails';
 import { useCountLabel } from '@renderer/composables/useCountLabel';
+import { useLibrarySelectionStore } from '@renderer/stores/library-selection';
+import LibraryMediaBulkBar from '@renderer/components/library/LibraryMediaBulkBar.vue';
 
 const props = defineProps<{
   images: MediaFile[];
@@ -16,6 +18,26 @@ const emit = defineEmits<{
 
 const { showImageMenu } = useLibraryContextMenu();
 const { fileCount } = useCountLabel();
+const selection = useLibrarySelectionStore();
+const selectedCount = computed(() => selection.count);
+
+function toggleSelect(e: MouseEvent | undefined, image: MediaFile): void {
+  if (e?.shiftKey) selection.selectRange(props.images, image.path);
+  else selection.toggle(image.path);
+}
+function clearSelection(): void {
+  selection.clear();
+}
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && selectedCount.value > 0) {
+    e.preventDefault();
+    clearSelection();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && props.images.length > 0) {
+    e.preventDefault();
+    for (const image of props.images) selection.add(image.path);
+  }
+}
+watch(() => props.images, clearSelection);
 
 function onImageContext(e: MouseEvent, img: MediaFile) {
   // znajdź index w oryginalnej liście dla viewera
@@ -77,6 +99,7 @@ watch(
 
 onMounted(() => {
   updateImageCols();
+  window.addEventListener('keydown', onKeydown);
 });
 
 watch(
@@ -93,6 +116,7 @@ watch(
 );
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown);
   rowObserver?.disconnect();
   rowObserver = null;
 });
@@ -108,6 +132,7 @@ onUnmounted(() => {
     <p class="text-xs">{{ $t('library.addFolderHint') }}</p>
   </div>
   <template v-else>
+    <LibraryMediaBulkBar v-if="selectedCount > 0" :count="selectedCount" @clear="clearSelection" />
     <div class="flex items-center justify-between px-4 py-2 border-b border-hairline shrink-0">
       <span class="text-xs text-base-content/50">{{ fileCount(images.length) }}</span>
     </div>
@@ -126,35 +151,48 @@ onUnmounted(() => {
             padding: '6px'
           }"
         >
-          <button
-            v-for="item in row.items"
-            :key="item.img.path"
-            type="button"
-            class="group fx-depth rounded-box fx-noise overflow-hidden bg-base-100 border border-hairline hover:border-primary transition-colors text-left flex flex-col shrink-0"
-            :style="{ width: imageCellSize + 'px' }"
-            :title="item.img.name"
-            :aria-label="item.img.name"
-            @dblclick="emit('open', item.index)"
-            @contextmenu.prevent="onImageContext($event, item.img)"
-          >
-            <div
-              class="aspect-square bg-base-200/(--glass-alpha) overflow-hidden flex items-center justify-center"
+          <div v-for="item in row.items" :key="item.img.path" class="relative shrink-0">
+            <button
+              type="button"
+              class="group fx-depth rounded-box fx-noise overflow-hidden bg-base-100 border hover:border-primary transition-colors text-left flex flex-col w-full"
+              :class="
+                selection.has(item.img.path)
+                  ? 'border-primary ring-1 ring-primary/30'
+                  : 'border-hairline'
+              "
+              :style="{ width: imageCellSize + 'px' }"
+              :title="item.img.name"
+              :aria-label="item.img.name"
+              @dblclick="emit('open', item.index)"
+              @contextmenu.prevent="onImageContext($event, item.img)"
             >
-              <img
-                v-if="getThumb(item.img.path)"
-                :src="getThumb(item.img.path)"
-                :alt="item.img.name"
-                class="w-full h-full object-cover transition-transform duration-200 hover:scale-105 group-hover:scale-105"
-                loading="lazy"
-              />
-              <div v-else class="w-full h-full flex items-center justify-center bg-base-200">
-                <Images :size="20" class="text-base-content/55" />
+              <div
+                class="aspect-square bg-base-200/(--glass-alpha) overflow-hidden flex items-center justify-center"
+              >
+                <img
+                  v-if="getThumb(item.img.path)"
+                  :src="getThumb(item.img.path)"
+                  :alt="item.img.name"
+                  class="w-full h-full object-cover transition-transform duration-200 hover:scale-105 group-hover:scale-105"
+                  loading="lazy"
+                />
+                <div v-else class="w-full h-full flex items-center justify-center bg-base-200">
+                  <Images :size="20" class="text-base-content/55" />
+                </div>
               </div>
-            </div>
-            <div class="px-2.5 py-2 min-w-0">
-              <div class="text-xs font-medium truncate">{{ item.img.name }}</div>
-            </div>
-          </button>
+              <div class="px-2.5 py-2 min-w-0">
+                <div class="text-xs font-medium truncate">{{ item.img.name }}</div>
+              </div>
+            </button>
+            <input
+              type="checkbox"
+              data-testid="image-select"
+              class="absolute left-2 top-2 z-10 accent-primary"
+              :checked="selection.has(item.img.path)"
+              :aria-label="$t('common.select')"
+              @click.stop="toggleSelect($event, item.img)"
+            />
+          </div>
         </div>
       </div>
     </div>

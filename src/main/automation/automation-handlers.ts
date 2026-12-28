@@ -9,6 +9,7 @@ import {
   saveAutomationRule
 } from './automation';
 import type { AutomationRunResult } from '../../shared/types/automation';
+import { startAutomationScheduler } from './automation-scheduler';
 
 function rulesFile(): string {
   return join(app.getPath('userData'), 'automation-rules.json');
@@ -18,7 +19,15 @@ function quarantineRoot(): string {
   return join(app.getPath('userData'), 'quarantine');
 }
 
+let stopScheduler: (() => void) | null = null;
+
 export function registerAutomationHandlers(): void {
+  stopScheduler?.();
+  stopScheduler = startAutomationScheduler({
+    rulesFile: rulesFile(),
+    stateFile: join(app.getPath('userData'), 'automation-state.json'),
+    quarantineRoot: quarantineRoot()
+  });
   handleIpc('automation:list', async () => loadAutomationRules(rulesFile()));
 
   handleIpc('automation:save', async (_event, rule) => {

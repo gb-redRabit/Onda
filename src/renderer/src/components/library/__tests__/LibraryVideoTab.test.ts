@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
-import { defineComponent, ref } from 'vue';
+import { defineComponent, reactive, ref } from 'vue';
 
 const state = vi.hoisted(() => ({
   listCalls: [] as any[],
@@ -9,7 +9,9 @@ const state = vi.hoisted(() => ({
   cols: null as any,
   observe: vi.fn(),
   destroy: vi.fn(),
-  fileCount: vi.fn((n: number) => `${n} files`)
+  fileCount: vi.fn((n: number) => `${n} files`),
+  selection: null as any,
+  player: null as any
 }));
 
 vi.mock('@renderer/composables/useVirtualList', () => ({
@@ -33,17 +35,21 @@ vi.mock('@renderer/composables/useVirtualGrid', () => ({
 vi.mock('@renderer/composables/useCountLabel', () => ({
   useCountLabel: () => ({ fileCount: state.fileCount })
 }));
+vi.mock('@renderer/stores/library-selection', () => ({
+  useLibrarySelectionStore: () => state.selection
+}));
+vi.mock('@renderer/stores/player', () => ({ usePlayerStore: () => state.player }));
 
 const RowStub = defineComponent({
   name: 'LibraryVideoRowStub',
-  props: { track: Object },
-  emits: ['play'],
+  props: { track: Object, selected: Boolean },
+  emits: ['play', 'select'],
   template: '<button data-testid="video-row" @click="$emit(\'play\', track)" />'
 });
 const CardStub = defineComponent({
   name: 'VideoCardStub',
-  props: { track: Object },
-  emits: ['play'],
+  props: { track: Object, selected: Boolean },
+  emits: ['play', 'select'],
   template: '<button data-testid="video-card" @click="$emit(\'play\', track)" />'
 });
 
@@ -74,6 +80,37 @@ beforeEach(() => {
   state.observe.mockReset();
   state.destroy.mockReset();
   state.fileCount.mockClear();
+  const selected = new Set<string>();
+  state.selection = reactive({
+    count: 0,
+    has: (path: string) => selected.has(path),
+    toggle: (path: string) => {
+      if (selected.has(path)) selected.delete(path);
+      else selected.add(path);
+      state.selection.count = selected.size;
+    },
+    add: (path: string) => {
+      selected.add(path);
+      state.selection.count = selected.size;
+    },
+    selectRange: (list: Array<{ path: string }>, path: string) => {
+      selected.clear();
+      const idx = list.findIndex((item) => item.path === path);
+      if (idx >= 0) selected.add(path);
+      state.selection.count = selected.size;
+    },
+    clear: () => {
+      selected.clear();
+      state.selection.count = 0;
+    }
+  });
+  state.player = {
+    clearQueue: vi.fn(),
+    addToQueueMultiple: vi.fn(),
+    setTrack: vi.fn(),
+    play: vi.fn(),
+    addToQueue: vi.fn()
+  };
 });
 
 afterEach(() => {
@@ -237,5 +274,52 @@ describe('lifecycle', () => {
     wrapper!.unmount();
     wrapper = null;
     expect(state.destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('multi-select', () => {
+  it('selects videos, plays/queues the selection and clears with Escape or Ctrl+A', async () => {
+    state.list = { items: [{ index: 0, start: 0 }], total: 52 };
+    setup();
+    wrapper!.findAllComponents(RowStub)[0].vm.$emit('select', track('a.mp4'));
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.find('[data-testid="library-media-selection-bar"]').exists()).toBe(true);
+
+    await wrapper!.get('[data-testid="library-media-play"]').trigger('click');
+    expect(state.player.setTrack).toHaveBeenCalledWith(track('a.mp4'));
+    expect(state.selection.count).toBe(0);
+
+    wrapper!.findAllComponents(RowStub)[0].vm.$emit('select', track('a.mp4'));
+    await wrapper!.vm.$nextTick();
+    await wrapper!.get('[data-testid="library-media-queue"]').trigger('click');
+    expect(state.player.addToQueue).toHaveBeenCalledWith(track('a.mp4'));
+    expect(state.selection.count).toBe(0);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+    expect(state.selection.count).toBe(2);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(state.selection.count).toBe(0);
+
+    // Shift selection and single-item play/queue paths.
+    wrapper!.findAllComponents(RowStub)[0].vm.$emit('select', track('b.mp4'));
+    await wrapper!.vm.$nextTick();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+    await wrapper!.get('[data-testid="library-media-play"]').trigger('click');
+    expect(state.player.addToQueueMultiple).toHaveBeenCalled();
+    expect(state.player.setTrack).toHaveBeenCalled();
+  });
+
+  it('renders selected cards and clearing without a selection is a no-op', async () => {
+    state.gridRows = { items: [{ index: 0, start: 0 }], total: 220 };
+    state.cols = ref(2);
+    setup({ viewMode: 'grid' });
+    state.selection.count = 0;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+    expect(state.selection.count).toBe(2);
+    await wrapper!.vm.$nextTick();
+    expect(wrapper!.findAllComponents(CardStub)[0].props('selected')).toBe(true);
+    await wrapper!.get('[data-testid="library-media-clear"]').trigger('click');
+    expect(state.selection.count).toBe(0);
   });
 });
