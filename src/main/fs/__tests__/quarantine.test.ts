@@ -106,6 +106,18 @@ describe('quarantine store', () => {
     expect(missing).toEqual({ success: false, error: 'not-found' });
   });
 
+  it('picks the next free restore name when several collisions exist', async () => {
+    const file = join(sourceDir, 'song.txt');
+    await writeFile(file, 'original');
+    const item = await quarantineFile(root, file);
+    await writeFile(file, 'one');
+    await writeFile(join(sourceDir, 'song (1).txt'), 'two');
+
+    const restored = await restoreQuarantine(root, item.id);
+    expect(restored.success).toBe(true);
+    expect(restored.path).toBe(join(sourceDir, 'song (2).txt'));
+  });
+
   it('returns I/O errors when the stored copy is missing', async () => {
     const file = join(sourceDir, 'broken.txt');
     await writeFile(file, 'data');

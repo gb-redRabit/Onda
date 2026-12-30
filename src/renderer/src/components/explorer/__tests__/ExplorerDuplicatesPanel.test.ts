@@ -172,6 +172,39 @@ describe('ExplorerDuplicatesPanel results', () => {
     expect(wrapper.text()).toContain('explorer.duplicatesNone');
   });
 
+  it('falls back to the empty state when the scan returns undefined', async () => {
+    h.invoke.mockResolvedValue(undefined);
+    const wrapper = mountPanel(false);
+
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('explorer.duplicatesNone');
+  });
+
+  it('ignores a stale scan rejection from a previous folder', async () => {
+    let rejectA: (reason?: unknown) => void = () => {};
+    let resolveB: (value: unknown) => void = () => {};
+    h.invoke
+      .mockImplementationOnce(() => new Promise((_, reject) => (rejectA = reject)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveB = resolve)));
+
+    const wrapper = mountPanel(false);
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    h.explorer.currentPath = '/music/b';
+    await nextTick();
+    await flushPromises();
+
+    resolveB([{ original: '/music/b/dup.mp3', duplicates: ['/music/b/x.mp3'] }]);
+    await flushPromises();
+    rejectA(new Error('stale'));
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('dup.mp3');
+  });
+
   it('renders groups, basenames and duplicated files', async () => {
     const wrapper = await openWithGroups();
 

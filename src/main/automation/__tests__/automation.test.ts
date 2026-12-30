@@ -72,8 +72,19 @@ describe('automation store', () => {
       })
     );
     expect(await loadAutomationRules(rulesFile)).toHaveLength(1);
+    await writeFile(rulesFile, JSON.stringify({ rules: 'not-an-array' }));
+    expect(await loadAutomationRules(rulesFile)).toEqual([]);
     await writeFile(rulesFile, JSON.stringify({ rules: [rule()] }));
     expect(await loadAutomationRules(rulesFile)).toHaveLength(1);
+  });
+
+  it('updates one rule without disturbing others', async () => {
+    await saveAutomationRule(rulesFile, rule({ id: 'r1', name: 'First' }));
+    await saveAutomationRule(rulesFile, rule({ id: 'r2', name: 'Second' }));
+    const updated = await saveAutomationRule(rulesFile, rule({ id: 'r1', name: 'Updated' }));
+    expect(updated).toHaveLength(2);
+    expect(updated.find((entry) => entry.id === 'r1')?.name).toBe('Updated');
+    expect(updated.find((entry) => entry.id === 'r2')?.name).toBe('Second');
   });
 
   it('saves, sanitizes, updates and deletes rules', async () => {

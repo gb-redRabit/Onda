@@ -1,6 +1,7 @@
 import { access, mkdir, readFile, readdir } from 'fs/promises';
 import { basename, extname, join } from 'path';
 import type { AutomationRule, AutomationRunResult } from '../../shared/types/automation';
+import { errMsg } from '../../shared/helpers';
 import { createWriteLock, writeJsonAtomic } from '../utils/write-queue';
 import { moveFile } from '../utils/move-file';
 import { isDangerousPathDeep, type PathGuardOptions } from '../utils/path-guard';
@@ -140,11 +141,11 @@ export async function runAutomationRule(
         result.moved++;
       } catch (e) {
         result.failed++;
-        result.errors.push(e instanceof Error ? e.message : String(e));
+        result.errors.push(errMsg(e));
       }
     }
   } catch (e) {
-    result.errors.push(e instanceof Error ? e.message : String(e));
+    result.errors.push(errMsg(e));
   }
   return result;
 }
