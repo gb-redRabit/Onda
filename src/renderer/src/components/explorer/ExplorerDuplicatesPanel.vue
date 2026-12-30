@@ -152,6 +152,7 @@ function revealDupFile(path: string) {
         <button
           type="button"
           data-testid="explorer-duplicates-mode-identical"
+          :aria-pressed="mode === 'identical'"
           class="rounded-field px-2 py-1 text-2xs"
           :class="
             mode === 'identical'
@@ -165,6 +166,7 @@ function revealDupFile(path: string) {
         <button
           type="button"
           data-testid="explorer-duplicates-mode-similar"
+          :aria-pressed="mode === 'similar'"
           class="rounded-field px-2 py-1 text-2xs"
           :class="
             mode === 'similar'

@@ -55,6 +55,13 @@ export async function runDueDailyRules(
     state.lastRuns[rule.id] = now;
     changed = true;
   }
+  const activeIds = new Set(rules.map((rule) => rule.id));
+  for (const id of Object.keys(state.lastRuns)) {
+    if (!activeIds.has(id)) {
+      delete state.lastRuns[id];
+      changed = true;
+    }
+  }
   if (changed) await writeState(stateFile, state);
   return total;
 }

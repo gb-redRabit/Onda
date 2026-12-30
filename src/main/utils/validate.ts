@@ -1,6 +1,7 @@
 import { isAbsolute, win32 as win32Path } from 'path';
 
 const MAX_PATH_LENGTH = 4096;
+const MAX_STRING_ARRAY_ITEMS = 10_000;
 
 // `\\?\C:\...` i `\\.\pipe\...` omijają normalizację i leksykalne porównania
 // ścieżek w politykach (`isWithinRoot`, `isProtectedAppDataPath`). Renderer nigdy
@@ -46,6 +47,8 @@ export function isSafeAbsolutePath(value: unknown): value is string {
 
 export function isSafeStringArray(value: unknown): value is string[] {
   return (
-    Array.isArray(value) && value.every((v) => typeof v === 'string' && v.length <= MAX_PATH_LENGTH)
+    Array.isArray(value) &&
+    value.length <= MAX_STRING_ARRAY_ITEMS &&
+    value.every((v) => typeof v === 'string' && v.length <= MAX_PATH_LENGTH)
   );
 }

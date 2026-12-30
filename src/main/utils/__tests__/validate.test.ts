@@ -48,4 +48,8 @@ describe('isSafeStringArray', () => {
     expect(isSafeStringArray([1, 2])).toBe(false);
     expect(isSafeStringArray(['a', null])).toBe(false);
   });
+
+  it('rejects oversized arrays', () => {
+    expect(isSafeStringArray(Array.from({ length: 10_001 }, () => 'a'))).toBe(false);
+  });
 });

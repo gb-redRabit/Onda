@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { inject, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Play, Plus, Save, Trash2 } from '@lucide/vue';
 import type { AutomationRule } from '@shared/types/automation';
 import SettingsGroup from './SettingsGroup.vue';
 
 const { t } = useI18n();
+const showConfirm = inject<(msg: string) => Promise<boolean>>('showConfirm', async () => true);
 const rules = ref<AutomationRule[]>([]);
 const busy = ref(false);
 const message = ref('');
@@ -39,8 +40,16 @@ async function persist(rule: AutomationRule): Promise<void> {
   busy.value = true;
   message.value = '';
   try {
-    rules.value = (await window.api?.invoke('automation:save', rule)) ?? rules.value;
-    message.value = t('automation.saved');
+    const response = await window.api?.invoke('automation:save', rule);
+    if (!Array.isArray(response)) {
+      message.value = t('automation.saved');
+      return;
+    }
+    rules.value = response;
+    const persisted = response.some(
+      (entry) => entry.id === rule.id && entry.sourceFolder === rule.sourceFolder
+    );
+    message.value = persisted ? t('automation.saved') : t('automation.invalidFolder');
   } catch {
     message.value = t('automation.failed');
   } finally {
@@ -104,6 +113,7 @@ async function run(rule: AutomationRule): Promise<void> {
 }
 
 async function remove(rule: AutomationRule): Promise<void> {
+  if (!(await showConfirm(t('automation.deleteConfirm', { name: rule.name })))) return;
   rules.value = (await window.api?.invoke('automation:delete', rule.id)) ?? rules.value;
 }
 

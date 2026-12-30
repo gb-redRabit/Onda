@@ -118,6 +118,33 @@ describe('SettingsAutomation', () => {
     expect(state.invoke).toHaveBeenCalledWith('automation:delete', 'r1');
   });
 
+  it('reports rejected rules and asks before deleting a rule', async () => {
+    const showConfirm = vi.fn(async () => false);
+    const wrapper = mount(SettingsAutomation, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs: { SettingsGroup: GroupStub },
+        provide: { showConfirm }
+      }
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-testid="automation-name"]').setValue('Bad');
+    await wrapper.get('[data-testid="automation-source"]').setValue('C:/src');
+    await wrapper.get('[data-testid="automation-target"]').setValue('C:/dst');
+    await wrapper.get('[data-testid="automation-save"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('automation.invalidFolder');
+
+    const removeButton = wrapper
+      .findAll('button')
+      .find((button) => button.attributes('aria-label') === 'automation.delete')!;
+    await removeButton.trigger('click');
+    await flushPromises();
+    expect(showConfirm).toHaveBeenCalledWith(expect.stringContaining('automation.deleteConfirm'));
+    expect(state.invoke).not.toHaveBeenCalledWith('automation:delete', 'r1');
+  });
+
   it('shows save/run failures and the empty state', async () => {
     state.invoke.mockReset().mockImplementation(async (channel: string) => {
       if (channel === 'automation:list') return [];

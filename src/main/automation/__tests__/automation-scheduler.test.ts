@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { logger } from '../../../shared/logger';
@@ -78,6 +78,8 @@ describe('automation scheduler', () => {
     await writeFile(join(source, 'c.txt'), 'z');
     const result = await runDueDailyRules(rulesFile, stateFile, quarantineRoot, 2 * day);
     expect(result.moved).toBe(1);
+    const pruned = JSON.parse(await readFile(stateFile, 'utf-8'));
+    expect(Object.keys(pruned.lastRuns)).toEqual(['daily']);
     await writeFile(stateFile, JSON.stringify(null));
     await writeFile(join(source, 'd.txt'), 'w');
     expect((await runDueDailyRules(rulesFile, stateFile, quarantineRoot, 5 * day)).moved).toBe(1);

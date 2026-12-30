@@ -673,6 +673,8 @@ export default {
     runResult: 'Dopasowano: {matched}, przeniesiono: {moved}, b??dy: {failed}',
     enable: 'W??cz',
     disable: 'Wy??cz',
-    delete: 'Usu? regu??'
+    delete: 'Usu? regu??',
+    deleteConfirm: 'Usunąć regułę „{name}”?',
+    invalidFolder: 'Nie zapisano: folder źródłowy lub docelowy jest niedozwolony.'
   }
 };

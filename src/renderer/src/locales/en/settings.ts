@@ -668,6 +668,8 @@ export default {
     runResult: 'Matched: {matched}, moved: {moved}, failed: {failed}',
     enable: 'Enable',
     disable: 'Disable',
-    delete: 'Delete rule'
+    delete: 'Delete rule',
+    deleteConfirm: 'Delete rule “{name}”?',
+    invalidFolder: 'Not saved: source or target folder is not allowed.'
   }
 };
