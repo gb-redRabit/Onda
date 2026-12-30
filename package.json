@@ -77,7 +77,7 @@
     "electron-vite": "^6.0.0",
     "eslint": "^10.16.0",
     "eslint-plugin-vue": "^10.13.0",
-    "jassub": "^2.5.38",
+    "jassub": "^2.5.39",
     "jsdom": "^31.3.0",
     "lfa-ponyfill": "^1.1.1",
     "pinia": "^4.1.1",
