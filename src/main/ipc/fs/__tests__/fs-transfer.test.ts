@@ -5,6 +5,7 @@ import {
   findDuplicates,
   findSimilarDuplicates,
   moveItems,
+  resolveForCheck,
   validateTransferArgs
 } from '../fs-transfer';
 
@@ -251,6 +252,17 @@ describe('findDuplicates', () => {
     expect(groups[0].duplicates).toEqual([join('C:/dir', 'a (1).mp3')]);
   });
 
+  it('skips candidates with a different size before hashing', async () => {
+    state.readdir.mockResolvedValue([dirent('a.mp3'), dirent('a (1).mp3')]);
+    state.stripDuplicateSuffix.mockReturnValue('a.mp3');
+    state.stat.mockImplementation(async (path: string) =>
+      path.endsWith('a.mp3') ? fileStats(100) : fileStats(200)
+    );
+
+    expect(await findDuplicates('C:/dir')).toEqual([]);
+    expect(state.fileHash).toHaveBeenCalledTimes(1);
+  });
+
   it('logs compare failures and readdir failures', async () => {
     state.readdir.mockResolvedValue([dirent('a.mp3'), dirent('a (1).mp3')]);
     state.stripDuplicateSuffix.mockReturnValue('a.mp3');
@@ -462,6 +474,21 @@ describe('findSimilarDuplicates', () => {
     state.isSafeAbsolutePath.mockReturnValue(false);
     expect(await findSimilarDuplicates('bad')).toEqual([]);
     expect(state.warn).toHaveBeenCalledWith('fs', 'findSimilarDuplicates rejected invalid path');
+  });
+
+  it('breaks equal-size ties by path', async () => {
+    state.readdir.mockResolvedValue([dirent('song.mp3'), dirent('song.flac')]);
+    state.stat.mockResolvedValue(fileStats(100));
+
+    const groups = await findSimilarDuplicates('C:/dir');
+    expect(groups).toHaveLength(1);
+    expect(groups[0].duplicates).toHaveLength(1);
+  });
+
+  it('returns the target when a missing path has no parent', async () => {
+    state.realpath.mockRejectedValue(new Error('missing'));
+    state.parentOf.mockReturnValue('');
+    expect(await resolveForCheck('C:/missing')).toBe('C:/missing');
   });
 
   it('groups same base names by size and strips copy suffixes', async () => {

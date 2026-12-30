@@ -97,6 +97,7 @@ describe('automation scheduler', () => {
     await vi.advanceTimersByTimeAsync(10);
     await vi.advanceTimersByTimeAsync(20);
     stop1();
+    stop1();
 
     const stop2 = startAutomationScheduler({
       rulesFile,
