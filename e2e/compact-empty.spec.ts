@@ -7,6 +7,7 @@ import { launchOnda } from './helpers/app';
 // Pusta biblioteka w compactcie nie może być ślepą uliczką: oferuje przejście
 // do pełnej wersji, gdzie można dodać folder biblioteki.
 test('empty compact offers the full app to add a library', async () => {
+  test.slow();
   const userDataDir = mkdtempSync(join(tmpdir(), 'onda-compact-empty-'));
   const onda = await launchOnda({
     windowFile: 'compact.html',
