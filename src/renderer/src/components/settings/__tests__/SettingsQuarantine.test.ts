@@ -94,6 +94,24 @@ describe('SettingsQuarantine', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="quarantine-empty"]').exists()).toBe(true);
   });
+  it('asks for confirmation before permanently deleting an item', async () => {
+    const showConfirm = vi.fn(async () => false);
+    const wrapper = mount(SettingsQuarantine, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs: { SettingsGroup: GroupStub },
+        provide: { showConfirm }
+      }
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-testid="quarantine-purge"]').trigger('click');
+    await flushPromises();
+
+    expect(showConfirm).toHaveBeenCalledWith('quarantine.purgeConfirm');
+    expect(state.invoke).not.toHaveBeenCalledWith('fs:quarantine:purge', 'q1');
+  });
+
   it('updates the retention days setting and clamps invalid input', async () => {
     const wrapper = mount(SettingsQuarantine, {
       global: { mocks: { $t: (key: string) => key }, stubs: { SettingsGroup: GroupStub } }

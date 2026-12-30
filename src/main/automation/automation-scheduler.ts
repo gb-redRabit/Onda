@@ -66,6 +66,7 @@ export interface AutomationSchedulerOptions {
   intervalMs?: number;
   initialDelayMs?: number;
   pathOptions?: PathGuardOptions;
+  maintenance?: () => Promise<unknown>;
 }
 
 /** Starts the background daily-rule scheduler; returns a stop function. */
@@ -84,6 +85,11 @@ export function startAutomationScheduler(options: AutomationSchedulerOptions): (
       );
     } catch (e) {
       logger.warn('automation', 'scheduler tick failed', e);
+    }
+    try {
+      await options.maintenance?.();
+    } catch (e) {
+      logger.warn('automation', 'maintenance failed', e);
     }
     if (stopped) return;
     timer = setTimeout(() => void tick(), options.intervalMs ?? 60 * 60 * 1000);

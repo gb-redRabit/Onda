@@ -6,13 +6,9 @@ import { logger } from '../../../shared/logger';
 import { IMAGE_EXTS, VIDEO_EXTS } from '../../../shared/constants';
 import { isSafeAbsolutePath } from '../../utils/validate';
 import { isReadableMediaPath } from '../../media/read-access';
-import {
-  isProtectedDestructivePath,
-  isPersistencePath,
-  isSensitivePath,
-  isWithinRoot
-} from '../../path-policy';
+import { isWithinRoot } from '../../path-policy';
 import { isProtectedAppDataPath } from '../../utils/app-data';
+import { isDangerousPathDeep, type PathGuardOptions } from '../../utils/path-guard';
 import { createScanBudget, scanDir } from '../library/library-scan';
 import { sha256Buffer } from '../../utils/hash';
 import { mapLimit } from '../../utils/map-limit';
@@ -61,10 +57,16 @@ function isWithinSelectedRoots(filePath: string, roots: readonly string[]): bool
   return roots.some((root) => isWithinRoot(filePath, root));
 }
 
+function curatorGuardOptions(): PathGuardOptions {
+  return {
+    extraRoots: [app.getPath('home'), app.getPath('appData'), app.getPath('userData')],
+    appDataRoot: app.getPath('userData')
+  };
+}
+
 async function isBlockedDestructive(filePath: string): Promise<boolean> {
-  if (isSensitivePath(filePath) || isPersistencePath(filePath)) return true;
   if (isProtectedAppDataPath(filePath)) return true;
-  return isProtectedDestructivePath(filePath);
+  return isDangerousPathDeep(filePath, curatorGuardOptions());
 }
 
 async function findCompanionVideo(audioPath: string): Promise<string | null> {

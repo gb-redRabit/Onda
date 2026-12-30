@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useExplorerStore } from '@renderer/stores/explorer';
 import { useSettingsStore } from '@renderer/stores/settings';
 import { useViewSearch } from '@renderer/composables/useViewSearch';
@@ -14,6 +14,7 @@ import {
 } from '@renderer/utils/explorerFilters';
 
 const NAV_BREAKPOINT = 1024;
+const SEARCH_DEBOUNCE_MS = 150;
 
 /**
  * Stan widoku Eksploratora: wyszukiwanie/filtr listy, panel szczegółów, panel
@@ -26,6 +27,18 @@ export function useExplorerViewState() {
 
   const searchQuery = ref('');
   useViewSearch(searchQuery);
+  // Debounce filtering so typing in a large folder does not refilter on every keystroke.
+  const debouncedSearchQuery = ref('');
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  watch(searchQuery, (query) => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      debouncedSearchQuery.value = query.trim();
+    }, SEARCH_DEBOUNCE_MS);
+  });
+  onScopeDispose(() => {
+    if (searchTimer) clearTimeout(searchTimer);
+  });
   const filters = ref<ExplorerFilters>(emptyExplorerFilters());
   const hasActiveFilters = computed(() => hasActiveExplorerFilters(filters.value));
   function clearFilters(): void {
@@ -93,7 +106,7 @@ export function useExplorerViewState() {
   );
 
   const filteredFiles = computed(() => {
-    const q = searchQuery.value.toLowerCase().trim();
+    const q = debouncedSearchQuery.value.toLowerCase();
     const searched = !q
       ? explorer.sortedFiles
       : explorer.sortedFiles.filter(

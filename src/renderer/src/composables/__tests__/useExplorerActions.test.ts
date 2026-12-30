@@ -249,9 +249,32 @@ describe('deleting', () => {
     expect(state.invoke).not.toHaveBeenCalled();
 
     showConfirm.mockResolvedValue(true);
-    state.invoke.mockResolvedValue(true);
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:quarantineMany') {
+        return [
+          { path: '/dir/a.mp3', ok: true, id: 'q-a' },
+          { path: '/dir/b.jpg', ok: true, id: 'q-b' }
+        ];
+      }
+      return undefined;
+    });
     await actions.deleteSelected();
-    expect(state.invoke).toHaveBeenCalledTimes(4);
+    expect(state.invoke).toHaveBeenCalledTimes(1);
+    expect(state.invoke).toHaveBeenCalledWith('fs:quarantineMany', ['/dir/a.mp3', '/dir/b.jpg']);
+    expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3', '/dir/b.jpg']);
+  });
+
+  it('falls back to legacy boolean bridges for batch deletion', async () => {
+    const { actions, explorer, showConfirm } = setup();
+    explorer.selectedFiles.add('/dir/a.mp3');
+    explorer.selectedFiles.add('/dir/b.jpg');
+    showConfirm.mockResolvedValue(true);
+    state.invoke.mockResolvedValue(true);
+
+    await actions.deleteSelected();
+
+    expect(state.invoke).toHaveBeenCalledWith('fs:quarantineMany', ['/dir/a.mp3', '/dir/b.jpg']);
+    expect(state.invoke).toHaveBeenCalledWith('fs:delete', '/dir/a.mp3');
     expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3', '/dir/b.jpg']);
   });
 
@@ -639,7 +662,10 @@ describe('quarantine and undo', () => {
     expect(explorer.removeFiles).not.toHaveBeenCalled();
     expect(ui.notify).not.toHaveBeenCalled();
 
-    state.invoke.mockResolvedValueOnce({ id: 'q3' });
+    state.invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'fs:quarantine') return { id: 'q3' };
+      return null;
+    });
     await actions.deleteItem(item('a.mp3'));
     expect(explorer.removeFiles).toHaveBeenCalledWith(['/dir/a.mp3']);
     expect(ui.notify).toHaveBeenCalledWith(

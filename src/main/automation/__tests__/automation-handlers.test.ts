@@ -5,7 +5,8 @@ import { join } from 'path';
 
 const state = vi.hoisted(() => ({
   userData: '',
-  handlers: new Map<string, (...args: any[]) => any>()
+  handlers: new Map<string, (...args: any[]) => any>(),
+  getStore: vi.fn()
 }));
 
 vi.mock('electron', () => ({
@@ -17,7 +18,10 @@ vi.mock('electron', () => ({
   }
 }));
 
-const { registerAutomationHandlers } = await import('../automation-handlers');
+vi.mock('../../ipc/cover/cover-cache', () => ({ getStore: state.getStore }));
+
+const { registerAutomationHandlers, runQuarantineMaintenance } =
+  await import('../automation-handlers');
 
 function invoke(channel: string, ...args: unknown[]) {
   const fn = state.handlers.get(channel);
@@ -33,6 +37,7 @@ beforeEach(async () => {
   source = await mkdtemp(join(tmpdir(), 'onda-auto-src-'));
   state.userData = userData;
   state.handlers.clear();
+  state.getStore.mockReset().mockResolvedValue({ get: () => ({ quarantineRetentionDays: 30 }) });
   registerAutomationHandlers();
 });
 
@@ -101,6 +106,11 @@ describe('automation handlers', () => {
     );
     const result = await invoke('automation:run', 'blocked');
     expect(result.errors).toEqual(['Invalid source folder']);
+  });
+
+  it('runs quarantine maintenance with the configured retention', async () => {
+    expect(await runQuarantineMaintenance()).toEqual([]);
+    expect(state.getStore).toHaveBeenCalled();
   });
 
   it('falls back when saving fails', async () => {

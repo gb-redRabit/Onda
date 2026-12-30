@@ -9,6 +9,7 @@ export const ALLOWED_INVOKE_CHANNELS: ReadonlySet<string> = new Set([
   'fs:findSimilarDuplicates',
   'fs:delete',
   'fs:quarantine',
+  'fs:quarantineMany',
   'fs:quarantine:list',
   'fs:quarantine:restore',
   'fs:quarantine:purge',

@@ -10,6 +10,7 @@ import {
   parentOf
 } from '../../path-policy';
 import { isProtectedAppDataPath } from '../../utils/app-data';
+import { mapLimit } from '../../utils/map-limit';
 import { logger } from '../../../shared/logger';
 import type { FsTransferChange } from '../../../shared/types/explorer';
 
@@ -18,6 +19,8 @@ import type { FsTransferChange } from '../../../shared/types/explorer';
 // tylko po to, by jedno wywołanie nie wysyciło dysku.
 const MAX_DUPLICATE_CANDIDATES = 5000;
 const MAX_DUPLICATE_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+const DUPLICATE_HASH_CONCURRENCY = 4;
+const SIMILAR_STAT_CONCURRENCY = 8;
 
 export interface DupGroup {
   original: string;
@@ -77,17 +80,18 @@ export async function findDuplicates(directory: string): Promise<DupGroup[]> {
         continue;
       }
       if (!refHash) continue;
-      const dups: string[] = [];
-      for (const c of candidates) {
-        if (c.toLowerCase() === refPath.toLowerCase()) continue;
+      const matches = await mapLimit(candidates, DUPLICATE_HASH_CONCURRENCY, async (c) => {
+        if (c.toLowerCase() === refPath.toLowerCase()) return null;
         try {
           const s = await stat(c);
-          if (s.size !== refSize) continue;
-          if ((await fileHash(c, MAX_DUPLICATE_FILE_BYTES)) === refHash) dups.push(c);
+          if (s.size !== refSize) return null;
+          return (await fileHash(c, MAX_DUPLICATE_FILE_BYTES)) === refHash ? c : null;
         } catch (e) {
           logger.warn('fs', `duplicate compare failed for ${c}`, e);
+          return null;
         }
-      }
+      });
+      const dups = matches.filter((c): c is string => c !== null);
       if (dups.length > 0) groups.push({ original: refPath, duplicates: dups });
     }
   } catch (e) {
@@ -122,15 +126,16 @@ export async function findSimilarDuplicates(directory: string): Promise<DupGroup
     }
     for (const candidates of bucket.values()) {
       if (candidates.length < 2) continue;
-      const sized: Array<{ path: string; size: number }> = [];
-      for (const path of candidates) {
+      const scaled = await mapLimit(candidates, SIMILAR_STAT_CONCURRENCY, async (path) => {
         try {
           const info = await stat(path);
-          if (info.isFile()) sized.push({ path, size: info.size });
+          return info.isFile() ? { path, size: info.size } : null;
         } catch (e) {
           logger.warn('fs', `similar duplicate stat failed for ${path}`, e);
+          return null;
         }
-      }
+      });
+      const sized = scaled.filter((item): item is { path: string; size: number } => item !== null);
       if (sized.length < 2) continue;
       sized.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
       groups.push({ original: sized[0].path, duplicates: sized.slice(1).map((item) => item.path) });

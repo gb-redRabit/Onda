@@ -36,10 +36,12 @@ test.describe('polish features', () => {
     const source = join(dir, 'source');
     const target = join(dir, 'target');
     const trashed = join(dir, 'trash-me.txt');
+    const purged = join(dir, 'purge-me.txt');
     const autoFile = join(source, 'a.txt');
     const { mkdirSync } = await import('fs');
     mkdirSync(source, { recursive: true });
     writeFileSync(trashed, 'trash');
+    writeFileSync(purged, 'purge');
     writeFileSync(autoFile, 'auto');
     const onda = await launchOnda();
     const { page } = onda;
@@ -58,6 +60,20 @@ test.describe('polish features', () => {
       await page.getByTestId('quarantine-restore').first().click();
       await expect.poll(() => existsSync(trashed), { timeout: 10_000 }).toBe(true);
       await expect(page.getByTestId('quarantine-empty')).toBeVisible();
+
+      await page.evaluate(async (file) => {
+        const bridge = (window as unknown as { api: OndaTestApi }).api;
+        await bridge.invoke('fs:quarantine', file);
+      }, purged);
+      expect(existsSync(purged)).toBe(false);
+      await page.getByTestId('quarantine-refresh').click();
+      await expect(page.getByTestId('quarantine-list')).toContainText('purge-me.txt');
+      await page.getByTestId('quarantine-purge').click();
+      const confirmDialog = page.getByTestId('explorer-prompt-dialog');
+      await expect(confirmDialog).toBeVisible();
+      await confirmDialog.getByRole('button', { name: /ok/i }).click();
+      await expect(page.getByTestId('quarantine-empty')).toBeVisible();
+      expect(existsSync(purged)).toBe(false);
 
       await page.evaluate(
         async ({ sourceDir, targetDir }) => {

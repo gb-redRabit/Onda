@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Search,
@@ -41,6 +41,7 @@ const {
   promptConfirm,
   promptCancel
 } = usePromptDialog();
+provide('showConfirm', showConfirm);
 
 const { activeSection, activeTab, search, selectTab, goHome, goBackToSection, activeSectionItem } =
   useSettingsNav();

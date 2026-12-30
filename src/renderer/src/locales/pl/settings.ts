@@ -647,6 +647,7 @@ export default {
     empty: 'Kwarantanna jest pusta.',
     restore: 'Przywr??',
     purge: 'Usu? teraz',
+    purgeConfirm: 'Usunąć trwale plik „{name}” z kwarantanny?',
     movedOne: 'Przeniesiono do kwarantanny',
     moved: 'Przeniesiono do kwarantanny ({n})',
     undo: 'Cofnij'

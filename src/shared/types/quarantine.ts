@@ -11,3 +11,9 @@ export interface QuarantineRestoreResult {
   path?: string;
   error?: string;
 }
+
+export interface QuarantineBatchEntry {
+  path: string;
+  ok: boolean;
+  id?: string;
+}

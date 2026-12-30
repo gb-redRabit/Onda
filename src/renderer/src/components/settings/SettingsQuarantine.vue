@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { inject, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Archive, RefreshCw, RotateCcw, Trash2 } from '@lucide/vue';
 import { formatBytes } from '@shared/formatBytes';
@@ -9,6 +9,7 @@ import { useSettingsStore } from '@renderer/stores/settings';
 
 const { t } = useI18n();
 const settings = useSettingsStore();
+const showConfirm = inject<(msg: string) => Promise<boolean>>('showConfirm', async () => true);
 const items = ref<QuarantineItem[]>([]);
 const loading = ref(false);
 
@@ -27,6 +28,7 @@ async function restore(item: QuarantineItem): Promise<void> {
 }
 
 async function purge(item: QuarantineItem): Promise<void> {
+  if (!(await showConfirm(t('quarantine.purgeConfirm', { name: item.name })))) return;
   const ok = await window.api?.invoke('fs:quarantine:purge', item.id);
   if (ok) await load();
 }

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { Copy, X, Check, Trash2, FileText, RotateCcw } from '@lucide/vue';
 import { useExplorerStore } from '@renderer/stores/explorer';
 import { notifyExplorerChanges } from '@renderer/utils/explorerSync';
+import { quarantinePaths } from '@renderer/utils/quarantineBatch';
 import Loader from '@renderer/components/layout/Loader.vue';
 
 interface DupGroup {
@@ -92,25 +93,12 @@ function toggleDupSelection(path: string) {
   dupSelected.value = set;
 }
 
-async function quarantineOrDelete(path: string): Promise<{ ok: boolean; id?: string }> {
-  const result = (await window.api?.invoke('fs:quarantine', path)) as
-    { id?: string } | boolean | unknown[] | null | undefined;
-  // Compatibility with older bridges/tests that only know fs:delete.
-  if (result === undefined || typeof result === 'boolean' || Array.isArray(result)) {
-    const ok = await window.api?.invoke('fs:delete', path);
-    return { ok: ok === true };
-  }
-  return { ok: !!result, id: result?.id };
-}
-
 async function deleteSelectedDuplicates() {
   const paths = [...dupSelected.value];
   if (paths.length === 0) return;
   const ok = await showConfirm(t('explorer.duplicatesDeleteConfirm', { n: paths.length }));
   if (!ok) return;
-  const results = await Promise.all(
-    paths.map(async (path) => ({ path, ...(await quarantineOrDelete(path)) }))
-  );
+  const results = await quarantinePaths(paths);
   const deleted = new Set(results.filter((result) => result.ok).map((result) => result.path));
   if (deleted.size === 0) return;
   const failed = new Set(paths.filter((path) => !deleted.has(path)));
@@ -132,7 +120,7 @@ async function undoQuarantine(): Promise<void> {
   const ids = [...undoIds.value];
   if (ids.length === 0) return;
   undoIds.value = [];
-  await Promise.all(ids.map((id) => window.api?.invoke('fs:quarantine:restore', id)));
+  await Promise.allSettled(ids.map((id) => window.api?.invoke('fs:quarantine:restore', id)));
   rescanDuplicates();
 }
 

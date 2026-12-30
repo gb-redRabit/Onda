@@ -92,20 +92,23 @@ describe('IPC guard', () => {
     expect(call?.(trustedEvent(8))).toBe(true);
   });
 
-  it.each(['fs:findSimilarDuplicates', 'automation:save', 'automation:run'])(
-    'rate-limits %s',
-    async (channel) => {
-      const { installIpcGuards: install } = await import('../guard');
-      install();
-      const { ipcMain } = await import('electron');
-      const listener = vi.fn(() => true);
-      ipcMain.handle(channel, listener);
+  it.each([
+    'fs:findSimilarDuplicates',
+    'fs:quarantine',
+    'fs:quarantineMany',
+    'fs:quarantine:purge',
+    'curator:delete',
+    'automation:save',
+    'automation:run'
+  ])('rate-limits %s', async (channel) => {
+    const { installIpcGuards: install } = await import('../guard');
+    install();
+    const { ipcMain } = await import('electron');
+    const listener = vi.fn(() => true);
+    ipcMain.handle(channel, listener);
 
-      const call = handlers.get(channel);
-      for (let i = 0; i < 20; i++) call?.(trustedEvent(9));
-      expect(() => call?.(trustedEvent(9))).toThrow(
-        `IPC '${channel}' blocked: rate limit exceeded`
-      );
-    }
-  );
+    const call = handlers.get(channel);
+    for (let i = 0; i < 20; i++) call?.(trustedEvent(9));
+    expect(() => call?.(trustedEvent(9))).toThrow(`IPC '${channel}' blocked: rate limit exceeded`);
+  });
 });

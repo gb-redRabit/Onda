@@ -3,6 +3,8 @@ import { join } from 'path';
 import { handleIpc } from '../ipc/typed-handle';
 import { logger } from '../../shared/logger';
 import { isDangerousPathDeep, type PathGuardOptions } from '../utils/path-guard';
+import { purgeExpiredQuarantine } from '../fs/quarantine-retention';
+import type { QuarantineItem } from '../../shared/types/quarantine';
 import {
   deleteAutomationRule,
   loadAutomationRules,
@@ -29,13 +31,19 @@ function guardOptions(): PathGuardOptions {
 
 let stopScheduler: (() => void) | null = null;
 
+/** Runs expired-quarantine cleanup; also invoked periodically by the scheduler. */
+export function runQuarantineMaintenance(): Promise<QuarantineItem[]> {
+  return purgeExpiredQuarantine(quarantineRoot());
+}
+
 export function registerAutomationHandlers(): void {
   stopScheduler?.();
   stopScheduler = startAutomationScheduler({
     rulesFile: rulesFile(),
     stateFile: join(app.getPath('userData'), 'automation-state.json'),
     quarantineRoot: quarantineRoot(),
-    pathOptions: guardOptions()
+    pathOptions: guardOptions(),
+    maintenance: runQuarantineMaintenance
   });
   handleIpc('automation:list', async () => loadAutomationRules(rulesFile()));
 

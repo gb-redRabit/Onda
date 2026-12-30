@@ -143,6 +143,11 @@ async function flushAsync(): Promise<void> {
   await nextTick();
 }
 
+async function settleSearch(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  await nextTick();
+}
+
 async function mountView() {
   wrapper = mount(ExplorerView, {
     global: {
@@ -333,15 +338,15 @@ describe('toolbar actions', () => {
     expect(wrapper!.findComponent(ContentStub).props('files')).toHaveLength(2);
 
     wrapper!.findComponent(ToolbarStub).vm.$emit('search', '  SONG ');
-    await wrapper!.vm.$nextTick();
+    await settleSearch();
     expect(wrapper!.findComponent(ContentStub).props('files')).toHaveLength(1);
 
     wrapper!.findComponent(ToolbarStub).vm.$emit('search', 'mkv');
-    await wrapper!.vm.$nextTick();
+    await settleSearch();
     expect(wrapper!.findComponent(ContentStub).props('files')).toHaveLength(1);
 
     wrapper!.findComponent(ToolbarStub).vm.$emit('search', '');
-    await wrapper!.vm.$nextTick();
+    await settleSearch();
     expect(wrapper!.findComponent(ContentStub).props('files')).toHaveLength(2);
   });
 
@@ -650,12 +655,12 @@ describe('ExplorerView edge branches', () => {
     const vm = wrapper!.vm as unknown as { searchQuery: string; filteredFiles: unknown[] };
 
     vm.searchQuery = 'readme';
-    await wrapper!.vm.$nextTick();
+    await settleSearch();
 
     expect(vm.filteredFiles).toHaveLength(1);
 
     vm.searchQuery = 'zzz';
-    await wrapper!.vm.$nextTick();
+    await settleSearch();
 
     expect(vm.filteredFiles).toHaveLength(0);
   });

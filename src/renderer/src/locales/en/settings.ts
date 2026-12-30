@@ -642,6 +642,7 @@ export default {
     empty: 'Quarantine is empty.',
     restore: 'Restore',
     purge: 'Delete now',
+    purgeConfirm: 'Permanently delete “{name}” from quarantine?',
     movedOne: 'Moved to quarantine',
     moved: 'Moved to quarantine ({n})',
     undo: 'Undo'

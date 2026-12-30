@@ -106,6 +106,24 @@ describe('automation scheduler', () => {
     await vi.advanceTimersByTimeAsync(2000);
   });
 
+  it('runs maintenance on ticks and logs its failures', async () => {
+    const maintenance = vi.fn().mockRejectedValue(new Error('maint'));
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const stop = startAutomationScheduler({
+      rulesFile,
+      stateFile,
+      quarantineRoot,
+      initialDelayMs: 1,
+      maintenance
+    });
+    await vi.waitFor(() => expect(maintenance).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith('automation', 'maintenance failed', expect.any(Error))
+    );
+    stop();
+    warn.mockRestore();
+  });
+
   it('logs scheduler tick failures without throwing', async () => {
     await saveAutomationRule(rulesFile, dailyRule('daily'));
     const stateDir = join(dir, 'state-dir');

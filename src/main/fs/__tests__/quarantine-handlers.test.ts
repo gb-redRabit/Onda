@@ -21,6 +21,7 @@ vi.mock('electron', () => ({
 vi.mock('../../ipc/cover/cover-cache', () => ({ getStore: state.getStore }));
 
 const { registerQuarantineHandlers } = await import('../quarantine-handlers');
+const { purgeExpiredQuarantine } = await import('../quarantine-retention');
 
 async function load() {
   state.handlers.clear();
@@ -66,6 +67,33 @@ describe('quarantine handlers', () => {
     const restored = await invoke('fs:quarantine:restore', item.id);
     expect(restored.success).toBe(true);
     expect(await invoke('fs:quarantine:purge', '')).toBe(false);
+  });
+
+  it('quarantines batches and reports per-file results', async () => {
+    const first = join(sourceDir, 'first.txt');
+    const second = join(sourceDir, 'second.txt');
+    await writeFile(first, '1');
+    await writeFile(second, '2');
+
+    expect(await invoke('fs:quarantineMany', null)).toEqual([]);
+    const results = await invoke('fs:quarantineMany', [
+      first,
+      join(userData, 'blocked.txt'),
+      42,
+      join(sourceDir, 'missing.txt'),
+      second
+    ]);
+    expect(results).toEqual([
+      { path: first, ok: true, id: expect.any(String) },
+      { path: join(userData, 'blocked.txt'), ok: false },
+      { path: '42', ok: false },
+      { path: join(sourceDir, 'missing.txt'), ok: false },
+      { path: second, ok: true, id: expect.any(String) }
+    ]);
+  });
+
+  it('purges expired quarantine entries through the maintenance helper', async () => {
+    expect(await purgeExpiredQuarantine(join(userData, 'quarantine'))).toEqual([]);
   });
 
   it('rejects protected source paths and tampered restore targets', async () => {
